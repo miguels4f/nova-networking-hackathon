@@ -1,0 +1,30 @@
+{
+  "_source": "Nova Recruiter, aggregates only: no names, companies or ids. Counts are from the first 25 results of each saved search, classified by hand by current role on Fri 11 Dec 2026. The 500 figure is the API cap, not the real total.",
+  "searches": {
+    "salud-digital": {
+      "searchId": 3562,
+      "query": "Trabajaron en hospitales y hoy trabajan en healthtech o medtech, España",
+      "total": "500+",
+      "sample": 25,
+      "routes": [
+        { "id": "producto-clinico", "role": "Especialista de producto o de soluciones clínicas en medtech", "count": 3, "why": "Enseña y da soporte a hospitales que usan el producto: el trato con quirófano cuenta" },
+        { "id": "ensayos", "role": "Ensayos clínicos y regulatorio (gestión de estudios, asesoría médica)", "count": 4, "why": "Coordina centros y pacientes; una de ellas empezó en enfermería" },
+        { "id": "formacion-clinica", "role": "Formación clínica en empresa (clinical educator)", "count": 2, "why": "Forma a profesionales sanitarios en nuevos procesos o sistemas" },
+        { "id": "negocio", "role": "Desarrollo de negocio en medtech", "count": 1, "why": "Vende a hospitales desde dentro de una empresa de dispositivos" }
+      ],
+      "stillInPrevious": { "label": "Siguen en un puesto asistencial", "count": 15 }
+    },
+    "asistencia-direccion": {
+      "searchId": 3612,
+      "query": "Trabajaron en un banco español y hoy son asistentes de dirección, office managers u operaciones, España",
+      "total": "288",
+      "sample": 25,
+      "routes": [
+        { "id": "asistente-direccion", "role": "Asistente de dirección en una empresa fuera de la banca", "count": 14, "why": "Industria, retail, telecomunicaciones o alimentación; una trabaja por su cuenta en remoto" },
+        { "id": "office-manager", "role": "Office manager u operaciones fuera de la banca", "count": 5, "why": "Inmobiliaria, logística, pagos o consultoría" },
+        { "id": "asistente-finanzas", "role": "Asistente de dirección que sigue en finanzas (gestoras, fundaciones)", "count": 5, "why": "Un paso intermedio: mismo sector, otro trabajo" }
+      ],
+      "stillInPrevious": { "label": "Otro", "count": 1 }
+    }
+  }
+}

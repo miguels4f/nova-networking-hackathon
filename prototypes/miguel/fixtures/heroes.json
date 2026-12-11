@@ -1,0 +1,30 @@
+{
+  "_source": "Personas from the organisers' synthetic kit (respuestas.json). Availability windows are invented for the demo (SYNTHETIC).",
+  "heroes": [
+    {
+      "id": "daniela",
+      "kitId": "R054",
+      "jump": "Enfermería de quirófano a salud digital",
+      "targetTag": "salud-digital",
+      "availabilityNote": "Turnos de noche: libre a media tarde y el sábado por la mañana",
+      "windows": [
+        { "day": 0, "start": "15:00", "end": "16:30" },
+        { "day": 2, "start": "15:00", "end": "16:30" },
+        { "day": 5, "start": "11:00", "end": "13:00" }
+      ]
+    },
+    {
+      "id": "inma",
+      "kitId": "R034",
+      "jump": "Banca de oficina a asistente de dirección u operaciones",
+      "targetTag": "asistencia-direccion",
+      "availabilityNote": "Sale de la oficina a las 18:30: libre por la tarde y el sábado",
+      "windows": [
+        { "day": 0, "start": "19:00", "end": "21:00" },
+        { "day": 1, "start": "19:00", "end": "21:00" },
+        { "day": 3, "start": "19:00", "end": "21:00" },
+        { "day": 5, "start": "10:00", "end": "12:00" }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "name": "nova-prototipo-miguel",
+  "version": "1.0.0",
+  "scripts": {
+    "kit": "mkdir -p ../../data && unzip -oq ../../resources/kit_hackathon_networking.zip -d ../../data/",
+    "dev": "TZ=Europe/Madrid next dev",
+    "build": "next build",
+    "start": "TZ=Europe/Madrid next start",
+    "test": "TZ=Europe/Madrid vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.20.0",
+    "next": "^16.5.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.3",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  },
+  "private": true
+}
