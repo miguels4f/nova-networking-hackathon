@@ -88,7 +88,7 @@ def main():
     print("  reachable in 2 hops (via someone they know):", sum(1 for r in known if r["path"] and r["path"]["hops"] == 2))
     print("  not reachable within 2 hops:", sum(1 for r in known if r["into_target"] and not r["path"]))
     print("  first tie on the path is someone they would ask for help:",
-          sum(1 for r in known if r["path"] and r["path"]["first_tie_would_ask"] == "Sí"))
+          sum(1 for r in known if r["path"] and r["path"]["first_tie_would_ask"] == "S\u00ed"))
 
 
 if __name__ == "__main__":
