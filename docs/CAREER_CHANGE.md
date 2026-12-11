@@ -49,6 +49,9 @@ changes.
 - All 30 have someone who moved into their target area; for 14 of them, one lives in the same city.
 - 22 of 30 can reach such a person within two hops: 11 directly and 11 through someone they know.
 - Only 2 of 30 start that path with someone they would dare ask for help.
+- Across all 93 changers, from `relaciones` (counted in code, Fri 21:45): 37 of 93 have at least
+  one tie they would ask for help ("Si"), and 71 of 93 have one they would at least maybe ask
+  ("Si" or "Quiza").
 
 So the twins exist and are close in the network, but the first step, asking, is where it breaks.
 Nova Recruiter (800M+ anonymised profiles with career histories) is where to find twins at scale;
