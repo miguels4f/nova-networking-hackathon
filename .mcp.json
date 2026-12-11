@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "nova-recruiter": {
+      "type": "http",
+      "url": "https://staging-parallax.preview.novatalent.com/recruiter/mcp"
+    }
+  }
+}

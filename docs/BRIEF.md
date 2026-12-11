@@ -37,7 +37,8 @@ Demo slot: 5 min (presentation and demo) + 3 min Q&A. Demos start 15:30; jury de
 prizes 18:30. (Note: `AGENTS.md` says demos at 17:00; the deck says 15:30.)
 
 ## Nova dataset
-- Kit: `kit_hackathon_networking.zip` from BuilderBase > Resources. Unzip into `data/` (git-ignored).
+- Kit: `resources/kit_hackathon_networking.zip` (also in BuilderBase > Resources). Unzip into `data/`
+  (git-ignored).
   Excel to read by hand, plus one CSV and one JSON per table.
 - 200 people answering 26 questions (`respuestas`), 788 work-history stages (`historial_laboral`),
   655 fictional companies (`empresas`), 415 relationships, who knows whom (`relaciones`), and
@@ -57,6 +58,8 @@ prizes 18:30. (Note: `AGENTS.md` says demos at 17:00; the deck says 15:30.)
 ## Nova Recruiter (instead of a talent search API)
 - Nova's AI sourcing platform; search over 800M+ public profiles; anonymised for the hackathon
   (real experiences, no real names). Its MCP lets Claude search candidates and build lists.
+- MCP Server URL: https://staging-parallax.preview.novatalent.com/recruiter/mcp (OAuth; already in
+  `.mcp.json`, so run `/mcp` in Claude Code and sign in).
 - Access: account at recruiter-staging.novatalent.com/login > Settings > MCP > subscribe to the
   Growth plan with Stripe's test card 4242 4242 4242 4242 (any future expiry, any CVC; staging, no
   real charge) > copy the MCP Server URL and add it to Claude as a custom connector.

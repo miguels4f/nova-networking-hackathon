@@ -53,3 +53,12 @@ next-env.d.ts
 *.xls
 /tmp/
 /scratch/
+
+# recordings never go to git
+*.m4a
+*.mp3
+*.wav
+*.mp4
+*.ogg
+*.opus
+*.aac

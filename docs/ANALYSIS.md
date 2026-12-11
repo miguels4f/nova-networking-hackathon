@@ -1,6 +1,6 @@
 # Dataset analysis: what the 200 people need
 
-Fri 11 Dec, 20:30. Data: the organisers' kit (`data/kit_hackathon_networking/`, synthetic, built from
+Fri 11 Dec, about 20:10. Data: the organisers' kit (`data/kit_hackathon_networking/`, synthetic, built from
 real anonymised trajectories). Every figure says how many people it comes from. The kit's own
 warning applies: this finds problems, it does not validate them.
 
