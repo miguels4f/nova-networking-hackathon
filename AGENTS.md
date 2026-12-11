@@ -16,7 +16,7 @@ Shared instructions for every coding agent (Claude Code, Codex, Cursor) and ever
 - Red lines (never, even under time pressure):
   1. No API keys or tokens in the repo. Keys live in `.env.local` (git-ignored).
   2. No real people data in the repo, screenshots or public posts. Dataset files live in `data/` (git-ignored). See `nova-data-rules`.
-     Exception: the organisers' kit is synthetic (invented names and companies) and is committed once as `resources/kit_hackathon_networking.zip`, so everyone has the same copy; unzip it into `data/`. Nova Recruiter results are real, anonymised profiles: never commit them.
+     Exception: the organisers' kit is synthetic (invented names and companies) and is committed once as `resources/kit_hackathon_networking.zip`, so everyone has the same copy; unzip it into `data/`.
   3. Nothing published (public repo, deploy, social post) without the whole team agreeing.
 
 ## Stack
@@ -45,7 +45,7 @@ Agent: `hackathon-reviewer` — fast pre-push review (demo breakers, secrets, pe
 
 ## Nova Recruiter MCP
 - Configured for Claude Code in `.mcp.json` as `nova-recruiter` (https://staging-parallax.preview.novatalent.com/recruiter/mcp). It needs OAuth: create an account at recruiter-staging.novatalent.com and subscribe to the Growth plan with Stripe's test card (`docs/BRIEF.md`), then run `/mcp` in Claude Code and sign in.
-- Its profiles are real people, anonymised: send the model only the fields a feature needs, save nothing in the repo, no names on slides.
+- Its profiles are real people, anonymised: send the model only the fields a feature needs, no names on slides.
 
 ## How we work (people and agents)
 - Answer first, concisely. Ask all open questions at once, then decide and act; confirm first anything destructive or anything that leaves the team.
