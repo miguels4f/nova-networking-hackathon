@@ -35,7 +35,7 @@ Environment (`.env.local`, never committed): `ANTHROPIC_API_KEY`, later `NOVA_AP
 
 ## Layout
 - `src/app/page.tsx` — demo UI. `src/app/api/match/route.ts` — streams Claude's suggested introductions.
-- `docs/` — `BRIEF.md` (challenge + rules), `DECISIONS.md` (what we chose and cut), `PLAN.md` (tasks), `DEMO.md` (pitch script), `ANALYSIS.md` (what the dataset says), `EVAL.md` (numbers we show and how they were measured), `kickoff/` (transcript of the opening talks), `research/` (pre-event research on Nova, judging and prior art).
+- `docs/` — `BRIEF.md` (challenge + rules), `DECISIONS.md` (what we chose and cut), `PLAN.md` (tasks), `DEMO.md` (pitch script), `ANALYSIS.md` (what the dataset says), `EVAL.md` (numbers we show and how they were measured), `kickoff/` (transcript of the opening talks), `meetings/` (team meeting transcripts), `research/` (pre-event research on Nova, judging and prior art).
 - `resources/` — the organisers' challenge deck and data kit. The credits PDF holds a personal claim link: not in the repo.
 - `.agents/skills/` (also visible as `.claude/skills/`) — team skills, see below.
 - `data/` — local only, git-ignored.
