@@ -45,6 +45,9 @@ const sectors = [...new Set(pool.flatMap((m) => m.stages.map((s) => s.area)))].f
 const googleClientId = process.env.GOOGLE_CLIENT_ID ?? "";
 const hasKey = !!(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN);
 
+// With Google sign-in configured, demo accounts would let anyone mint a session and spend credits.
+const demoAllowed = () => !googleClientId || process.env.ALLOW_DEMO === "1";
+
 class BadRequest extends Error {}
 class Unauthorized extends Error {}
 
@@ -130,7 +133,7 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
   },
   "/api/auth/demo": async ({ demoId }) => {
     // With Google sign-in configured, demo accounts would let anyone mint a session and spend credits.
-    if (googleClientId && process.env.ALLOW_DEMO !== "1") throw new Unauthorized("demo sign-in is off");
+    if (!demoAllowed()) throw new Unauthorized("demo sign-in is off");
     const account = demoAccount(demoId);
     return { token: issueSession(account.seekerId), account };
   },
@@ -315,7 +318,7 @@ http
         const lib = path.resolve(here, "../node_modules/@elevenlabs/client/dist/lib.iife.js");
         return send(res, 200, fs.readFileSync(lib, "utf8"), "text/javascript; charset=utf-8");
       }
-      if (req.method === "GET" && req.url === "/api/config") return send(res, 200, { googleClientId });
+      if (req.method === "GET" && req.url === "/api/config") return send(res, 200, { googleClientId, demo: demoAllowed() });
       const route = req.method === "POST" && routes[req.url ?? ""];
       if (!route) return send(res, 404, { error: "not found" });
       const b = await body(req);

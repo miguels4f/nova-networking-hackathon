@@ -565,7 +565,8 @@ async function startEntry() {
       google.accounts.id.initialize({ client_id: cfg.googleClientId, callback: (r) => signIn("/api/auth/google", { credential: r.credential }) });
       google.accounts.id.renderButton($("gis"), { type: "standard", theme: "outline", size: "large", text: "continue_with", shape: "pill", locale: "en", width: 320 });
     };
-    s.onerror = () => demoMode("Could not load Google. Demo mode.");
+    // Demo is the fallback only where the server allows it (ALLOW_DEMO=1 when Google is configured).
+    s.onerror = () => cfg.demo ? demoMode("Could not load Google. Demo mode.") : entryNote("Could not load Google. Check the connection and reload the page.", true);
     document.head.appendChild(s);
   }
   if (msg) entryNote(msg, true);
