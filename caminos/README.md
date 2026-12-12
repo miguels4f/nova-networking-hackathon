@@ -1,4 +1,4 @@
-# caminos: career stories and mentor match (part 2 of `docs/IDEA.md`)
+# Routes, module `caminos/`: career stories and mentor match (part 2 of `docs/IDEA.md`)
 
 Owner: Miguel. Framework-free TypeScript module; the app imports `caminos/src/index.ts`.
 

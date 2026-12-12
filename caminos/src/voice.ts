@@ -30,7 +30,7 @@ export function agentConfig() {
   const tts: Record<string, string> = { model_id: "eleven_flash_v2_5" };
   if (process.env.ELEVENLABS_VOICE_ID) tts.voice_id = process.env.ELEVENLABS_VOICE_ID;
   return {
-    name: "Caminos: entrevista",
+    name: "Routes: entrevista",
     conversation_config: {
       agent: {
         language: "es",
