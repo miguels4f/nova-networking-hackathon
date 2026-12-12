@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { MSG_KEY, api } from "../../api";
 import { useSession } from "../../session";
+import { Logo } from "../../components/Logo";
 import type { Auth } from "../../types";
 
 const GIS_SRC = "https://accounts.google.com/gsi/client";
@@ -101,7 +102,7 @@ export function EntryScreen() {
   return (
     <div className="entry">
       <section className="entry-card" aria-labelledby="entryTitle">
-        <div className="mark"><span className="avatar" aria-hidden="true">R</span>Routes</div>
+        <div className="mark"><Logo size={40} />Routes</div>
         <h1 id="entryTitle">Encuentra a quien ya hizo tu camino</h1>
         <p className="lead">Entra con tu cuenta de Google y cuéntanos adónde quieres llegar.</p>
         <div id="gis" ref={gisRef} hidden={mode !== "google"}></div>

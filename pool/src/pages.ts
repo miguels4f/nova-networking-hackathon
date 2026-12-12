@@ -18,6 +18,9 @@ export type Ctx = {
   flash?: { kind: "ok" | "error"; text: string };
 };
 
+/** The Routes mark (main 720ada2): small gold ring (where you are), dotted route, larger ring (where you want to be). */
+const LOGO = `<svg width="32" height="32" viewBox="0 0 32 32" fill="none" stroke-linecap="round" aria-hidden="true"><circle cx="7.5" cy="24.5" r="4.4" stroke="var(--brand)" stroke-width="3.2"/><path d="M11.6 22.2C16 20.6 12.4 15 18.2 13.4" stroke="currentColor" stroke-width="2.3" stroke-dasharray="0.01 3.1"/><circle cx="23.5" cy="9.5" r="6.6" stroke="currentColor" stroke-width="3.2"/></svg>`;
+
 // Style A "Limpio" (decision 670): the same tokens as caminos/web-app/src/styles.css; white page, thin lines
 // instead of boxes, serif titles, one blue accent, spacing 4-32. The opt-out is a quiet grey button (red is
 // only for risk) and stays visible.
@@ -33,7 +36,7 @@ body{margin:0;font:var(--fs-m)/1.5 var(--font-body);color:var(--ink);background:
 main{max-width:40rem;margin:0 auto;padding:var(--s5) var(--s4) var(--s6)}
 :focus-visible{outline:none;box-shadow:var(--focus)}
 header.brand{display:flex;align-items:center;gap:var(--s2);font:400 var(--fs-l)/1 var(--font-head);color:var(--ink);margin-bottom:var(--s5)}
-header.brand i{width:32px;height:32px;border-radius:50%;background:var(--brand);color:var(--on-brand);display:grid;place-items:center;font:normal 18px/1 var(--font-head)}
+header.brand svg{display:block;flex:none;color:var(--accent)}
 h1{font:400 var(--fs-xl)/1.15 var(--font-head);letter-spacing:-.01em;margin:0 0 var(--s4)}h2{font:400 var(--fs-l)/1.2 var(--font-head);margin:var(--s5) 0 var(--s2)}
 section,fieldset{border:0;border-top:1px solid var(--line);padding:var(--s4) 0;margin:0}
 section>p:first-child,fieldset>p:first-of-type{margin-top:0}
@@ -70,7 +73,7 @@ function layout(ctx: Ctx, title: string, body: string, opts: { script?: boolean;
   return `<!doctype html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex"><title>${esc(title)}</title><style nonce="${esc(ctx.nonce)}">${CSS}</style></head>
-<body><main><header class="brand"><i aria-hidden="true">R</i>Routes</header>
+<body><main><header class="brand">${LOGO}Routes</header>
 ${ctx.flash ? `<div class="flash ${ctx.flash.kind}" role="status">${esc(ctx.flash.text)}</div>` : ""}
 ${body}
 ${footer}
@@ -306,7 +309,7 @@ api.addListener("readyToClose",leave)};document.head.appendChild(s)})();`.replac
   return `<!doctype html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex"><title>Routes: la charla</title><style nonce="${esc(ctx.nonce)}">${css}</style></head>
-<body><div class="bar"><header class="brand"><i aria-hidden="true">R</i>Routes</header><span class="who">Charla · ${esc(whenLabel(when))}</span>
+<body><div class="bar"><header class="brand">${LOGO}Routes</header><span class="who">Charla · ${esc(whenLabel(when))}</span>
 <a class="button leave" id="leave" href="${esc(back)}">Salir de la llamada</a></div>
 <div id="call"></div><div class="cover" aria-hidden="true"></div>
 <div id="failed" hidden><p>No se ha podido cargar la videollamada.</p><a class="button" href="https://meet.jit.si/${esc(room)}" target="_blank" rel="noopener">Abrirla en otra pestaña</a></div>

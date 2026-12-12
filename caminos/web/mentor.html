@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Routes · A request for a chat</title>
+  <!-- Same look as the community app (served by this server at /comunidad/). -->
+  <link rel="stylesheet" href="/comunidad/style.css">
+  <style>
+    #app { overflow: auto; }
+    .mentorPage { padding: 26px var(--pad) 40px; }
+    .mentorPage h1 { font: 30px/1.12 var(--serif); margin: 14px 0 6px; }
+    .mail { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 16px; line-height: 1.45; margin: 18px 0; }
+    .quote { border-left: 3px solid var(--gold); padding-left: 12px; font: 19px/1.35 var(--serif); margin: 14px 0; }
+    .slots label { display: flex; gap: 10px; align-items: center; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; margin-top: 8px; }
+    .done { padding: 16px; background: var(--tint); border-radius: 16px; margin-top: 18px; }
+    .err { color: var(--wine); }
+  </style>
+</head>
+<body>
+  <div id="app"><main class="mentorPage" id="page"><p class="fine">Loading…</p></main></div>
+<script>
+// The mentor's side of a Routes intro: opened from the link in the intro email. No account: the
+// signed link is the key. The seeker only ever hears about a yes.
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+const t = new URLSearchParams(location.search).get("t") || "";
+async function post(url, data) {
+  const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ t, ...data }) });
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(body.error || "error " + r.status);
+  return body;
+}
+function done(text) {
+  $("page").innerHTML = `<span class="badge">Routes</span><h1>Thank you</h1><div class="done">${esc(text)}</div>
+    <p class="fine">You can close this page.</p>`;
+}
+function show(v) {
+  if (v.status === "accepted") return done(`You said yes. The chat is booked for ${v.slot}. We'll send you both the details.`);
+  if (v.status === "declined") return done("No problem. They won't receive any rejection, and we won't write to you again about this request.");
+  if (v.status === "optout") return done("Done. We won't send you any more requests.");
+  $("page").innerHTML = `
+    <span class="badge">Routes · request for a 20-minute chat</span>
+    <h1>Someone is making the move you made</h1>
+    <div class="mail">${esc(v.email.replace(v.question, "").replace(/\n{3,}/g, "\n\n"))}</div>
+    <h3>Their question for you, in their own words</h3>
+    <p class="quote">${esc(v.question)}</p>
+    <form id="answer">
+      <h3>Pick a time that works for you</h3>
+      <div class="slots">${v.slots.map((s, i) => `<label><input type="radio" name="slot" value="${esc(s)}" ${i === 0 ? "checked" : ""}> ${esc(s)}</label>`).join("")}</div>
+      <button class="primary" type="submit">Yes, book the chat</button>
+      <button class="secondary" type="button" id="decline">Not now</button>
+      <button class="link" type="button" id="optout" style="margin:16px auto 0;color:var(--grey)">Don't send me more requests</button>
+      <p class="fine" id="note">If you say no, this person never hears about it. You don't need an account.</p>
+    </form>`;
+  $("answer").onsubmit = (e) => { e.preventDefault(); answer("accept", new FormData(e.target).get("slot")); };
+  $("decline").onclick = () => answer("decline");
+  $("optout").onclick = () => answer("optout");
+}
+async function answer(a, slot) {
+  document.querySelectorAll("button").forEach((b) => (b.disabled = true));
+  try { show({ ...(await post("/api/mentor/answer", { answer: a, slot })) }); }
+  catch (e) {
+    $("note").textContent = "Something went wrong: " + e.message + ". Try again.";
+    $("note").classList.add("err");
+    document.querySelectorAll("button").forEach((b) => (b.disabled = false));
+  }
+}
+post("/api/mentor/view", {})
+  .then(show)
+  .catch((e) => ($("page").innerHTML = `<h1>This link doesn't work</h1><p class="fine err">${esc(e.message)}</p>`));
+</script>
+</body>
+</html>

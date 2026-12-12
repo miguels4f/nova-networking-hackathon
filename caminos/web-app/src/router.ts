@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 
 export type Screen =
-  | { name: "interview" } //                                   /
+  | { name: "interview" } //                                   /entrevista (the root "/" redirects to the community app)
   | { name: "profile" } //                                     /perfil
   | { name: "routes" } //                                      /caminos
   | { name: "mentors"; route: number } //                      /caminos/<route index>
@@ -18,7 +18,7 @@ const enc = encodeURIComponent;
 
 export function screenToPath(s: Screen): string {
   switch (s.name) {
-    case "interview": return "/";
+    case "interview": return "/entrevista";
     case "profile": return "/perfil";
     case "routes": return "/caminos";
     case "mentors": return `/caminos/${s.route}`;

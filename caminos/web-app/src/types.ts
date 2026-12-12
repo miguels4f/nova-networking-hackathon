@@ -33,16 +33,18 @@ export type Config = { googleClientId: string };
 export type SeekerInfo = {
   voice: boolean;
   profile: Intake;
+  /** The agent has the whole profile: only then the routes open. */
+  complete: boolean;
   sessions: { id: string; startedAt: string; turns: number; done: boolean }[];
 };
 
 /** POST /api/turn */
-export type TurnReply = { reply: string; done: boolean; intake: Intake; mode: "claude" | "script"; session: number };
+export type TurnReply = { reply: string; done: boolean; intake: Intake; mode: "claude" | "script"; session: number; complete: boolean };
 
 /** POST /api/voice/start */
 export type VoiceStart = { ready: false } | { ready: true; signedUrl: string; dynamicVariables: Record<string, string | number | boolean> };
 /** POST /api/voice/turns */
-export type VoiceTurns = { intake: Intake; mode: string };
+export type VoiceTurns = { intake: Intake; mode: string; complete: boolean };
 
 /** One person's path inside a route (POST /api/caminos). */
 export type RoutePath = {

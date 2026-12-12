@@ -67,6 +67,11 @@ button.quiet:hover { background:transparent; text-decoration:underline; }
 button.mic { width:var(--tap); padding:0; border-color:transparent; background:var(--surface-2); color:var(--ink); flex:none; }
 button.mic svg { width:20px; height:20px; }
 button.mic.on { width:auto; padding:0 var(--s3); background:var(--risk-ink); border-color:var(--risk-ink); color:var(--on-risk); }
+button.mic.live { width:var(--tap); padding:0; animation:micPulse 1.6s ease-out infinite; } /* natural voice call on (main 720ada2) */
+@keyframes micPulse { 0% { box-shadow:0 0 0 0 color-mix(in srgb, var(--risk-ink) 45%, transparent); } 100% { box-shadow:0 0 0 12px transparent; } }
+@media (prefers-reduced-motion: reduce) { button.mic.live { animation:none; } }
+/* The Routes mark (components/Logo.tsx): gold ring + accent ring joined by a dotted route. */
+.logo { display:block; flex:none; color:var(--accent); }
 button:disabled { opacity:.45; cursor:default; }
 .btns { display:flex; flex-direction:column; gap:var(--s2); }
 .btns > * { width:100%; }

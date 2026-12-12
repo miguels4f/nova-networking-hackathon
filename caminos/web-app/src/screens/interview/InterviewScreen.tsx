@@ -1,6 +1,6 @@
 // Group "interview": the interview by text and voice (docs/REACT_SCREENS.md, "Group interview").
-// Old page: the main chat and its composer (web/index.html lines 130-154, 268-305, 403-472, 495-520).
-// The state lives in interviewStore.ts so a live voice call survives a visit to /perfil.
+// The state lives in interviewStore.ts. Same behaviour as the Routes tab of the community app (main 720ada2):
+// the agent opens the conversation, no buttons; the mic is the natural voice when the server has it.
 // A booked call is one button to its own screen (S1), never a card in this chat.
 import { useEffect } from "react";
 import { Composer } from "../../components/Composer";
@@ -10,7 +10,7 @@ import { whenText } from "../../labels";
 import { useNav } from "../../router";
 import { useSession } from "../../session";
 import type { Meeting } from "../../types";
-import { again, answer, bind, end, ensureLoaded, mountInterview, routesNow, startVoice, useInterview } from "./interviewStore";
+import { answer, bind, ensureLoaded, mountInterview, toggleVoice, useInterview } from "./interviewStore";
 
 /** The call to show: the soonest booked call without feedback, else one still without a time, else the latest call. */
 function pickMeeting(ms: Meeting[] | null): Meeting | null {
@@ -29,19 +29,7 @@ export function InterviewScreen() {
 
   const ready = st.sessionId === session.sessionId;
   const meeting = pickMeeting(session.meetings);
-  // Style A (decision 670): no «Empezar» (the text box works as soon as the greeting is there), no mode line,
-  // «Nueva conversación» in the top-bar menu (still here after a finished interview, as the way back).
-  const showVoice = ready && session.voice && !st.started && !st.finished && !st.voiceLive;
-  const disabled = !ready || !st.loaded || st.busy || st.finished || st.voiceLive;
-
-  const actions = (
-    <>
-      {showVoice && <button type="button" className="primary" title="Conversación por voz con ElevenLabs y Claude" onClick={() => void startVoice()}>Hablar con el agente</button>}
-      {(st.showRoutesNow || st.finished) && <button type="button" onClick={routesNow}>Ver mis caminos</button>}
-      {st.showEnd && !st.finished && <button type="button" className="quiet" onClick={end}>Terminar y ver mis caminos</button>}
-      {st.showAgain && st.finished && !st.voiceLive && <button type="button" onClick={again}>Nueva conversación</button>}
-    </>
-  );
+  const disabled = !ready || !st.loaded || st.busy || st.finished;
 
   return (
     <Shell>
@@ -53,11 +41,12 @@ export function InterviewScreen() {
             </button>
           </div>
         )}
-        {ready && st.greeting && <Msg role="agent">{st.greeting}</Msg>}
         {ready && session.history.map((t, i) => <Msg key={i} role={t.role}>{t.text}</Msg>)}
-        {ready && st.busy && !st.voiceLive && st.started && <Msg role="agent" typing>…</Msg>}
+        {ready && st.busy && !st.voiceLive && <Msg role="agent" typing>{st.aside ?? "…"}</Msg>}
+        {ready && !st.busy && st.aside && <Msg role="agent">{st.aside}</Msg>}
       </div>
-      <Composer onSend={answer} disabled={disabled} note={st.note} actions={actions} />
+      <Composer onSend={answer} disabled={disabled} note={st.note}
+        voice={session.voice ? { live: st.voiceLive, mode: st.voiceMode, toggle: toggleVoice } : undefined} />
     </Shell>
   );
 }

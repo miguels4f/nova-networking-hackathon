@@ -2,6 +2,7 @@
 // so going from one screen to another (and back) keeps the interview, the routes and the guide.
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { MSG_KEY, getAuth, setAuth, setUnauthorizedHandler } from "./api";
+import { screenToPath } from "./router";
 import type { Auth, GuideTurn, Intake, Meeting, Mentor, Route, Turn } from "./types";
 
 declare global {
@@ -63,7 +64,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setAuth(null);
     try { if (msg) sessionStorage.setItem(MSG_KEY, msg); else sessionStorage.removeItem(MSG_KEY); } catch { /* ignore */ }
     window.google?.accounts?.id?.disableAutoSelect();
-    location.replace("/");
+    location.replace(screenToPath({ name: "interview" })); // not "/": the root redirects to the community app
   }, []);
   useEffect(() => setUnauthorizedHandler(signOut), [signOut]);
 

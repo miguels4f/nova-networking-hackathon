@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState } from "react";
 import { whenText } from "../../labels";
 import { useNav } from "../../router";
+import { Logo } from "../../components/Logo";
 import { useSession } from "../../session";
 import { MeetingGate } from "./CallParts";
 import { useMeeting } from "./useMeeting";
@@ -109,7 +110,7 @@ export function LiveCallScreen({ requestId }: { requestId: string }) {
         return (
           <>
             <header className="bar-top">
-              <span className="title"><span className="avatar" aria-hidden="true">R</span>Routes</span>
+              <span className="title"><Logo size={32} />Routes</span>
               <span className="who">Charla con {m.mentorName} · {whenText(c.when)}</span>
               <button type="button" className="leave" onClick={leave}>Salir de la llamada</button>
             </header>

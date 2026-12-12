@@ -4,6 +4,7 @@
 // «Nueva conversación» and «Salir» live in that menu.
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useNav } from "../router";
+import { Logo } from "./Logo";
 import { useSession } from "../session";
 
 const Dots = () => (
@@ -35,7 +36,7 @@ export function Shell({ back, children }: {
     <main>
       <header className="top">
         {back ? <button type="button" className="iconbtn back" onClick={back}>‹ Volver</button>
-          : <span className="avatar" aria-hidden="true">R</span>}
+          : <Logo size={32} />}
         <div className="title">Routes</div>
         <div ref={menuRef}>
           <button type="button" className="iconbtn" aria-label="Menú" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}><Dots /></button>

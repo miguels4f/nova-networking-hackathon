@@ -40,7 +40,7 @@ describe("fixed-script interview (used when Claude is unavailable)", () => {
   it("on a second session, only asks what is still missing and keeps the rest", () => {
     const prior = { ...runScript(answers).r.intake, question: "", worries: "" };
     const { r, asked } = runScript(["Me da miedo cobrar menos", "¿Qué harías distinto?"], prior);
-    expect(asked[0]).toMatch(/^Hola de nuevo/);
+    expect(asked[0]).toMatch(/^Hi again/);
     expect(r.done).toBe(true);
     expect(r.intake.worries).toBe("Me da miedo cobrar menos");
     expect(r.intake.city).toBe("Málaga");
@@ -49,7 +49,7 @@ describe("fixed-script interview (used when Claude is unavailable)", () => {
   it("with nothing missing, still asks what changed and keeps the answer", () => {
     const full = runScript(answers).r.intake;
     const { r, asked } = runScript(["Ahora me tira más la formación"], full);
-    expect(asked[0]).toMatch(/Qué ha cambiado/);
+    expect(asked[0]).toMatch(/What has changed/);
     expect(r.done).toBe(true);
     expect(r.intake.insights).toContain("Ahora me tira más la formación");
   });
@@ -100,5 +100,45 @@ describe("one agent, two windows", () => {
     expect(asidesText(f)).toContain("«¿Qué es un BDR?»");
     for (let i = 0; i < 40; i++) f = recordAside(f, "session-1", `q${i}`, "a");
     expect(f.asides).toHaveLength(30);
+  });
+});
+
+describe("intro requests", () => {
+  it("keeps one request per mentor and caps open requests", async () => {
+    const { recordRequest, emptyIntake, MAX_REQUESTS } = await import("../src/interview");
+    const r = (mentorId: string, question = "q") => ({ mentorId, firstName: "A", destination: "D", question, subject: "s", email: "e" });
+    let f = { id: "demo-12345678", profile: emptyIntake(), sessions: [] } as any;
+    f = recordRequest(f, r("R001", "first"));
+    f = recordRequest(f, r("R001", "second"));
+    expect(f.requests.map((x: any) => x.question)).toEqual(["second"]);
+    for (let i = 2; i <= MAX_REQUESTS; i++) f = recordRequest(f, r(`R00${i}`));
+    expect(f.requests).toHaveLength(MAX_REQUESTS);
+    expect(() => recordRequest(f, r("R999"))).toThrow(RangeError);
+    expect(recordRequest(f, r("R001", "again")).requests).toHaveLength(MAX_REQUESTS);
+  });
+});
+
+describe("the profile the agent needs before anything else opens", () => {
+  it("lists what is still missing and asks for the first of it", async () => {
+    const { missingFields, askForMissing, REQUIRED } = await import("../src/interview");
+    const i = emptyIntake();
+    expect(missingFields(i)).toEqual(REQUIRED);
+    expect(askForMissing(i)).toMatch(/^tell me a bit about yourself/);
+    for (const k of REQUIRED) (i[k] as string) = "x";
+    expect(missingFields(i)).toEqual([]);
+    expect(askForMissing(i)).toBeNull();
+  });
+});
+
+describe("nobody gets stuck on a field the agent cannot fill", () => {
+  it("lets a field through as (no answer) after the gate asked for it twice", async () => {
+    const { settleAskedTwice, questionFor, REQUIRED } = await import("../src/interview");
+    const i = emptyIntake();
+    for (const k of REQUIRED) (i[k] as string) = "x";
+    i.constraints = "";
+    const q = questionFor("constraints")!;
+    const once: Turn[] = [{ role: "agent", text: "One more thing. " + q }, { role: "seeker", text: "I don't know" }];
+    expect(settleAskedTwice(i, once).constraints).toBe("");
+    expect(settleAskedTwice(i, [...once, ...once]).constraints).toBe("(no answer)");
   });
 });

@@ -1,8 +1,12 @@
-// Group "interview": the interview state outside React, so it lives across screens. A visit to /perfil
-// unmounts the interview screen, but a live ElevenLabs call, a pending /api/turn and the voice
-// transcript sync keep going here and update the shared session (session.tsx) through `bind()`.
-// Old page: loadSeeker, turn, answer, explore, startVoice/syncVoice/finishVoice, «Nueva conversación»
-// (web/index.html lines 268-305, 403-472, 495-520).
+// Group "interview": the interview state outside React, so a pending /api/turn and the voice transcript
+// sync keep going while another screen (/perfil) is open; it updates the shared session (session.tsx)
+// through `bind()`. Same behaviour as the Routes tab of the community app (community/routes.js, main 720ada2):
+// - the agent opens the conversation, no buttons («Empezar», «Terminar», «Ver mis caminos» are gone);
+//   a returning seeker whose profile is complete goes straight to the routes;
+// - the routes open only when the agent has the whole profile (`complete` from the server, 323e227);
+// - the mic in the interview is the ElevenLabs natural voice when the server has it: it continues after
+//   the text opener, ends when the seeker leaves the interview screen, and says so when the save failed.
+//   Without natural voice (and after the interview) the mic is the browser's dictation (Composer).
 import { useSyncExternalStore } from "react";
 import type { Conversation } from "@elevenlabs/client"; // loaded on the first voice call (keeps the first page small)
 import { api, failText } from "../../api";
@@ -16,28 +20,22 @@ export type InterviewState = {
   sessionId: string | null;
   loading: boolean;
   loaded: boolean;
-  /** Earlier sessions with more than one turn (returning seeker when > 0). */
-  returning: number;
-  /** The first agent bubble (not part of the transcript sent to the server). */
-  greeting: string | null;
-  /** The first agent turn was asked, the seeker typed, or the voice call started. */
+  /** The agent's first turn was asked (it opens the conversation). */
   started: boolean;
   busy: boolean;
-  /** The grey line under the box: mode, voice status, errors. */
+  /** The grey line under the box: voice status and errors. */
   note: string;
-  showEnd: boolean;
-  showRoutesNow: boolean;
-  showAgain: boolean;
-  /** The interview is over (done, or ended with «Terminar»): the routes screen took over. */
+  /** A line of the agent shown after the transcript, not sent to the server (voice saved / not saved). */
+  aside: string | null;
+  /** The interview is over (the profile is complete): the routes screen took over. */
   finished: boolean;
   voiceLive: boolean;
-  /** «Terminar» was pressed in the text interview: the next /api/turn has end = true. */
-  endNow: boolean;
+  voiceMode: "" | "connecting" | "listening" | "speaking";
 };
 
 const initial: InterviewState = {
-  sessionId: null, loading: false, loaded: false, returning: 0, greeting: null, started: false, busy: false,
-  note: "", showEnd: false, showRoutesNow: false, showAgain: false, finished: false, voiceLive: false, endNow: false,
+  sessionId: null, loading: false, loaded: false, started: false, busy: false, note: "", aside: null,
+  finished: false, voiceLive: false, voiceMode: "",
 };
 
 let st: InterviewState = initial;
@@ -57,61 +55,58 @@ let mounted = false;
 /** The interview finished while another screen was open: open the routes on the next visit. */
 let routesOnMount = false;
 export function bind(s: Bound, r?: Router) { ses = s; if (r) nav = r; }
+/** The interview screen mounts; leaving it ends a live voice call (as leaving the Routes tab does on main). */
 export function mountInterview() {
   mounted = true;
   if (routesOnMount && nav) { routesOnMount = false; nav.go({ name: "routes" }); }
-  return () => { mounted = false; };
+  return () => { mounted = false; stopVoice(); };
 }
 
 // The transcript (text or voice). Source of truth here; mirrored to the session for other screens.
 let hist: Turn[] = [];
 function setHist(h: Turn[]) { hist = h; ses?.setHistory(h); }
 
-// The live ElevenLabs call (module level: survives a visit to /perfil).
+// The live ElevenLabs call.
 type Conv = Awaited<ReturnType<typeof Conversation.startSession>>;
 let conv: Conv | null = null;
-let syncing: Promise<void> | null = null, syncAgain = false, endPending = false, finishing = false;
+let syncing: Promise<boolean> | null = null, syncAgain = false, endPending = false;
 
-/** Reset for the session's interview id and load the greeting (POST /api/seeker), once per id. */
+/** Reset for the session's interview id and load the seeker (POST /api/seeker), once per id. */
 export function ensureLoaded(sessionId: string) {
   if (st.sessionId === sessionId) return;
   if (conv) { const c = conv; conv = null; void c.endSession(); } // a new session never keeps the old call
   hist = ses?.history ?? [];
-  endPending = false; finishing = false; syncAgain = false;
+  endPending = false; syncAgain = false;
   st = { ...initial, sessionId, loading: true };
   set({});
   void loadSeeker(sessionId);
 }
 
 async function loadSeeker(sid: string) {
-  let voice = false;
+  let complete = false, returning = false;
   try {
     const f = await api.seeker();
     if (st.sessionId !== sid) return;
-    const n = f.sessions.filter((s) => s.turns > 1).length;
-    voice = !!f.voice;
-    ses?.setVoice(voice);
-    if (n) ses?.setIntake(f.profile);
-    set({
-      returning: n,
-      showRoutesNow: n > 0,
-      greeting: n
-        ? `Hola de nuevo. Hemos hablado ${n} ${n === 1 ? "vez" : "veces"} y me acuerdo de lo que me contaste. ¿Seguimos hablando, o prefieres ver ya tus caminos?`
-        : "Hola, soy tu agente de Routes. Te haré unas preguntas, sin prisa, para conocerte. Después te enseño los caminos reales de gente que empezó donde estás tú, y con quién hablar. Puedes preguntarme cualquier duda por el camino.",
-    });
+    returning = f.sessions.some((s) => s.turns > 1);
+    complete = !!f.complete;
+    ses?.setVoice(!!f.voice);
+    if (returning) ses?.setIntake(f.profile);
   } catch (e) {
-    if (st.sessionId === sid) set({ note: failText(e) });
+    if (st.sessionId === sid) set({ note: failText(e), loading: false, loaded: true });
+    return;
   }
-  if (st.sessionId === sid) set({ loading: false, loaded: true });
-  // No «Empezar» button (style A, decision 670): a new seeker without natural voice gets the first question
-  // at once. With voice the seeker picks: «Hablar con el agente» or type. A returning seeker answers the greeting.
-  // The agent's first turn greets too, so the local greeting goes: one greeting, not two.
-  if (st.sessionId === sid && !st.returning && !st.note && !voice) { set({ greeting: null }); start(); }
+  if (st.sessionId !== sid) return;
+  set({ loading: false, loaded: true });
+  if (hist.length) return; // back on the screen with a transcript: nothing to open
+  // A returning seeker whose profile is complete: straight to the routes. Otherwise the agent opens the
+  // conversation (on a return, it asks only for what is missing).
+  if (returning && complete) finish();
+  else start();
 }
 
-/** The interview is over: show the routes (old explore()). The routes are searched again for the new profile. */
+/** The interview is over: show the routes. The routes are searched again for the new profile. */
 function finish() {
-  set({ finished: true, busy: false, showEnd: false, showRoutesNow: false, showAgain: true, started: true });
+  set({ finished: true, busy: false, started: true });
   ses?.setRoutes(null);
   if (mounted && nav) nav.go({ name: "routes" });
   else routesOnMount = true;
@@ -119,89 +114,91 @@ function finish() {
 
 async function turn() {
   const sid = st.sessionId;
-  set({ busy: true });
+  set({ busy: true, aside: null });
   let r;
-  try { r = await api.turn(sid!, hist, st.endNow); }
-  catch (e) { if (st.sessionId === sid) set({ busy: false, note: failText(e) }); return; }
+  try { r = await api.turn(sid!, hist, false); }
+  catch (e) { if (st.sessionId === sid) set({ busy: false, note: failText(e) + " Envíalo otra vez." }); return; }
   if (st.sessionId !== sid) return; // «Nueva conversación» meanwhile
   setHist([...hist, { role: "agent", text: r.reply }]);
   speak(r.reply);
   ses?.setIntake(r.intake);
-  // No mode line («Conversación con Claude · sesión N»): only errors and voice status show under the box.
-  set({ busy: false, showEnd: true, showRoutesNow: false, note: "" });
-  if (r.done) finish();
+  set({ busy: false, note: "" });
+  if (r.done && r.complete) finish();
 }
 
-/** Ask the agent's first turn (automatic for a new seeker without voice). */
+/** The agent's opening turn (automatic when the screen loads). */
 export function start() {
   if (st.started || st.busy) return;
   set({ started: true });
   void turn();
 }
 
-/** The seeker's text (typed, or dictated with the mic). */
+/** The seeker's text (typed, or dictated with the browser mic). */
 export function answer(text: string) {
   const t = text.trim();
   if (!t || st.busy || st.finished || st.voiceLive) return;
-  if (!st.started) set({ started: true }); // the first text starts the interview (no «Empezar»)
+  if (!st.started) set({ started: true });
   setHist([...hist, { role: "seeker", text: t }]);
   void turn();
 }
 
-/** «Terminar y ver mis caminos»: ends the voice call, or asks the last text turn with end = true. */
-export function end() {
-  if (conv) { void conv.endSession(); return; }
-  set({ endNow: true, showEnd: false });
-  void turn();
-}
-
-/** «Ver mis caminos» (returning seeker, before talking again). */
-export function routesNow() {
-  set({ showRoutesNow: false });
-  nav?.go({ name: "routes" });
-}
-
-/** «Nueva conversación»: new interview id, empty transcript, greeting again. */
+/** «Nueva conversación» (top-bar menu): new interview id, empty transcript, the agent opens again. */
 export function again() {
-  if (st.voiceLive) return;
+  stopVoice();
   ses?.newSession(); // the screen sees the new id and calls ensureLoaded
 }
 
-// One extraction at a time; if a turn arrives meanwhile, run once more with the latest transcript.
-async function syncVoice(endNow = false) {
+// One profile extraction at a time; if a turn arrives meanwhile, run once more with the latest talk.
+// Returns false when the transcript could not be saved.
+async function syncVoice(endNow = false): Promise<boolean> {
   endPending ||= endNow;
   if (syncing) { syncAgain = true; return syncing; }
   const sid = st.sessionId!;
+  let complete = false;
   syncing = (async () => {
+    let ok = false;
     do {
       syncAgain = false;
       try {
-        const r = await api.voiceTurns(sid, hist, endPending);
+        const r = await api.voiceTurns(sid, hist.slice(-300), endPending);
         ses?.setIntake(r.intake);
-      } catch (e) { set({ note: failText(e) }); }
+        complete = !!r.complete;
+        ok = true;
+      } catch { ok = false; }
     } while (syncAgain);
+    return ok;
   })();
-  await syncing;
+  const ok = await syncing;
   syncing = null;
+  lastComplete = complete;
+  return ok;
+}
+let lastComplete = false;
+
+/** The mic during the interview when natural voice is on: start or stop the ElevenLabs call. */
+export function toggleVoice() {
+  if (st.voiceLive) stopVoice();
+  else void startVoice();
 }
 
-/** «🎙️ Hablar con el agente»: natural voice with ElevenLabs Agents; Claude is its brain. */
-export async function startVoice() {
+async function startVoice() {
   if (st.voiceLive || st.busy) return;
-  set({ started: true, busy: true, showRoutesNow: false, voiceLive: true, note: "Conectando… (el navegador te pedirá el micrófono)" });
-  finishing = false; endPending = false;
+  set({ voiceLive: true, voiceMode: "connecting", aside: null, note: "" });
+  endPending = false;
   try {
     const mic = await navigator.mediaDevices.getUserMedia({ audio: true });
     mic.getTracks().forEach((t) => t.stop()); // only to ask for the permission; the client opens its own
     const s = await api.voiceStart();
     if (!s.ready) throw new Error("la voz natural no está configurada");
+    if (!st.voiceLive) return; // stopped while connecting
     const { Conversation: Conv11 } = await import("@elevenlabs/client");
     const c = await Conv11.startSession({
       signedUrl: s.signedUrl,
-      dynamicVariables: s.dynamicVariables,
+      // After the text opener the spoken agent does not greet again: it just listens (main 720ada2).
+      dynamicVariables: hist.length ? { ...s.dynamicVariables, primer_mensaje: "I’m listening. Go ahead." } : s.dynamicVariables,
       onMessage: ({ role, message }) => {
         const who = role === "agent" ? "agent" : "seeker";
-        setHist([...hist, { role: who, text: message }]);
+        setHist([...hist, { role: who, text: String(message).slice(0, 2000) }]);
         if (who === "agent" && hist.some((t) => t.role === "seeker")) void syncVoice();
       },
       // When interrupted, the agent only said part of its line: keep what was actually spoken.
@@ -215,21 +212,40 @@ export async function startVoice() {
           }
         }
       },
-      onModeChange: ({ mode }) => set({ note: mode === "speaking" ? "El agente habla (puedes interrumpirle)" : "Te escucho…" }),
-      onDisconnect: () => { void finishVoice(); },
-      onError: (m) => set({ note: failText(new Error(String(m))) }),
+      onModeChange: ({ mode }) => set({ voiceMode: mode === "speaking" ? "speaking" : "listening" }),
+      onDisconnect: () => { void endVoice(); },
+      onError: (m) => set({ note: "Voz: " + String(m) }),
     });
-    if (st.voiceLive) { conv = c; set({ showEnd: true }); } else conv = null; // it may have dropped while connecting
+    if (!st.voiceLive) { void c.endSession(); return; }
+    conv = c;
+    set({ voiceMode: "listening", started: true });
   } catch (e) {
-    set({ voiceLive: false, started: false, busy: false, note: failText(e), showRoutesNow: !!ses?.intake });
+    conv = null;
+    set({
+      voiceLive: false, voiceMode: "",
+      aside: (e as Error)?.name === "NotAllowedError"
+        ? "Necesito el micrófono para hablar contigo. Permítelo para esta web, o escribe."
+        : `No he podido empezar la conversación por voz (${(e as Error)?.message || e}). Puedes escribir.`,
+    });
   }
 }
 
-async function finishVoice() {
-  if (!st.voiceLive || finishing) return;
-  finishing = true; conv = null;
-  set({ voiceLive: false, showEnd: false, note: "Conversación terminada. Preparando tus caminos…" });
-  await syncVoice(true);
-  if (hist.some((t) => t.role === "seeker")) finish();
-  else set({ showAgain: true, note: "La llamada se cortó antes de empezar. Pulsa «Nueva conversación» para volver a intentarlo." });
+/** Stop the voice call (mic again, leaving the screen, «Nueva conversación»). */
+export function stopVoice() {
+  if (!st.voiceLive) return;
+  if (conv) void conv.endSession(); // onDisconnect -> endVoice
+  else void endVoice();
+}
+
+async function endVoice() {
+  if (!st.voiceLive) return;
+  conv = null;
+  set({ voiceLive: false, voiceMode: "" });
+  if (!hist.some((t) => t.role === "seeker")) return;
+  set({ busy: true, aside: "Un momento…" });
+  const ok = await syncVoice(true);
+  set({ busy: false });
+  if (!ok) set({ aside: "Se cortó la conexión antes de guardar lo que dijiste. Pulsa el micro otra vez, o escribe." });
+  else if (lastComplete) { set({ aside: "Gracias, ya tengo lo que necesito. Busco a gente que empezó donde estás tú." }); finish(); }
+  else set({ aside: "Gracias. Aún me faltan un par de cosas antes de buscar a gente para ti. Pulsa el micro otra vez, o escribe." });
 }

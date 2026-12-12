@@ -17,8 +17,22 @@ per-person «encaja contigo», the median line, the profile-field tooltip on men
 shown), kicker lines on the call screens. The top bar has one menu «⋯»: account line, «Lo que sé de ti»,
 «Nueva conversación», «Salir». Where a table below still names a removed element, this paragraph wins.
 
+**After the merge with main (12 Dec, 720ada2 and the commits before it).** The root `/` redirects to the
+community app (`/comunidad/`, main's decision); the old one-file page `web/index.html` was removed on main, so
+there is no fallback page. The React interview lives at **`/entrevista`** (sign-out also lands there); the
+other paths stay. The interview follows the Routes tab of the community app: the agent opens the conversation
+with no buttons (no «Empezar», «Terminar y ver mis caminos», «Ver mis caminos», «Hablar con el agente»); a
+returning seeker whose profile is complete goes straight to `/caminos`; the routes open only when the server
+says the profile is `complete`. The mic: in the interview, when the server has natural voice, it starts and
+stops the ElevenLabs call (it continues after the text opener: the spoken agent says "I'm listening. Go
+ahead." instead of greeting again; leaving the interview screen ends it; after the call the chat says whether
+the transcript was saved, and opens the routes when the profile is complete). Otherwise, and on the other
+screens, the mic is the browser's dictation. A failed route search has no retry button: the next message
+searches again. The Routes logo is main's mark (two rings and a dotted route, `components/Logo.tsx`). Where a
+table below still names a removed element, this paragraph wins.
+
 Build: `cd caminos && npm run build` (typecheck server + app, tests, `vite build` to `web-app/dist`).
-Run: `npm run dev` serves `web-app/dist` at `/` when it exists, else the old `web/index.html`.
+Run: `npm run dev`, then open `/entrevista` (the root goes to `/comunidad/`).
 Front-end live reload: `npm run dev` in one terminal and `npm run web:dev` in another
 (http://localhost:5174, `/api`, `/vendor`, `/mentor` and `/comunidad` go to the server on 5173).
 
@@ -62,7 +76,7 @@ Sign out (top bar «Salir»): forget the token, `google.accounts.id.disableAutoS
 
 ### Group `interview` — the interview by text and by voice, and the profile
 
-**Interview** (`/`, signed in). Old: the `main` chat. Top bar who: «Modo demo · sin cuenta de Google» or
+**Interview** (`/entrevista`, signed in). Old: the `main` chat. Top bar who: «Modo demo · sin cuenta de Google» or
 «<first name> · <email>».
 
 | State | What it shows | API |
@@ -149,6 +163,6 @@ the same screen at `/mentor/r/<token>/llamada` (`pool/src/pages.ts` `pageLiveCal
 
 ## Server (caminos/src/server.ts)
 
-- `GET /` and any GET path that is not `/api`, `/mentor`, `/comunidad`, `/vendor`: files from `web-app/dist`,
-  `index.html` for paths without a file. Without `dist`, `/` serves the old `web/index.html` as before.
-- All `/api` and `/mentor` routes unchanged.
+- `GET /` redirects to `/comunidad/` (main). Any other GET path that is not `/api`, `/mentor`, `/comunidad`,
+  `/vendor`: files from `web-app/dist`, `index.html` for paths without a file (404 when `dist` is not built).
+- All `/api` and `/mentor` routes unchanged; the React call routes (`/api/meetings*`) sit next to main's journey routes.

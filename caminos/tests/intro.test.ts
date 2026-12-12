@@ -26,8 +26,8 @@ describe("mentor signals from the kit's own words", () => {
 
   it("passes what moves and holds back the seeker to matching", () => {
     const s = toSeeker({ ...emptyIntake(), currentRole: "Gestora", motivation: "quiero crear producto", worries: "empezar de cero" });
-    expect(s.about).toContain("Le mueve: quiero crear producto");
-    expect(s.about).toContain("Le frena: empezar de cero");
+    expect(s.about).toContain("What drives them: quiero crear producto");
+    expect(s.about).toContain("What holds them back: empezar de cero");
   });
 });
 
@@ -36,8 +36,8 @@ describe("intro email draft", () => {
     const q = "  ¿Cómo explicaste en la entrevista que venías de banca?  ";
     const d = composeIntro("Lucía", { role: "gestora de banca", city: "Madrid", destination: "Tecnología" }, templateWhy(match, "Tecnología", "Gestora de banca"), q, "template");
     expect(d.question).toBe(q.trim());
-    expect(d.top).toMatch(/Soy el agente de Routes/);
-    expect(d.top).toContain("Hola, Lucía");
+    expect(d.top).toMatch(/I am the Routes agent/);
+    expect(d.top).toContain("Hello Lucía");
     expect(d.top + d.bottom).not.toContain(q.trim()); // the question lives only in its own field
   });
 

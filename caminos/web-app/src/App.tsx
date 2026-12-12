@@ -35,15 +35,15 @@ export function App() {
   const { auth, setMeetings } = useSession();
   const router = useRouter();
 
-  // Once per page load, after sign-in: load the calls; a seeker who opens "/" with a booked call that has
-  // no feedback yet lands on that call (S1), the soonest first. The calls also feed the interview's call button.
+  // Once per page load, after sign-in: load the calls; a seeker who opens the interview (/entrevista) with a booked
+  // call that has no feedback yet lands on that call (S1), the soonest first. The calls also feed the interview's call button.
   const landed = useRef(false);
   useEffect(() => {
     if (!auth || landed.current) return;
     landed.current = true;
     api.meetings().then(({ meetings }) => {
       setMeetings(meetings);
-      if (location.pathname !== "/") return;
+      if (location.pathname !== screenToPath({ name: "interview" })) return;
       const next = meetings.filter((m) => m.call && !m.call.feedbackGiven).sort((a, b) => a.call!.when.localeCompare(b.call!.when))[0];
       if (next) router.replace({ name: "call", requestId: next.requestId });
     }).catch(() => setMeetings([])); // the app works without calls

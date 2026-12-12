@@ -17,6 +17,7 @@ export function RoutesScreen() {
   const { go, replace } = useNav();
   const { intake, routes, setRoutes } = useSession(); // «Nueva conversación» lives in the top-bar menu
   const [error, setError] = useState<string | null>(null);
+  const [retryText, setRetryText] = useState(""); // the message that asked for the search again
   const loading = useRef(false);
 
   const load = useCallback(() => {
@@ -42,12 +43,9 @@ export function RoutesScreen() {
     <Shell>
       <div className="chat">
         {waiting && <Msg role="agent" typing>Déjame buscar a gente que empezó donde estás tú…</Msg>}
-        {error !== null && (
-          <>
-            <Msg role="agent">No he podido buscar tus caminos ahora mismo ({error}).</Msg>
-            <div className="rich"><button type="button" onClick={load}>Reintentar</button></div>
-          </>
-        )}
+        {/* No retry button (main 720ada2): the next message the seeker sends searches again. */}
+        {retryText && <Msg role="seeker">{retryText}</Msg>}
+        {error !== null && <Msg role="agent">No he podido buscar tus caminos ahora mismo ({error}). Escribe cualquier cosa y lo intento otra vez.</Msg>}
         {routes && <Msg role="agent">{leadText(routes.length)}</Msg>}
         {routes && routes.length > 0 && (
           <div className="rich">
@@ -63,7 +61,7 @@ export function RoutesScreen() {
       </div>
       <Composer
         placeholder="Pregúntame lo que quieras: qué es un puesto, cómo se llega…"
-        onSend={(q) => go({ name: "ask", question: q })}
+        onSend={(q) => { if (error !== null) { setRetryText(q); load(); } else go({ name: "ask", question: q }); }}
         actions={<button type="button" className="quiet" onClick={() => go({ name: "ask" })}>Pregúntame…</button>}
       />
     </Shell>
