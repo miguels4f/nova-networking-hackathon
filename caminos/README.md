@@ -240,12 +240,15 @@ Each side gets its own email with the time and the meeting link (no `/mentor/` l
 **5. Reminders, cancel and profile refresh (`src/reminders.ts`, English, all through `sendMail`)**
 
 The pool decides what is due and holds the claims (`pool/src/reminders.ts`); caminos writes and sends. One pass runs 60 s
-after start and every 15 minutes, never two at once, when `DATABASE_URL` is set and `REMINDERS` is not `off`.
+after start and every 15 minutes, never two at once (each pass cut off after 5 minutes, at most 25 mails), only when `DATABASE_URL`
+is set and `REMINDERS=on` (opt-in: `on` only on Railway, off on laptops that use the team database). It refuses to start,
+with one log line, when `POOL_NOW` is set or `PUBLIC_URL` does not start with `https://`. Intro reminders and profile refreshes
+go out only between 09:00 and 20:00 Madrid time; meeting reminders at any hour.
 
-- Intro reminder: one mail, 2 days after an unanswered intro (same Yes / No links), never a second.
-- Call reminder: 24 h before a call booked more than 24 h ahead, to each side as its own mail (no reply-to). The mentor's copy
+- Intro reminder: one mail, 48 to 72 hours after an unanswered intro whose mail really went out (same Yes / No links), never a second.
+- Call reminder: about 24 h before a call booked at least 36 h ahead ("Coming up: ..."), only when the mentor can be written to, to each side as its own mail (no reply-to). The mentor's copy
   has the stop link; the seeker's has no mentor link. Each copy has a one-click cancel (`/mentor/x/<token>`).
-- Cancel notice: when a call is cancelled on its page, the other side is told kindly (runs even with `REMINDERS=off`). The
+- Cancel notice: when a call is cancelled on its page, the other side is told kindly (runs whatever `REMINDERS` says). The
   seeker's page then shows the request as `"cancelled"` with who cancelled it.
 - Profile refresh: every 4 months a mentor who signed up gets "Update my profile" (login link) and "My path is still
   current"; asked again every 30 days until they answer.

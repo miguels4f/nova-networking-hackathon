@@ -57,11 +57,13 @@ const toMeeting = (r: Row): Meeting => ({
 });
 
 /**
- * The call of one request, or null when the request is not accepted or has no approved slot yet. The first read
+ * The call of one request, or null when the request is not accepted, was cancelled (cancelled_at set: nobody may open,
+ * prepare or review it any more) or has no approved slot yet. The first read
  * after the seeker approved a slot (requests.ts scheduleRequest) creates the call: a pool_meeting row with a
  * random Jitsi room at the approved time. INSERT IGNORE: two first reads at once make one row.
  */
 export async function getMeeting(db: Db, requestId: string, at: Date = clock()): Promise<Meeting | null> {
+  if ((await get<{ cancelled_at: string | null }>(db, "SELECT cancelled_at FROM pool_request WHERE id = ?", requestId))?.cancelled_at) return null;
   const r = await get<Row>(db, "SELECT * FROM pool_meeting WHERE request_id = ?", requestId);
   if (r) return toMeeting(r);
   const req = await get<{ seeker_id: string; mentor_id: string; scheduled_for: string | null }>(
@@ -101,9 +103,9 @@ export const feedbackOpen = (m: Pick<Meeting, "scheduledFor">, at: Date = clock(
 /** `slots`: what the mentor offered when accepting (the seeker approves one: requests.ts scheduleRequest); still in the future only. */
 export type SeekerMeeting = { requestId: string; mentorId: string; slots: string[]; meeting: Meeting | null };
 
-/** The seeker's accepted requests, newest first, with the booked call if there is one. Declined, expired and open requests never show, nor mentors who opted out since. */
+/** The seeker's accepted requests, newest first, with the booked call if there is one. Declined, expired, open and cancelled requests never show, nor mentors who opted out since. */
 export async function seekerMeetings(db: Db, seekerId: string, at: Date = clock()): Promise<SeekerMeeting[]> {
-  const rows = await all<{ id: string; mentor_id: string; slots: string | null }>(db, "SELECT id, mentor_id, slots FROM pool_request WHERE seeker_id = ? AND status = 'accepted' ORDER BY answered_at DESC, created_at DESC LIMIT 10", seekerId);
+  const rows = await all<{ id: string; mentor_id: string; slots: string | null }>(db, "SELECT id, mentor_id, slots FROM pool_request WHERE seeker_id = ? AND status = 'accepted' AND cancelled_at IS NULL ORDER BY answered_at DESC, created_at DESC LIMIT 10", seekerId);
   const out: SeekerMeeting[] = [];
   for (const r of rows) {
     if (await personOptedOut(db, r.mentor_id)) continue;
@@ -129,14 +131,14 @@ export function readFeedback(b: { rating?: unknown; learned?: unknown; secondTal
 }
 
 /**
- * One side's feedback after the call. Throws 'not_booked', 'too_early' (before the call, unless
+ * One side's feedback after the call. Throws 'not_booked' (also for a cancelled call), 'too_early' (before the call, unless
  * POOL_FEEDBACK_EARLY=1) or 'already_given'. The first feedback of a call records it as held (recordMeeting:
  * two calls of the same pair count as a second conversation). Events hold the rating, never the text.
  */
 export async function recordFeedback(db: Db, requestId: string, side: "seeker" | "mentor", f: Omit<Feedback, "at">, at: Date = clock()): Promise<void> {
   await tx(db, async (db) => {
-    const r = await get<Row>(db, "SELECT * FROM pool_meeting WHERE request_id = ? FOR UPDATE", requestId);
-    if (!r) throw new Error("not_booked");
+    const r = await get<Row>(db, "SELECT m.* FROM pool_meeting m JOIN pool_request q ON q.id = m.request_id WHERE m.request_id = ? AND q.cancelled_at IS NULL FOR UPDATE", requestId);
+    if (!r) throw new Error("not_booked"); // also for a cancelled call
     const m = toMeeting(r);
     if (!feedbackOpen(m, at)) throw new Error("too_early");
     if ((side === "seeker" ? m.seekerFeedback : m.mentorFeedback) !== null) throw new Error("already_given");

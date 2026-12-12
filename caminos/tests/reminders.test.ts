@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { MentorContact } from "../../pool/src/index";
 import type { Db } from "../../pool/src/db";
 import { MailError } from "../src/mail";
-import { onMeetingCancelled, runReminders, type ReminderDeps } from "../src/reminders";
+import { MAX_MAILS_PER_PASS, inSendingHours, onMeetingCancelled, reminderGate, runReminders, type ReminderDeps } from "../src/reminders";
 
 // Fakes for everything outside the module: no database, no mail provider. Names and addresses are invented. The links carry
 // a marker per token kind (R = request, M = mentor page, V = meeting, X = cancel) so the tests can see which one a mail holds.
@@ -158,14 +158,16 @@ describe("runReminders: meeting reminder", () => {
     expect(deps.sendMail).not.toHaveBeenCalled();
   });
 
-  it("an unreachable mentor does not stop the seeker's copy, and the seeker's copy then names no one", async () => {
-    const { deps } = fakes({ ...only("meeting"), mentorContact: vi.fn(async () => contact({ novaSource: true })) });
-    expect(await runReminders(db, deps, AT)).toMatchObject({ meeting: 1, skipped: 1 });
-    const [m] = sent(deps);
-    expect(m.to).toEqual([SEEKER_EMAIL]);
-    expect(m.text).toContain("with the other person");
-    expect(m.text).not.toContain("Lucía");
-  });
+  it.each([["opted out", { optedOut: true }], ["a Nova source", { novaSource: true }], ["no address", { email: null }]])(
+    "a mentor with %s is not written to, and the seeker is not reminded of that call either (logged by code, both mails counted as skipped)",
+    async (_w, c) => {
+      const { deps, log } = fakes({ ...only("meeting"), mentorContact: vi.fn(async () => contact(c as Partial<MentorContact>)) });
+      expect(await runReminders(db, deps, AT)).toEqual({ intro: 0, meeting: 0, refresh: 0, skipped: 2, failed: 0 });
+      expect(deps.sendMail).not.toHaveBeenCalled();
+      expect(logged(log)).toContain("meeting reminder skipped: mentor_unreachable");
+      expect(logged(log)).not.toContain(MENTOR_EMAIL);
+    },
+  );
 
   it("a seeker without a stored address (a demo account) only skips their copy", async () => {
     const { deps } = fakes({ ...only("meeting"), getSeeker: vi.fn(async () => ({})) });
@@ -181,10 +183,11 @@ describe("runReminders: meeting reminder", () => {
     expect(logged(log)).toContain("relay_http_500");
   });
 
-  it("the mentor's opt-out is asked right before their copy only", async () => {
-    const { deps } = fakes({ ...only("meeting"), personOptedOut: vi.fn(async () => true) });
-    expect(await runReminders(db, deps, AT)).toMatchObject({ meeting: 1, skipped: 1 });
-    expect(sent(deps).map((m) => m.to[0])).toEqual([SEEKER_EMAIL]);
+  it("an opt-out that lands after the due list stops the mentor's copy and the seeker's too", async () => {
+    const { deps, log } = fakes({ ...only("meeting"), personOptedOut: vi.fn(async () => true) });
+    expect(await runReminders(db, deps, AT)).toEqual({ intro: 0, meeting: 0, refresh: 0, skipped: 2, failed: 0 });
+    expect(deps.sendMail).not.toHaveBeenCalled();
+    expect(logged(log)).toContain("mentor_unreachable");
   });
 });
 
@@ -247,6 +250,86 @@ describe("runReminders: the whole pass", () => {
     expect(await runReminders(db, deps, AT)).toEqual({ intro: 0, meeting: 0, refresh: 0, skipped: 0, failed: 0 });
     expect(deps.sendMail).not.toHaveBeenCalled();
     expect(logged(log)).toContain("intro 0, meeting 0, refresh 0");
+  });
+});
+
+describe("runReminders: sending hours (Madrid, 09:00 to 20:00 for intro reminders and refreshes only)", () => {
+  const NIGHT = new Date("2026-12-13T22:00:00.000Z"); // 23:00 Madrid
+  it("inSendingHours: 09:00 included, 20:00 excluded, winter and summer time", () => {
+    const at = (iso: string) => inSendingHours(new Date(iso));
+    expect([at("2026-12-13T07:59:00Z"), at("2026-12-13T08:00:00Z"), at("2026-12-13T18:59:00Z"), at("2026-12-13T19:00:00Z")]).toEqual([false, true, true, false]);
+    expect([at("2026-07-01T06:59:00Z"), at("2026-07-01T07:00:00Z"), at("2026-07-01T17:59:00Z"), at("2026-07-01T18:00:00Z")]).toEqual([false, true, true, false]);
+  });
+
+  it("outside them an intro reminder and a refresh are neither read nor claimed (still due later), but a meeting reminder goes out", async () => {
+    const { deps } = fakes();
+    expect(await runReminders(db, deps, NIGHT)).toEqual({ intro: 0, meeting: 2, refresh: 0, skipped: 0, failed: 0 });
+    expect(deps.dueIntroReminders).not.toHaveBeenCalled();
+    expect(deps.claimIntroReminder).not.toHaveBeenCalled();
+    expect(deps.dueRefreshes).not.toHaveBeenCalled();
+    expect(deps.claimRefresh).not.toHaveBeenCalled();
+    expect(sent(deps).map((m) => m.tag)).toEqual(["meeting_reminder", "meeting_reminder"]);
+  });
+
+  it("inside them everything runs", async () => {
+    const { deps } = fakes();
+    expect(await runReminders(db, deps, new Date("2026-12-13T08:00:00.000Z"))).toEqual({ intro: 1, meeting: 2, refresh: 1, skipped: 0, failed: 0 });
+  });
+});
+
+describe("runReminders: the cap per pass", () => {
+  const many = <T,>(n: number, make: (i: number) => T) => Array.from({ length: n }, (_, i) => make(i));
+  it("sends at most 25 mails in all and claims nothing beyond that (the rest stays due for the next pass)", async () => {
+    const { deps } = fakes({
+      dueIntroReminders: vi.fn(async () => many(20, (i) => ({ requestId: `r_i${i}`, mentorId: "m1", seekerId: "g-1", subject: "s", message: "x" }))),
+      dueMeetingReminders: vi.fn(async () => many(5, (i) => ({ requestId: `r_m${i}`, mentorId: "m1", seekerId: "g-1", scheduledFor: WHEN }))),
+      dueRefreshes: vi.fn(async () => many(20, (i) => ({ personId: `p${i}` }))),
+    });
+    const counts = await runReminders(db, deps, AT);
+    expect(MAX_MAILS_PER_PASS).toBe(25);
+    expect(deps.sendMail).toHaveBeenCalledTimes(25);
+    expect(counts).toEqual({ intro: 20, meeting: 4, refresh: 1, skipped: 0, failed: 0 }); // 20 + 2 meeting calls (4 mails) + 1; the 3rd call needs 2
+    expect(deps.claimMeetingReminder).toHaveBeenCalledTimes(2);
+    expect(deps.claimRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("a meeting reminder (two mails) is not started with only one mail of room left", async () => {
+    const { deps } = fakes({
+      ...only("meeting"),
+      dueMeetingReminders: vi.fn(async () => many(13, (i) => ({ requestId: `r_m${i}`, mentorId: "m1", seekerId: "g-1", scheduledFor: WHEN }))),
+    });
+    expect(await runReminders(db, deps, AT)).toMatchObject({ meeting: 24 });
+    expect(deps.claimMeetingReminder).toHaveBeenCalledTimes(12);
+  });
+
+  it("failed sends count against the cap", async () => {
+    const { deps } = fakes({
+      ...only("intro"),
+      dueIntroReminders: vi.fn(async () => many(40, (i) => ({ requestId: `r_i${i}`, mentorId: "m1", seekerId: "g-1", subject: "s", message: "x" }))),
+      sendMail: vi.fn(async () => { throw new MailError("relay_http_500"); }),
+    });
+    expect(await runReminders(db, deps, AT)).toMatchObject({ intro: 0, failed: 25 });
+    expect(deps.sendMail).toHaveBeenCalledTimes(25);
+  });
+});
+
+describe("reminderGate: the timer is opt-in", () => {
+  const ok = { REMINDERS: "on", PUBLIC_URL: "https://routes.example.app" };
+  it("runs only with REMINDERS exactly 'on' (any case, trimmed)", () => {
+    expect(reminderGate(ok)).toEqual({ run: true });
+    expect(reminderGate({ ...ok, REMINDERS: "  ON " })).toEqual({ run: true });
+    for (const v of [undefined, "", "off", "1", "true", "onn", "yes"]) {
+      expect(reminderGate({ ...ok, REMINDERS: v }), String(v)).toMatchObject({ run: false });
+    }
+    expect(reminderGate({})).toMatchObject({ run: false });
+  });
+
+  it("refuses with a reason when POOL_NOW is set or PUBLIC_URL does not start with https://", () => {
+    expect(reminderGate({ ...ok, POOL_NOW: "2026-12-12T00:00:00Z" })).toEqual({ run: false, reason: "not started: POOL_NOW is set" });
+    for (const url of [undefined, "", "http://routes.example.app", "localhost:8787", "ftp://x"]) {
+      expect(reminderGate({ ...ok, PUBLIC_URL: url }), String(url)).toEqual({ run: false, reason: "not started: PUBLIC_URL does not start with https://" });
+    }
+    expect(reminderGate({ ...ok, PUBLIC_URL: " HTTPS://routes.example.app " })).toEqual({ run: true });
   });
 });
 

@@ -169,7 +169,7 @@ function rjCancelledCard(r) {
   const byMentor = r.cancelledBy === 'mentor'
   return `<div class="rtBlock"><div class="panel rtCard">
     <div class="row">${rtInitials(r.firstName)}<span class="identity"><strong>Chat with ${esc(r.firstName)}</strong><small>Cancelled</small></span><span class="badge">Cancelled</span></div>
-    <p class="fine">${byMentor ? esc(rjCap(r.firstName)) + ' can’t make it to your chat. Ask for another time or talk to someone else on your route.' : 'You cancelled this chat.'}</p>
+    <p class="fine">${byMentor ? esc(rjCap(r.firstName)) + ' can’t make it to your chat. These things happen, and it isn’t about you. You can talk to someone else on your route in Routes.' : 'You cancelled this chat.'}</p>
   </div></div>`
 }
 // A mentor said yes and offered times: the seeker approves one (that is what shares their name and email).

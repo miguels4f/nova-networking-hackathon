@@ -2,11 +2,12 @@ import type http from "node:http";
 import { Readable } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { completeness } from "../src/completeness";
-import { all, get, getSecret, run, type Db } from "../src/db";
+import { all, get, getSecret, logEvent, run, type Db } from "../src/db";
 import { importRows } from "../src/import";
 import { cancelLink, freshLink, makeToken, meetingLink, mentorLink, profileLink, readCancelToken, readMeetingToken, requestLink } from "../src/links";
 import {
   INTRO_REMINDER_DAYS,
+  MEETING_MIN_BOOKED_HOURS,
   MEETING_REMINDER_HOURS,
   REFRESH_MONTHS,
   REFRESH_REASK_DAYS,
@@ -73,7 +74,7 @@ async function people(db: Db) {
   return { a: await idOf(db, "Person A"), b: await idOf(db, "Person B"), c: await idOf(db, "Person C") };
 }
 
-type Over = { seeker?: string; message?: string | null; status?: string; created?: string; scheduledFor?: string | null; scheduledAt?: string | null; cancelledAt?: string | null };
+type Over = { seeker?: string; message?: string | null; status?: string; created?: string; scheduledFor?: string | null; scheduledAt?: string | null; cancelledAt?: string | null; mailed?: boolean };
 let n = 0;
 /** A request row written directly, so every time is exactly what the test says. */
 async function request(db: Db, mentor: string, o: Over = {}): Promise<string> {
@@ -92,6 +93,8 @@ async function request(db: Db, mentor: string, o: Over = {}): Promise<string> {
     o.scheduledAt ?? null,
     o.cancelledAt ?? null,
   );
+  // The intro went out (outreach.ts records it), unless the test says it did not.
+  if (o.mailed !== false) await logEvent(db, "mail_sent", { personId: mentor, data: { requestId: id } });
   return id;
 }
 /** An accepted request with a call at CALL, booked 3 days before it by default. */
@@ -104,23 +107,38 @@ const events = async (db: Db, type: string) => (await all<{ person_id: string | 
 
 describe("constants", () => {
   it("are the agreed ones", () => {
-    expect([INTRO_REMINDER_DAYS, MEETING_REMINDER_HOURS, REFRESH_MONTHS, REFRESH_REASK_DAYS]).toEqual([2, 24, 4, 30]);
+    expect([INTRO_REMINDER_DAYS, MEETING_REMINDER_HOURS, MEETING_MIN_BOOKED_HOURS, REFRESH_MONTHS, REFRESH_REASK_DAYS]).toEqual([2, 24, 36, 4, 30]);
   });
 });
 
 dbDescribe("intro reminders", () => {
-  it("are due 2 days after the request (as dates), only while it is 'sent', with the first line as subject", async () => {
+  it("are due once the request is more than 2 dates old (48 to 72 hours after it), only while it is 'sent', with the first line as subject", async () => {
     const db = await memdb();
     const { a, b, c } = await people(db);
-    const old = await request(db, a, { created: "2026-12-10", message: "Hello Ana\nI would love a chat" });
-    await request(db, b, { created: "2026-12-11" }); // one day: not yet
+    const old = await request(db, a, { created: "2026-12-09", message: "Hello Ana\nI would love a chat" });
+    await request(db, b, { created: "2026-12-10" }); // exactly 2 dates ago: strict, so not yet (it is 48 h old at most)
     await request(db, c, { created: "2026-12-12" });
     await request(db, a, { created: "2026-12-01", status: "accepted" });
     await request(db, a, { created: "2026-12-01", status: "declined" });
     await request(db, a, { created: "2026-12-01", status: "expired" });
     expect(await dueIntroReminders(db, AT)).toEqual([{ requestId: old, mentorId: a, seekerId: "s1", subject: "Hello Ana", message: "Hello Ana\nI would love a chat" }]);
-    expect((await dueIntroReminders(db, new Date("2026-12-13T12:00:00Z"))).length).toBe(2); // the 11th is due a day later
-    expect(await dueIntroReminders(db, new Date("2026-12-09T23:00:00Z"))).toEqual([]);
+    expect((await dueIntroReminders(db, new Date("2026-12-13T00:00:00Z"))).length).toBe(2); // the 10th is due a day later
+    expect((await dueIntroReminders(db, new Date("2026-12-12T23:59:00Z"))).length).toBe(1);
+    expect(await dueIntroReminders(db, new Date("2026-12-08T23:00:00Z"))).toEqual([]);
+  });
+
+  it("only for a request whose intro really went out (a 'mail_sent' event holds its id)", async () => {
+    const db = await memdb();
+    const { a, b, c } = await people(db);
+    const sent = await request(db, a, { created: "2026-12-01" });
+    const noEvent = await request(db, b, { created: "2026-12-01", mailed: false });
+    const dryRun = await request(db, c, { created: "2026-12-01", mailed: false });
+    await logEvent(db, "mail_dry_run", { personId: c, data: { requestId: dryRun } });
+    await logEvent(db, "mail_failed", { personId: b, data: { requestId: noEvent } });
+    await logEvent(db, "mail_sent", { personId: b, data: { requestId: "r_other" } }); // another request's mail
+    expect((await dueIntroReminders(db, AT)).map((d) => d.requestId)).toEqual([sent]);
+    await logEvent(db, "mail_sent", { personId: b, data: { requestId: noEvent } });
+    expect((await dueIntroReminders(db, AT)).map((d) => d.requestId).sort()).toEqual([sent, noEvent].sort());
   });
 
   it("a request without a message has a null subject; a blank first line is skipped", async () => {
@@ -170,15 +188,17 @@ dbDescribe("meeting reminders", () => {
     expect(await dueMeetingReminders(db, at(-HOUR))).toEqual([]);
   });
 
-  it("skips a call booked less than 24 h before it (the booking mail is the reminder), and keeps one booked exactly 24 h before", async () => {
+  it("skips a call booked less than 36 h before it (the booking mail is the reminder), and keeps one booked exactly 36 h before", async () => {
     const db = await memdb();
     const { a, b, c } = await people(db);
-    const late = await booked(db, a, { scheduledAt: new Date(CALL_AT.getTime() - 12 * HOUR).toISOString() });
-    const edge = await booked(db, b, { scheduledAt: new Date(CALL_AT.getTime() - 24 * HOUR).toISOString() });
-    const early = await booked(db, c, { scheduledAt: new Date(CALL_AT.getTime() - 25 * HOUR).toISOString() });
+    const late = await booked(db, a, { scheduledAt: new Date(CALL_AT.getTime() - 25 * HOUR).toISOString() });
+    const justShort = await booked(db, a, { seeker: "s3", scheduledAt: new Date(CALL_AT.getTime() - 36 * HOUR + 60_000).toISOString() });
+    const edge = await booked(db, b, { scheduledAt: new Date(CALL_AT.getTime() - 36 * HOUR).toISOString() });
+    const early = await booked(db, c, { scheduledAt: new Date(CALL_AT.getTime() - 40 * HOUR).toISOString() });
     const due = (await dueMeetingReminders(db, new Date(CALL_AT.getTime() - 20 * HOUR))).map((d) => d.requestId).sort();
     expect(due).toEqual([edge, early].sort());
     expect(due).not.toContain(late);
+    expect(due).not.toContain(justShort);
   });
 
   it("skips cancelled, unscheduled and not accepted requests; the claim is single", async () => {

@@ -8,8 +8,10 @@ import { personOptedOut } from "./suppression";
 
 /** A mentor who has not answered gets ONE reminder this many days after the request. */
 export const INTRO_REMINDER_DAYS = 2;
-/** A booked call gets a reminder when it is at most this many hours away, if it was booked more than this many hours ahead. */
+/** A booked call gets a reminder when it is at most this many hours away. */
 export const MEETING_REMINDER_HOURS = 24;
+/** ...and only if it was booked at least this many hours before the call (the booking mail is the reminder for a closer one). */
+export const MEETING_MIN_BOOKED_HOURS = 36;
 /** A mentor who signed up is asked every this many months whether their path is still current. */
 export const REFRESH_MONTHS = 4;
 /** An unanswered refresh mail is asked again after this many days. */
@@ -40,14 +42,17 @@ export type IntroReminder = { requestId: string; mentorId: string; seekerId: str
 const subjectOf = (message: string | null): string | null => message?.split(/\r?\n/).map((l) => l.trim()).find(Boolean) ?? null;
 
 /**
- * Requests still 'sent', created at least INTRO_REMINDER_DAYS days before `at` (a date comparison), not reminded yet and
- * whose mentor has not opted out. Oldest first. The caller claims each one (claimIntroReminder) before sending.
+ * Requests still 'sent', created BEFORE the date INTRO_REMINDER_DAYS days before `at` (a strict date comparison, so the
+ * reminder comes 48 to 72 hours after the intro), not reminded yet, whose intro mail really went out (a 'mail_sent' event
+ * holds the request id: a dry run, a failure or a skipped intro is never "reminded"), and whose mentor has not opted out.
+ * Oldest first. The caller claims each one (claimIntroReminder) before sending.
  */
 export async function dueIntroReminders(db: Db, at: Date = clock()): Promise<IntroReminder[]> {
   const cutoff = iso(new Date(at.getTime() - INTRO_REMINDER_DAYS * DAY_MS)).slice(0, 10);
   const rows = await all<{ id: string; mentor_id: string; seeker_id: string; message: string | null }>(
     db,
-    "SELECT id, mentor_id, seeker_id, message FROM pool_request WHERE status = 'sent' AND intro_reminded_at IS NULL AND created_at <= ? ORDER BY created_at, id",
+    "SELECT id, mentor_id, seeker_id, message FROM pool_request WHERE status = 'sent' AND intro_reminded_at IS NULL AND created_at < ? " +
+      "AND EXISTS (SELECT 1 FROM pool_event e WHERE e.type = 'mail_sent' AND JSON_UNQUOTE(JSON_EXTRACT(e.data, '$.requestId')) = pool_request.id) ORDER BY created_at, id",
     cutoff,
   );
   const out: IntroReminder[] = [];
@@ -65,14 +70,14 @@ export async function claimIntroReminder(db: Db, requestId: string): Promise<boo
 }
 
 // ---------------------------------------------------------------------------------------------
-// The meeting reminder: 24 hours before a call that was booked more than 24 hours ahead
+// The meeting reminder: 24 hours before a call that was booked at least 36 hours ahead
 
 export type MeetingReminder = { requestId: string; mentorId: string; seekerId: string; scheduledFor: string };
 
 /**
  * Booked, not cancelled, not reminded yet, starting within MEETING_REMINDER_HOURS from `at` (and not already started),
- * and booked at least MEETING_REMINDER_HOURS before the call: a chat booked for tomorrow morning gets no "reminder"
- * minutes after its booking mail. Soonest first.
+ * and booked at least MEETING_MIN_BOOKED_HOURS before the call: a chat booked for tomorrow morning gets no "reminder"
+ * hours after its booking mail. Soonest first.
  */
 export async function dueMeetingReminders(db: Db, at: Date = clock()): Promise<MeetingReminder[]> {
   const rows = await all<{ id: string; mentor_id: string; seeker_id: string; scheduled_for: string; scheduled_at: string | null }>(
@@ -84,7 +89,7 @@ export async function dueMeetingReminders(db: Db, at: Date = clock()): Promise<M
       const start = ms(r.scheduled_for);
       const booked = ms(r.scheduled_at);
       const ahead = start - at.getTime();
-      return ahead > 0 && ahead <= MEETING_REMINDER_HOURS * HOUR_MS && booked <= start - MEETING_REMINDER_HOURS * HOUR_MS;
+      return ahead > 0 && ahead <= MEETING_REMINDER_HOURS * HOUR_MS && booked <= start - MEETING_MIN_BOOKED_HOURS * HOUR_MS;
     })
     .sort((a, b) => ms(a.scheduled_for) - ms(b.scheduled_for) || a.id.localeCompare(b.id))
     .map((r) => ({ requestId: r.id, mentorId: r.mentor_id, seekerId: r.seeker_id, scheduledFor: r.scheduled_for }));

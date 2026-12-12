@@ -236,10 +236,11 @@ describe("introReminderEmail", () => {
 
 describe("meetingReminderEmail", () => {
   const x = { toFirstName: "Lucía", otherFirstName: "Ana", whenIso: "2026-12-13T15:00:00Z", meetingUrl: "https://routes.test/reunion/V", cancelUrl: "https://routes.test/mentor/x/X", stopUrl: "https://routes.test/m/stop" };
-  it("says tomorrow, the Madrid time and who, with the join button and a one-click cancel", () => {
+  it("says coming up (not tomorrow), the Madrid time and who, with the join button and a one-click cancel", () => {
     const r = meetingReminderEmail(x);
-    expect(r.subject).toContain("Tomorrow");
-    for (const part of ["Hello Lucía,", "Tomorrow: your 30-minute chat with Ana at Sunday 13 December, 16:00 (Madrid time).", "https://routes.test/reunion/V", "Can't make it? Cancel in one click and we'll let Ana know kindly.", "https://routes.test/mentor/x/X", "https://routes.test/m/stop"])
+    expect(r.subject).toBe("Coming up: your 30-minute Routes chat with Ana");
+    expect(r.subject + r.text + r.html).not.toContain("Tomorrow");
+    for (const part of ["Hello Lucía,", "Coming up: your 30-minute chat with Ana at Sunday 13 December, 16:00 (Madrid time).", "https://routes.test/reunion/V", "Can't make it? Cancel in one click and we'll let Ana know kindly.", "https://routes.test/mentor/x/X", "https://routes.test/m/stop"])
       expect(r.text).toContain(part);
     expect(r.html).toContain(">Join the chat</a>");
     expect(r.html).toContain('href="https://routes.test/mentor/x/X"');
@@ -255,7 +256,8 @@ describe("meetingCancelledEmail", () => {
     const r = meetingCancelledEmail({ toFirstName: "Ana", otherFirstName: "Lucía", whenIso: "2026-12-13T15:00:00Z", by: "mentor", stopUrl: null });
     expect(r.text).toContain("Lucía can't make it to your chat on Sunday 13 December, 16:00");
     expect(r.text).toContain("These things happen, and it isn't about you.");
-    expect(r.text).toContain("ask for another time or talk to someone else on your route in Routes");
+    expect(r.text).toContain("You can talk to someone else on your route in Routes.");
+    expect(r.text + r.html).not.toContain("another time");
     expect(r.text + r.html).not.toMatch(/stop|more messages/);
   });
   it("to the mentor when the seeker cancelled: thanks them, and carries the stop link", () => {

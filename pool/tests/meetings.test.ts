@@ -8,6 +8,7 @@ import { all, get, run, type Db } from "../src/db";
 import { importRows } from "../src/import";
 import { requestLink } from "../src/links";
 import { feedbackOpen, getMeeting, meetingLinks, readFeedback, recordFeedback, savePrep, seekerMeetings } from "../src/meetings";
+import { cancelMeeting } from "../src/reminders";
 import { acceptRequest, recordRequest, scheduleRequest, setRequestStatus } from "../src/requests";
 import { optOut } from "../src/suppression";
 import { handleMentor } from "../src/web";
@@ -94,6 +95,30 @@ dbDescribe("meetings", () => {
     expect(await seekerMeetings(db, "g-2", SAT)).toEqual([]);
     await optOut(db, { personId: mentorId }, "manual"); // the mentor opted out after accepting: the card goes
     expect(await seekerMeetings(db, "g-1", SAT)).toEqual([]);
+  });
+
+  it("a cancelled call is gone: not listed, not opened, no brief and no feedback (all as for a missing call)", async () => {
+    const db = await memdb();
+    const { requestId } = await accepted(db);
+    await schedule(db, requestId);
+    expect((await getMeeting(db, requestId))?.scheduledFor).toBe(MON_9); // the row exists
+    expect((await seekerMeetings(db, "g-1", SAT)).map((m) => m.requestId)).toEqual([requestId]);
+    expect((await cancelMeeting(db, requestId, "mentor", SAT)).cancelled).toBe(true);
+    expect(await seekerMeetings(db, "g-1", SAT)).toEqual([]);
+    expect(await getMeeting(db, requestId)).toBeNull();
+    const after = new Date("2026-12-14T09:00:00Z");
+    await expect(recordFeedback(db, requestId, "seeker", { rating: 5, learned: "", secondTalk: true }, after)).rejects.toThrow("not_booked");
+    await expect(recordFeedback(db, requestId, "mentor", { rating: 5, learned: "", secondTalk: true }, after)).rejects.toThrow("not_booked");
+    expect(await all(db, "SELECT type FROM pool_event WHERE type IN ('feedback', 'meeting_held')")).toEqual([]);
+  });
+
+  it("a call cancelled before anyone opened it is never created", async () => {
+    const db = await memdb();
+    const { requestId } = await accepted(db);
+    await schedule(db, requestId);
+    await cancelMeeting(db, requestId, "seeker", SAT);
+    expect(await getMeeting(db, requestId)).toBeNull();
+    expect(await all(db, "SELECT request_id FROM pool_meeting")).toEqual([]);
   });
 
   it("keeps the first brief", async () => {

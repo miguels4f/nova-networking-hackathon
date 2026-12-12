@@ -52,7 +52,7 @@ import { fileURLToPath } from "node:url";
 import { discover, kitMentors, kitProfile, matchMentors } from "./index";
 import {
   appMentors, displayName, feedbackOpen, forgetMentors, getMeeting, handleMeeting, handleMentor, meetingLinks, optOut, readFeedback,
-  recordFeedback as recordMeetingFeedback, savePrep, seekerMeetings, setOnMeetingCancelled, sharedDb, warmMentors,
+  recordFeedback as recordMeetingFeedback, savePrep, seekerMeetings, setOnMeetingCancelled, sharedDb, warmMentors, withTimeout,
 } from "../../pool/src/index";
 import { buildDraft, draftSigParts, validateIntroRequest, type Draft, type DraftDeps } from "./draft";
 import { BadRequest, codeOf, loggable } from "./errors";
@@ -60,7 +60,7 @@ import { analyzeMeeting, askGuide, draftIntroWhy, extractProfile, feedbackTurn, 
 import { prepPayload, templatePrep } from "./prep";
 import { checkDraft, contactOf, demoAccount, issueSession, mentorToken, readMentorToken, readSession, sameContact, signDraft, verifyGoogleToken } from "./auth";
 import { approveSchedule, introDryRun, requestIntro, seekerUpdatesView } from "./outreach";
-import { onMeetingCancelled, runReminders } from "./reminders";
+import { onMeetingCancelled, reminderGate, runReminders } from "./reminders";
 import { groundedReasons, introText } from "./intro";
 import {
   JourneyError, demoAccept, demoSchedule, addPost, answerRequest, communityFeed, feedbackScriptTurn, joinCommunity, markMet, markSwapped, mentorSlots,
@@ -773,18 +773,22 @@ function journeyView(f: SeekerFile) {
 
 const REMINDER_FIRST_MS = 60_000;
 const REMINDER_EVERY_MS = 15 * 60_000;
+const REMINDER_PASS_TIMEOUT_MS = 5 * 60_000; // a hung pass must release the running flag
 
 /**
  * Reminder mail (caminos/src/reminders.ts): the callback that tells the other side when a call is cancelled on its page, and
- * (unless REMINDERS=off) a pass 60 s after start and every 15 minutes, never two at once. The cancel notice is not a reminder:
- * it stays on with REMINDERS=off, because the other side would otherwise wait for someone who is not coming.
+ * (only with REMINDERS=on, never with POOL_NOW set or a PUBLIC_URL that is not https://: reminderGate) a pass 60 s after
+ * start and every 15 minutes, never two at once, each pass cut off after 5 minutes. Opt-in on purpose: a laptop that uses
+ * the team database must not send the team's reminders; only Railway sets REMINDERS=on. The cancel notice is not a
+ * reminder: it stays on whatever REMINDERS says, because the other side would otherwise wait for someone who is not coming.
  */
 function startReminders(): void {
   setOnMeetingCancelled(async (c) => {
     await onMeetingCancelled(c, { db: await sharedDb() });
   });
-  if (process.env.REMINDERS?.trim().toLowerCase() === "off") {
-    console.log("[reminders] off (REMINDERS=off)");
+  const gate = reminderGate();
+  if (!gate.run) {
+    console.log(`[reminders] ${gate.reason}`);
     return;
   }
   let running = false;
@@ -792,7 +796,7 @@ function startReminders(): void {
     if (running) return;
     running = true;
     try {
-      await runReminders(await sharedDb());
+      await withTimeout(runReminders(await sharedDb()), REMINDER_PASS_TIMEOUT_MS);
     } catch (err) {
       console.warn(`[reminders] pass failed: ${codeOf(err)}`);
     } finally {

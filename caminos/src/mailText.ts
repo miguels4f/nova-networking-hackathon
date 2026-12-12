@@ -221,15 +221,15 @@ export type MeetingReminderInput = {
   stopUrl: string | null; // the mentor's copy only
 };
 
-/** The reminder 24 hours before a call, to ONE side, with a one-click cancel. */
+/** The reminder about 24 hours before a call ("Coming up", not "Tomorrow": it can land a day and a few hours ahead), to ONE side, with a one-click cancel. */
 export function meetingReminderEmail(x: MeetingReminderInput): Rendered {
   const when = whenText(x.whenIso);
   const other = x.otherFirstName || "the other person";
   const greeting = x.toFirstName ? `Hello ${x.toFirstName},` : "Hello,";
-  const head = `Tomorrow: your ${CALL_MINUTES}-minute chat with ${other} at ${when} (Madrid time).`;
+  const head = `Coming up: your ${CALL_MINUTES}-minute chat with ${other} at ${when} (Madrid time).`;
   const cancel = `Can't make it? Cancel in one click and we'll let ${other} know kindly.`;
   const stop = x.stopUrl ? `If you don't want to receive more messages from Routes: ${x.stopUrl}` : "";
-  const subject = `Tomorrow: your ${CALL_MINUTES}-minute Routes chat with ${other}`.slice(0, 200);
+  const subject = `Coming up: your ${CALL_MINUTES}-minute Routes chat with ${other}`.slice(0, 200);
 
   const text = ["Routes", greeting, head, `Join here at that time: ${x.meetingUrl}`, `${cancel}\n${x.cancelUrl}`, `--\n${[AGENT_LINE, stop].filter(Boolean).join(" ")}`].join("\n\n");
   const html = frame(subject, [
@@ -256,7 +256,7 @@ export function meetingCancelledEmail(x: MeetingCancelledInput): Rendered {
   const greeting = x.toFirstName ? `Hello ${x.toFirstName},` : "Hello,";
   const text0 = x.by === "mentor"
     ? `${x.otherFirstName || "Your mentor"} can't make it to your chat on ${when} (Madrid time). These things happen, and it isn't about you. ` +
-      `You can ask for another time or talk to someone else on your route in Routes.`
+      `You can talk to someone else on your route in Routes.`
     : `${x.otherFirstName || "The person who asked"} can't make it to your chat on ${when} (Madrid time). Thank you for offering your time; ` +
       `we'll get in touch if someone else would like to talk.`;
   const stop = x.stopUrl ? `If you don't want to receive more messages from Routes: ${x.stopUrl}` : "";

@@ -9,7 +9,7 @@
 //    (v) and the seeker's cancel link (x), and no copy has a reply-to, so neither side learns the other's address;
 //  - a failed send is logged by its code and never retried in a loop (the claim stays);
 //  - logs hold counts and codes only: no name, address, phone or picture URL, and no request id.
-import type { Db } from "../../pool/src/db";
+import { clock, type Db } from "../../pool/src/db";
 import {
   cancelLink, claimIntroReminder, claimMeetingReminder, claimRefresh, dueIntroReminders, dueMeetingReminders, dueRefreshes, freshLink, meetingLink, mentorContact,
   mentorLink, personOptedOut, profileLink, requestLink, stopLink,
@@ -45,6 +45,30 @@ const real: ReminderDeps = {
   requestLink, mentorLink, stopLink, meetingLink, cancelLink, profileLink, freshLink, sendMail: (m) => sendMail(m), log: console.log,
 };
 const withDeps = (d: Partial<ReminderDeps>): ReminderDeps => ({ ...real, ...d });
+
+/** One pass sends at most this many mails in all; whatever is left stays due for the next pass. */
+export const MAX_MAILS_PER_PASS = 25;
+/** Intro reminders and profile refreshes go out only from SEND_FROM_HOUR (included) to SEND_UNTIL_HOUR (excluded), Madrid time. */
+const SEND_FROM_HOUR = 9;
+const SEND_UNTIL_HOUR = 20;
+
+/** Is `at` inside the hours when a mentor may be nudged (09:00 to 20:00 Madrid time)? Meeting reminders ignore this: their time is the call's. */
+export function inSendingHours(at: Date): boolean {
+  const hour = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Madrid", hour: "2-digit", hourCycle: "h23" }).format(at));
+  return hour >= SEND_FROM_HOUR && hour < SEND_UNTIL_HOUR;
+}
+
+/**
+ * May the reminder timer run in this environment? Opt-in: only REMINDERS=on (any case, trimmed), and never with POOL_NOW set
+ * (a frozen demo clock would make everything due) or a PUBLIC_URL that is not https:// (the links in the mails would not work).
+ * `reason` is a fixed text: it names no value.
+ */
+export function reminderGate(env: Partial<Record<string, string>> = process.env): { run: true } | { run: false; reason: string } {
+  if (env.REMINDERS?.trim().toLowerCase() !== "on") return { run: false, reason: "off (REMINDERS is not 'on')" };
+  if (env.POOL_NOW) return { run: false, reason: "not started: POOL_NOW is set" };
+  if (!/^https:\/\//i.test(env.PUBLIC_URL?.trim() ?? "")) return { run: false, reason: "not started: PUBLIC_URL does not start with https://" };
+  return { run: true };
+}
 
 /** Mails sent (a dry run counts as sent: the mail went as far as it may), mails not sent on purpose, and sends that failed. Meeting counts mails (up to two per call). */
 export type ReminderCounts = { intro: number; meeting: number; refresh: number; skipped: number; failed: number };
@@ -82,6 +106,9 @@ async function deliver(d: ReminderDeps, tag: Tag, to: string, r: Rendered, mento
   }
 }
 
+/** Mails this pass has used so far (sent, dry-run or failed); the cap is MAX_MAILS_PER_PASS. */
+const used = (c: ReminderCounts): number => c.intro + c.meeting + c.refresh + c.failed;
+
 const tally = (c: ReminderCounts, key: "intro" | "meeting" | "refresh", o: Outcome) => {
   if (o === "sent") c[key]++;
   else c[o]++;
@@ -89,6 +116,7 @@ const tally = (c: ReminderCounts, key: "intro" | "meeting" | "refresh", o: Outco
 
 async function introReminders(d: ReminderDeps, db: Db, at: Date | undefined, c: ReminderCounts): Promise<void> {
   for (const x of await d.dueIntroReminders(db, at)) {
+    if (used(c) + 1 > MAX_MAILS_PER_PASS) break; // the rest stays due
     if (!(await d.claimIntroReminder(db, x.requestId))) continue; // another run has it
     try {
       const m = await reachableMentor(d, db, x.mentorId);
@@ -114,22 +142,26 @@ async function introReminders(d: ReminderDeps, db: Db, at: Date | undefined, c: 
 
 async function meetingReminders(d: ReminderDeps, db: Db, at: Date | undefined, c: ReminderCounts): Promise<void> {
   for (const x of await d.dueMeetingReminders(db, at)) {
+    if (used(c) + 2 > MAX_MAILS_PER_PASS) break; // up to two mails per call; the rest stays due
     if (!(await d.claimMeetingReminder(db, x.requestId))) continue;
     try {
       const m = await reachableMentor(d, db, x.mentorId);
+      // A mentor we may not write to (opted out, no address, Nova source): the seeker is not reminded of a call that nobody confirmed.
+      if (!m) { d.log("[reminders] meeting reminder skipped: mentor_unreachable"); c.skipped += 2; continue; }
       const seeker = await seekerContact(d, x.seekerId);
       const meetingUrl = await d.meetingLink(db, x.requestId);
       // Two separate mails, no reply-to. The mentor's has the stop link; the seeker's has no mentor link of any kind.
-      if (m) {
-        const r = meetingReminderEmail({
-          toFirstName: m.firstName, otherFirstName: seeker?.firstName ?? null, whenIso: x.scheduledFor, meetingUrl,
-          cancelUrl: await d.cancelLink(db, x.requestId, "mentor"), stopUrl: await d.stopLink(db, x.requestId),
-        });
-        tally(c, "meeting", await deliver(d, "meeting_reminder", m.email, r, x.mentorId, db));
-      } else c.skipped++;
+      const r = meetingReminderEmail({
+        toFirstName: m.firstName, otherFirstName: seeker?.firstName ?? null, whenIso: x.scheduledFor, meetingUrl,
+        cancelUrl: await d.cancelLink(db, x.requestId, "mentor"), stopUrl: await d.stopLink(db, x.requestId),
+      });
+      const outcome = await deliver(d, "meeting_reminder", m.email, r, x.mentorId, db);
+      tally(c, "meeting", outcome);
+      // The opt-out landed between the check and the send: the seeker is not reminded either.
+      if (outcome === "skipped") { d.log("[reminders] meeting reminder skipped: mentor_unreachable"); c.skipped++; continue; }
       if (seeker) {
         const r = meetingReminderEmail({
-          toFirstName: seeker.firstName, otherFirstName: m?.firstName ?? null, whenIso: x.scheduledFor, meetingUrl,
+          toFirstName: seeker.firstName, otherFirstName: m.firstName, whenIso: x.scheduledFor, meetingUrl,
           cancelUrl: await d.cancelLink(db, x.requestId, "seeker"), stopUrl: null,
         });
         tally(c, "meeting", await deliver(d, "meeting_reminder", seeker.email, r, null, db));
@@ -143,6 +175,7 @@ async function meetingReminders(d: ReminderDeps, db: Db, at: Date | undefined, c
 
 async function refreshes(d: ReminderDeps, db: Db, at: Date | undefined, c: ReminderCounts): Promise<void> {
   for (const x of await d.dueRefreshes(db, at)) {
+    if (used(c) + 1 > MAX_MAILS_PER_PASS) break; // the rest stays due
     if (!(await d.claimRefresh(db, x.personId, at))) continue;
     try {
       const m = await reachableMentor(d, db, x.personId);
@@ -169,7 +202,9 @@ async function refreshes(d: ReminderDeps, db: Db, at: Date | undefined, c: Remin
 export async function runReminders(db: Db, deps: Partial<ReminderDeps> = {}, at?: Date): Promise<ReminderCounts> {
   const d = withDeps(deps);
   const c: ReminderCounts = { intro: 0, meeting: 0, refresh: 0, skipped: 0, failed: 0 };
+  const nudgeHours = inSendingHours(at ?? clock());
   for (const [name, phase] of [["intro", introReminders], ["meeting", meetingReminders], ["refresh", refreshes]] as const) {
+    if (name !== "meeting" && !nudgeHours) continue; // not claimed: still due at the next pass inside the hours
     try {
       await phase(d, db, at, c);
     } catch (err) {
