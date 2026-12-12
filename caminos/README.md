@@ -89,7 +89,7 @@ With ElevenLabs keys the page shows «🎙️ Hablar con el agente»: a real spo
 turn-taking and interruptions, instead of the browser's push-to-talk.
 
 - **Who does what.** ElevenLabs runs the call: speech recognition, turn-taking, interruptions and
-  the voice (`eleven_flash_v2_5`; the agent language is `en`). Its brain is Claude (`ELEVENLABS_LLM`, default
+  the voice (`eleven_flash_v2`: English agents must use turbo or flash v2; the agent language is `en`). Its brain is Claude (`ELEVENLABS_LLM`, default
   `claude-opus-5-5`, reasoning effort low), driven by our interviewer prompt (`voicePrompt()` in
   `src/claude.ts`: the same rules as the text interview, without the JSON). That Claude call is
   billed by ElevenLabs, not by our Anthropic key.
