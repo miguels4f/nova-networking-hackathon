@@ -177,7 +177,7 @@ function listen() {
     $("text").value = final;
   };
   rec.onend = () => {
-    rec = null; $("mic").classList.remove("on"); $("mic").textContent = "🎤 Hablar";
+    rec = null; $("mic").classList.remove("on"); $("mic").textContent = "🎤";
     if (final.trim()) answer();
   };
   rec.onerror = () => {};
@@ -258,7 +258,8 @@ function setBusy(busy, finished = false) {
 async function showCaminos() {
   const wait = add("agent", "Déjame buscar a gente que empezó donde estás tú…"); wait.classList.add("typing");
   let its;
-  try { its = await post("/api/caminos", { intake }); } catch (e) { wait.remove(); return fail(e); }
+  try { its = await post("/api/caminos", { intake }); }
+  catch (e) { wait.classList.remove("typing"); wait.textContent = "No he podido buscar tus caminos ahora mismo (" + e.message + "). Pulsa «Ver mis caminos» para reintentarlo."; $("routesNow").hidden = false; return; }
   wait.classList.remove("typing");
   wait.textContent = its.length
     ? `He encontrado ${its.length === 1 ? "un camino" : its.length + " caminos"} de gente que empezó donde estás tú. Cada persona llegó a su manera. Pulsa un camino y te digo con quién hablar; si un puesto no te suena, pulsa sobre él o pregúntame.`
@@ -295,13 +296,18 @@ async function showCaminos() {
   });
 }
 
+let pending = false; // one agent request at a time from cards and chips
 async function showMentors() {
-  if (!chosen) return;
+  if (!chosen || pending) return;
+  pending = true;
+  try { await mentorsFor(chosen); } finally { pending = false; }
+}
+async function mentorsFor(chosen) {
   add("seeker", `Me interesa ${chosen.destination}. ¿Con quién puedo hablar?`);
   const wait = add("agent", "Busco quién te lo puede contar mejor…"); wait.classList.add("typing");
   let ms;
   try { ms = await post("/api/mentors", { intake, destination: chosen.destination, bridge: chosen.bridge?.title, claude: true }); }
-  catch (e) { wait.remove(); return fail(e); }
+  catch (e) { wait.classList.remove("typing"); wait.textContent = "No he podido buscar mentores ahora mismo (" + e.message + "). Vuelve a pulsar el camino."; return; }
   wait.classList.remove("typing");
   wait.textContent = ms.length ? `Para llegar a ${chosen.destination}, estas personas hicieron un camino parecido al que buscas:` : `Ahora mismo no hay nadie disponible para hablar de ${chosen.destination}.`;
   if (!ms.length) return;
@@ -372,7 +378,7 @@ async function startVoice() {
       onError: (m) => fail(new Error(String(m))),
     });
     if (voiceLive) $("end").hidden = false; else conv = null; // it may have dropped while connecting
-  } catch (e) { voiceLive = false; fail(e); $("voice").hidden = false; $("start").hidden = false; setBusy(false); }
+  } catch (e) { voiceLive = false; fail(e); $("voice").hidden = false; $("start").hidden = false; $("routesNow").hidden = !intake; setBusy(false); }
 }
 async function finishVoice() {
   if (!voiceLive || finishing) return;
@@ -387,7 +393,8 @@ $("voice").onclick = startVoice;
 // Questions to the agent after the interview (same agent, same chat).
 let shownRoutes = [], guideHistory = [];
 async function ask(q) {
-  q = q.trim(); if (!q) return;
+  q = q.trim(); if (!q || pending) return;
+  pending = true;
   add("seeker", q);
   const ad = add("agent", "…"); ad.classList.add("typing");
   setBusy(true);
@@ -397,7 +404,7 @@ async function ask(q) {
     ad.textContent = r.answer;
     guideHistory.push({ role: "user", text: q }, { role: "guide", text: r.answer });
   } catch (e) { ad.textContent = "No he podido responder: " + e.message; }
-  ad.classList.remove("typing"); setBusy(false); $("text").focus();
+  ad.classList.remove("typing"); pending = false; setBusy(false); $("text").focus();
   ad.scrollIntoView({ block: "nearest" });
 }
 document.addEventListener("click", (e) => {
