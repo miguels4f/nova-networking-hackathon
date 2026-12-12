@@ -6,8 +6,10 @@
   "scripts": {
     "demo": "tsx src/cli.ts",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit",
-    "build": "tsc --noEmit && vitest run",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p web-app",
+    "web:build": "vite build --config web-app/vite.config.ts",
+    "web:dev": "vite --config web-app/vite.config.ts",
+    "build": "npm run typecheck && vitest run && npm run web:build",
     "dev": "tsx src/server.ts",
     "start": "tsx src/server.ts",
     "voice:setup": "tsx src/voice-setup.ts"
@@ -15,12 +17,18 @@
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",
     "@elevenlabs/client": "^1.42.0",
-    "mysql2": "^3.26.6"
+    "mysql2": "^3.26.6",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
+    "vite": "^8.4.2",
     "vitest": "^5.1.2"
   }
 }

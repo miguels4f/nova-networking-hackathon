@@ -1,5 +1,5 @@
 // Demo server: npm run dev -> http://localhost:5173
-// Serves web/index.html and the JSON routes below. No framework: node:http only.
+// Serves the seeker web (web-app/dist, React; the old web/index.html until it is built) and the JSON routes below. No framework: node:http only.
 //   GET  /comunidad/            -> Javi's community prototype (community/, static, fictional data, no sign-in)
 //   GET  /api/config                                              -> { googleClientId } ("" = demo mode)
 //   POST /api/auth/google { credential }                          -> { token, account } (ID token checked with Google)
@@ -40,6 +40,29 @@ if (fs.existsSync(envFile)) process.loadEnvFile(envFile);
 // Javi's community prototype is plain static files in ../community; /comunidad/ serves them.
 const communityDir = path.resolve(here, "../../community");
 const MIME: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".jpg": "image/jpeg", ".png": "image/png" };
+
+// The seeker web (React, web-app/): `npm run web:build` writes web-app/dist. Files from there; any other
+// path without a file gets index.html, so the app's own paths (/caminos, /charla/<id>…) survive a reload.
+const appDir = path.resolve(here, "../web-app/dist");
+const appIndex = path.join(appDir, "index.html");
+const APP_MIME: Record<string, string> = { ...MIME, ".css": "text/css; charset=utf-8", ".ico": "image/x-icon", ".json": "application/json", ".woff2": "font/woff2", ".webp": "image/webp", ".map": "application/json" };
+function serveApp(url: string, res: http.ServerResponse): boolean {
+  if (!fs.existsSync(appIndex)) return false;
+  let rel: string;
+  try { rel = decodeURIComponent(url.split("?")[0]).replace(/^\/+/, ""); } catch { return false; }
+  const file = path.resolve(appDir, rel);
+  const type = APP_MIME[path.extname(file)];
+  if (rel && file.startsWith(appDir + path.sep) && type && fs.statSync(file, { throwIfNoEntry: false })?.isFile()) {
+    // Vite puts a content hash in every asset name, so assets can be cached for good; index.html never.
+    res.writeHead(200, { "content-type": type, "cache-control": rel.startsWith("assets/") ? "public, max-age=31536000, immutable" : "no-cache" });
+    res.end(fs.readFileSync(file));
+    return true;
+  }
+  if (path.extname(rel)) return false; // a missing file (e.g. /favicon.ico) is a 404, not the app
+  res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache" });
+  res.end(fs.readFileSync(appIndex));
+  return true;
+}
 
 const PORT = Number(process.env.PORT ?? 5173);
 const HOST = process.env.HOST ?? (process.env.RAILWAY_ENVIRONMENT ? "0.0.0.0" : "127.0.0.1");
@@ -357,7 +380,8 @@ http
   .createServer(async (req, res) => {
     try {
       if (await handleMentor(req, res)) return; // the mentor pages, /mentor/... (pool/)
-      if (req.method === "GET" && (req.url === "/" || req.url === "/index.html")) {
+      // The old one-file page, until the React app (web-app/dist) is built.
+      if (req.method === "GET" && (req.url === "/" || req.url === "/index.html") && !fs.existsSync(appIndex)) {
         return send(res, 200, fs.readFileSync(path.resolve(here, "../web/index.html"), "utf8"), "text/html; charset=utf-8");
       }
       if (req.method === "GET" && req.url === "/comunidad") { res.writeHead(301, { location: "/comunidad/" }); return res.end(); }
@@ -376,6 +400,7 @@ http
         return send(res, 200, fs.readFileSync(lib, "utf8"), "text/javascript; charset=utf-8");
       }
       if (req.method === "GET" && req.url === "/api/config") return send(res, 200, { googleClientId });
+      if (req.method === "GET" && !/^\/(api|mentor)(\/|\?|$)/.test(req.url!) && serveApp(req.url!, res)) return;
       const route = req.method === "POST" && routes[req.url ?? ""];
       if (!route) return send(res, 404, { error: "not found" });
       const b = await body(req);
