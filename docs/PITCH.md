@@ -14,7 +14,7 @@ Roles: **P1** = opening speaker and voice of the pitch; **P2** = second speaker 
 |---|---|---|---|
 | 0:00-0:30 | Trailer (VO) | The trailer lines in section 2 | Trailer video, full screen, sound on |
 | 0:30-0:50 | P1 | "That person exists in our data: 125 of 200 people in Nova's survey have nobody they would dare ask for help. And 76 of 200 want one thing: someone who made their same jump. We built the agent that finds that person and asks them for you." | Slide 1 (problem + user) |
-| 0:50-1:20 | P1 + Driver | Steps 1-4 of `docs/DEMO.md`: the four lines of the persona, by voice. P1 talks over the waits: "No forms. It interviews me and closes by itself." | App, interview screen (`/comunidad/index.html?demo=1`) |
+| 0:50-1:20 | P1 + Driver | Steps 1-4 of `docs/DEMO.md`: the four lines of the persona, by voice. P1 talks over the waits: "No forms. It interviews me and closes by itself." | App, interview screen (`/comunidad/?demo=1`) |
 | 1:20-2:05 | P1 | Steps 5-6: routes, then the FDE path. "These are real-shaped paths of people who started in engineering. Each reason cites a profile fact. I write nothing: the agent writes to the mentor as a declared agent." | Routes list, mentor card with reasons, intro draft |
 | 2:05-2:35 | P1 | Step 7: "Mentor says yes, I pick a time." (Call skipped.) Step 8: "Fast-forward to after the chat", one answer, **Done**. | "Demo mode" card, booking, conclusions card (the 15 s analysis: say what it does) |
 | 2:35-3:00 | P1 | Step 9: "Now I am not alone after one call: I join the FDE community." | Join, Home with first post |

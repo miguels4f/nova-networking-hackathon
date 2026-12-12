@@ -1,8 +1,8 @@
 // Demo server: npm run dev -> http://localhost:5173
 // Serves Javi's community app at /comunidad/ (the root redirects there), the React seeker web (web-app/dist) at its
 // own paths (/entrevista, /caminos, /charla/..., /perfil, /preguntar), the mentor pages and the JSON routes below. No framework: node:http only.
-//   GET  /comunidad/            -> Javi's React community demo (community/dist/index.html, built from community/react)
-//   GET  /comunidad/index.html  -> the classic community app with the Routes agent (community/, static; ?demo=1 adds the presenter panel)
+//   GET  /comunidad/            -> the community app with the Routes agent (community/, static; ?demo=1 adds the presenter panel)
+//   GET  /comunidad/stage       -> Javi's React community demo, after the call (community/dist/index.html; ?solo, ?worker, ...)
 //   GET  /api/config                                              -> { googleClientId, demo } ("" = demo mode)
 //   POST /api/auth/google { credential }                          -> { token, account } (ID token checked with Google)
 //   POST /api/auth/demo   { demoId? }                             -> { token, account } (demo mode)
@@ -958,14 +958,17 @@ http
       if (req.method === "GET" && req.url === "/comunidad") { res.writeHead(301, { location: "/comunidad/" }); return res.end(); }
       if (req.method === "GET" && req.url!.startsWith("/comunidad/")) {
         let rel: string;
-        // /comunidad/ (any query, e.g. ?demo=1) is Javi's React demo once built; the classic app stays at /comunidad/index.html.
-        // The stage demo (?demo=1): Javi's guide (steps and arrows) with only the seeker's phone (?solo), no mentor phone.
-        if (req.url!.split("?")[0] === "/comunidad/" && new URLSearchParams(req.url!.split("?")[1] ?? "").has("demo") && fs.existsSync(communityReact)) {
-          res.writeHead(302, { location: "/comunidad/?solo" });
-          return res.end();
-        }
-        if (req.url!.split("?")[0] === "/comunidad/" && fs.existsSync(communityReact)) {
+        // /comunidad/ (and ?demo=1, the presenter panel) is the classic app with the Routes agent: interview, mentors,
+        // booking, every step up to the call. Javi's React demo (after the call) is at /comunidad/stage once built.
+        const [pathname, query = ""] = req.url!.split("?");
+        if (pathname === "/comunidad/stage" && fs.existsSync(communityReact)) {
           return send(res, 200, fs.readFileSync(communityReact, "utf8"), "text/html; charset=utf-8");
+        }
+        // Old links to Javi's demo (/comunidad/?solo, ?worker, ...) keep working.
+        const params = new URLSearchParams(query);
+        if (pathname === "/comunidad/" && ["solo", "worker", "student", "role", "scenario", "founders"].some((k) => params.has(k))) {
+          res.writeHead(302, { location: "/comunidad/stage?" + query });
+          return res.end();
         }
         try { rel = decodeURIComponent(req.url!.split("?")[0].slice("/comunidad".length)).replace(/^\/+/, "") || "index.html"; }
         catch { return send(res, 404, { error: "not found" }); }

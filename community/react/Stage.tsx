@@ -10,7 +10,7 @@ import { RoutesLogo } from './RoutesLogo'
 import './stage.css'
 
 const founders = new URLSearchParams(location.search).has('founders') || document.documentElement.hasAttribute('data-founders')
-// ?solo (the stage demo at /comunidad/?demo=1): the same guide with only the seeker's phone, for the pitch.
+// ?solo (/comunidad/stage?solo): the same guide with only the seeker's phone, for the pitch.
 const solo = new URLSearchParams(location.search).has('solo')
 // Classic order for Demo.html; the founders demo opens on its own scenario.
 const order = founders ? [1, 0] : [0, 1]
