@@ -24,12 +24,16 @@ Shared instructions for every coding agent (Claude Code, Codex, Cursor) and ever
   3. Nothing published (public repo, deploy, social post) without the whole team agreeing.
 
 ## Stack
-- No app code yet. The Next.js starter (Fri 19:16) was removed on Fri 11 Dec so the team restarts from the product in `docs/IDEA.md`; it is still in git history (commit `b3dedbc`). Record the new stack in `docs/DECISIONS.md` and here.
+- App: `caminos/`, TypeScript + `node:http` (no framework). Decided Sat 12 Dec, see `docs/DECISIONS.md`.
+- Data: MySQL 8 on Railway (Hobby, EU West), driver `mysql2` with TLS. All app state goes in MySQL, not in files: the Render host loses its disk on every deploy and restart. Path queries use `WITH RECURSIVE`.
+- Hosting: Render free web service. The server listens on `0.0.0.0` and the `PORT` env var. It sleeps after 15 min without traffic and takes about 1 min to wake: open the URL a few minutes before the demo. SMTP ports are blocked on Render free: mentor emails go through an HTTP email API.
+- Sign-in: Google Identity Services; the server checks the ID token and signs its own session token.
+- Nova profiles may be stored in the cloud database (never in the repo, screenshots or posts: red line 2 still holds). The first public deploy needs the whole team's OK (red line 3).
 - Claude API via `@anthropic-ai/sdk`: keep the client and model ids in one module (default `claude-opus-5-5`). Stream long outputs; always check `stop_reason`.
 
 ## Commands
 None yet: add install, dev and build commands here with the new app.
-Environment (`.env.local`, never committed): `ANTHROPIC_API_KEY`. Nova has no API key: Nova Recruiter is reached through its MCP with OAuth (see below). Add any new key here when it appears (for example, the email provider for the mentor emails).
+Environment (`.env.local`, never committed; on Render as env vars): `ANTHROPIC_API_KEY`, `DATABASE_URL` (Railway MySQL). Nova has no API key: Nova Recruiter is reached through its MCP with OAuth (see below). Add any new key here when it appears (for example, the email provider for the mentor emails).
 
 ## Layout
 - `docs/` — `IDEA.md` (the product, the only spec), `img/` (the team's photos), `BRIEF.md` (challenge + rules), `DECISIONS.md` (what we chose and cut), `PLAN.md` (tasks, created by the `writing-plans` skill), `DEMO.md` (pitch script), `ANALYSIS.md` (what the dataset says), `CAREER_CHANGE.md` (the career-changer segment in the data), `EVAL.md` (numbers we show and how they were measured), `kickoff/` (transcript of the opening talks), `research/` (pre-event research on Nova, judging, prior art and LinkedIn data).
