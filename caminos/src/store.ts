@@ -76,3 +76,32 @@ export async function communityMembers(name: string): Promise<SeekerFile[]> {
   );
   return rows.map((r) => ({ ...(typeof r.data === "string" ? JSON.parse(r.data) : r.data), id: r.id }) as SeekerFile);
 }
+
+/** Per mentor, across all seekers: requests still waiting for an answer, and whether the mentor asked
+ *  for no more requests ("Don't send me more requests" on the mentor page). */
+export async function mentorLoad(): Promise<Map<string, { open: number; optedOut: boolean }>> {
+  const load = new Map<string, { open: number; optedOut: boolean }>();
+  const add = (requests: unknown) => {
+    if (!Array.isArray(requests)) return;
+    for (const r of requests) {
+      if (typeof r?.mentorId !== "string") continue;
+      const l = load.get(r.mentorId) ?? { open: 0, optedOut: false };
+      const status = r.status ?? "sent";
+      if (status === "sent") l.open++;
+      if (status === "optout") l.optedOut = true;
+      load.set(r.mentorId, l);
+    }
+  };
+  const p = db();
+  if (!p) {
+    const dir = process.env.INTERVIEW_DIR ?? path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../data/interviews");
+    if (fs.existsSync(dir)) for (const x of fs.readdirSync(dir).filter((x) => x.endsWith(".json"))) add(loadSeeker(x.slice(0, -5)).requests);
+    return load;
+  }
+  await ready;
+  const [rows] = await p.query<mysql.RowDataPacket[]>(
+    "SELECT JSON_EXTRACT(data, '$.requests') AS requests FROM seekers WHERE JSON_EXTRACT(data, '$.requests') IS NOT NULL LIMIT 5000",
+  );
+  for (const r of rows) add(typeof r.requests === "string" ? JSON.parse(r.requests) : r.requests);
+  return load;
+}

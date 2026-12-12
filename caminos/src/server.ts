@@ -42,7 +42,7 @@ import {
 import { explainTerm } from "./glossary";
 import { dynamicVariables, signedUrl, voiceReady } from "./voice";
 import { asidesText, mergeProfile, recordAside, recordRequest, recordTurn, scriptTurn, statusOf, toSeeker, validId, type Intake, type SeekerFile, type Turn } from "./interview";
-import { communityMembers, getSeeker, putSeeker, storeKind } from "./store";
+import { communityMembers, getSeeker, mentorLoad, putSeeker, storeKind } from "./store";
 import { years } from "./text";
 import { jobFit } from "./workstyle";
 
@@ -58,6 +58,16 @@ const PORT = Number(process.env.PORT ?? 5173);
 // Localhost unless told otherwise (HOST=0.0.0.0 in the Railway image).
 const HOST = process.env.HOST ?? "127.0.0.1";
 const pool = kitMentors();
+// A mentor gets at most this many requests waiting for an answer at once, from all seekers together.
+const MENTOR_OPEN_CAP = 3;
+/** The pool with each mentor's live load: an opted-out or full mentor is skipped by the matcher. */
+async function livePool() {
+  const load = await mentorLoad();
+  return pool.map((m) => {
+    const l = load.get(m.id);
+    return l ? { ...m, optedOut: m.optedOut || l.optedOut, requestsThisMonth: l.open, capPerMonth: m.capPerMonth ?? MENTOR_OPEN_CAP } : m;
+  });
+}
 const sectors = [...new Set(pool.flatMap((m) => m.stages.map((s) => s.area)))].filter(Boolean).sort();
 const googleClientId = process.env.GOOGLE_CLIENT_ID ?? "";
 const hasKey = !!(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN);
@@ -300,7 +310,7 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
   },
 
   "/api/mentors": async ({ intake, destination, bridge, claude }) => {
-    const ms = await matchMentors(toSeeker(intake), pool, { destination, bridge, useClaude: !!claude && hasKey, limit: 5 });
+    const ms = await matchMentors(toSeeker(intake), await livePool(), { destination, bridge, useClaude: !!claude && hasKey, limit: 5 });
     return ms.map((m) => ({
       id: m.mentorId,
       firstName: kitProfile(m.mentorId).firstName, // invented name from the synthetic kit
@@ -318,6 +328,10 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
   // The seeker confirms the draft: the request is saved on their record (one per mentor, capped).
   // Nothing is sent in this MVP.
   "/api/request": async (b) => {
+    const live = (await livePool()).find((m) => m.id === b.mentorId)!;
+    const mine = (await getSeeker(b.seekerId)).requests?.some((r) => r.mentorId === b.mentorId);
+    if (!mine && (live.optedOut || (live.requestsThisMonth ?? 0) >= (live.capPerMonth ?? MENTOR_OPEN_CAP)))
+      throw new BadRequest("this person can't take more requests right now; ask someone else");
     const d = await draft({ ...b, intake: { ...b.intake, question: b.question } });
     let f = await getSeeker(b.seekerId);
     try {
@@ -393,7 +407,7 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
   },
   "/api/community/join": async ({ seekerId, name, post, displayName }) => {
     let f = joinCommunity(await getSeeker(seekerId), name, typeof displayName === "string" ? displayName : "");
-    if (typeof post === "string" && post.trim()) f = addPost(f, "tip", post);
+    if (typeof post === "string" && post.trim()) f = addPost(f, "progress", post); // the first post tells how the first chat went
     await putSeeker(f);
     return journeyView(f);
   },

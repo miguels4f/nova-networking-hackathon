@@ -120,6 +120,35 @@ It has text and the browser's microphone; the ElevenLabs natural voice is only o
 `GET /api/config` returns `{ googleClientId, demo }`: `demo` is true without `GOOGLE_CLIENT_ID` or with
 `ALLOW_DEMO=1`; both pages offer demo sign-in (also as the fallback when Google fails to load) only then.
 
+### The guided journey (`community/journey.js`, `src/journey.ts`)
+
+At `/comunidad/` a career changer first sees only the agent (the bottom bar is hidden) until they
+join a community:
+
+1. **Interview → routes → mentors → request**, as above. After "Request intro" the chat shows a demo
+   link to the mentor's page (in the product, the intro email carries it).
+2. **The mentor answers** at `/mentor?t=<token>` (`web/mentor.html`, no account; the token is an HMAC
+   of seeker + mentor, `auth.ts`): yes with one of three times, "Not now", or "Don't send me more
+   requests". The seeker's page asks `/api/seeker` every 5 s while a request is open.
+3. **Only a yes reaches the seeker**: the agent announces the booked time. A no or an opt-out is never
+   shown; the agent quietly offers another mentor of the same route (`swaps`, then
+   `POST /api/request/swapped`).
+4. **After the chat**, "I had the chat" starts a feedback chat (`/api/meeting/feedback`, Haiku; four
+   fixed questions without an API key). The seeker can add the transcript (pasted, or a .txt/.vtt/.srt
+   file read in the browser).
+5. **Conclusions** (`/api/meeting/analyze`, Opus; a template without an API key): did the match hold
+   (each reason the agent gave, held or not, and what to learn for future matches), the advice with
+   the quote it comes from (advice whose quote is not found in the transcript or in what the seeker
+   said is dropped), next steps, a reason for a second chat, and a draft post.
+6. **Join the community of X**, X being the concrete job the seeker wants (from the analysis; without
+   Claude, the mentor's current title). It renames the app's career circle to X, unlocks the other
+   tabs, and shows the community's posts (progress and tips, first names only) on Home.
+
+Stored on the seeker's record (`requests[].status/slot/meeting`, `community`, `posts`); match learnings
+are stored but not yet used by the ranking.
+A mentor gets at most 3 requests waiting for an answer at once (all seekers together), and after
+"Don't send me more requests" they are left out of every match (`mentorLoad`, `src/store.ts`).
+
 ## The mentor pool contract (for Drakit0's pool)
 
 Any source becomes `Mentor[]` (`src/types.ts`) through one adapter, like `src/kit.ts` does for the
@@ -146,6 +175,10 @@ environment (`.env.local` is never committed).
 - Caps: this module skips a mentor at `capPerMonth` or `optedOut`, but the app owns the counts
   (`requestsThisMonth`) and the per-seeker request limit. The kit has no caps.
 - A reason must quote a real field value, but its wording is not checked against that value.
+- Demo shortcuts in the journey: the seeker's chat shows the mentor's signed link (so one person can
+  play both sides; a real product sends it only by email), `/api/seeker` lists who was asked (a
+  decline can be inferred in the browser's dev tools, never in the UI), and joining a community is
+  not checked on the server against a finished chat.
 
 - The kit is small: destinations hold 1 to 4 stories, so bridge roles rarely reach 2. Nova profiles
   will fill this in through the same `Mentor` type.

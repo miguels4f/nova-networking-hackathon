@@ -1398,3 +1398,83 @@ select {
   border-left: 3px solid var(--gold);
   padding-left: 12px;
 }
+
+/* The guided journey (journey.js): until the seeker joins a community, only the agent shows. */
+#app.locked nav {
+  display: none;
+}
+.rtRow {
+  display: flex;
+  gap: 10px;
+}
+.rtRow > * {
+  flex: 1;
+}
+.rtLink {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 10px;
+  min-height: 44px;
+  text-decoration: none;
+}
+.rtAnalysis h3 {
+  font: 19px/1.25 var(--serif);
+  margin: 14px 0 6px;
+}
+.rtAnalysis h3:first-child {
+  margin-top: 0;
+}
+.rtStars {
+  color: var(--gold);
+  letter-spacing: 2px;
+}
+.rtHeld {
+  margin: 8px 0;
+  padding: 0;
+  list-style: none;
+}
+.rtHeld li {
+  display: flex;
+  gap: 8px;
+  font-size: 14px;
+  line-height: 1.4;
+  margin-top: 6px;
+}
+.rtHeld li.yes svg {
+  color: var(--blue);
+  flex: none;
+}
+.rtHeld li.no svg {
+  color: var(--wine);
+  flex: none;
+}
+.rtHeld small,
+.rtSrc {
+  display: block;
+  color: var(--grey);
+  font-size: 13px;
+}
+.rtSrc {
+  font-style: italic;
+  margin-top: 2px;
+}
+.rtCheck {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+.rtCheck input {
+  width: auto;
+  flex: none;
+  margin: 0;
+}
+.rtPost + .rtPost {
+  margin-top: 10px;
+}
+.rtPost .note {
+  margin-top: 8px;
+}

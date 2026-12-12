@@ -95,7 +95,7 @@ export function seekerView(f: SeekerFile) {
       at: r.at,
       status: statusOf(r),
       slot: r.slot,
-      meeting: r.meeting ? { metAt: r.meeting.metAt, feedbackDone: !!r.meeting.feedbackDone, hasTranscript: !!r.meeting.transcript, analysis: r.meeting.analysis } : undefined,
+      meeting: r.meeting ? { metAt: r.meeting.metAt, feedback: r.meeting.feedback, feedbackDone: !!r.meeting.feedbackDone, hasTranscript: !!r.meeting.transcript, analysis: r.meeting.analysis } : undefined,
     }));
 }
 
@@ -151,7 +151,8 @@ export function templateAnalysis(r: IntroRequest, goal: string, mentorPath: stri
   const answers = (r.meeting?.feedback ?? []).filter((t) => t.role === "seeker").map((t) => t.text.trim());
   const [how = "", fit = "", useful = "", next = ""] = answers;
   return {
-    targetRole: goal.trim() || mentorPath.at(-1) || r.destination,
+    // A concrete job title: the one the mentor holds today (what the person wants to become), else their own words.
+    targetRole: (mentorPath.at(-1) ?? "").replace(/\s*\(.*?\)\s*/g, " ").trim() || goal.trim() || r.destination,
     match: { score: 0, verdict: fit ? `In your words: ${words(fit, 30)}` : "Not rated yet.", held: [], learn: "" },
     advice: useful ? [{ text: useful, from: "feedback", quote: words(useful, 25) }] : [],
     nextSteps: next ? [next] : [],

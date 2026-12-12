@@ -58,8 +58,9 @@ describe("meeting and feedback", () => {
     }
     expect(feedbackScriptTurn(h, "Ana").done).toBe(true);
     const r = { ...metFile().requests![0], meeting: { metAt: "", feedback: h } };
-    const a = templateAnalysis(r, "Data analyst", ["Nurse", "Analyst"]);
+    const a = templateAnalysis(r, "Data", ["Nurse", "Data analyst (freelance)"]);
     expect(a).toMatchObject({ targetRole: "Data analyst", nextSteps: ["answer 3"], by: "template" });
+    expect(templateAnalysis(r, "Data", []).targetRole).toBe("Data");
     expect(a.advice[0].quote).toBe("answer 2");
   });
   it("keeps only advice quoted from its source", () => {
@@ -87,5 +88,28 @@ describe("community", () => {
     expect(feed.members).toBe(2);
     expect(feed.posts.map((p) => [p.author, p.mine])).toEqual(expect.arrayContaining([["Paula", true], ["Luis", false]]));
     expect(feed.posts).toHaveLength(2);
+  });
+});
+
+describe("mentor load across seekers", () => {
+  it("counts open requests and remembers an opt-out", async () => {
+    const fs = await import("node:fs");
+    const os = await import("node:os");
+    const path = await import("node:path");
+    const { saveSeeker } = await import("../src/interview");
+    const { mentorLoad } = await import("../src/store");
+    const before = { dir: process.env.INTERVIEW_DIR, db: process.env.DATABASE_URL };
+    process.env.INTERVIEW_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "caminos-load-"));
+    delete process.env.DATABASE_URL;
+    try {
+      saveSeeker(base());
+      saveSeeker(answerRequest(recordRequest({ id: "demo-87654321", profile: emptyIntake(), sessions: [] }, req("R001")), "R001", "optout"));
+      const load = await mentorLoad();
+      expect(load.get("R001")).toEqual({ open: 1, optedOut: true });
+    } finally {
+      if (before.dir === undefined) delete process.env.INTERVIEW_DIR;
+      else process.env.INTERVIEW_DIR = before.dir;
+      if (before.db !== undefined) process.env.DATABASE_URL = before.db;
+    }
   });
 });

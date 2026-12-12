@@ -140,6 +140,8 @@ function rtMentorsBlock(ms) {
     .join('')
 }
 function rtItem(x) {
+  const j = rjItem(x) // the journey's cards: meeting, analysis, mentor link (journey.js)
+  if (j != null) return j
   if (x.kind === 'routes') return `<div class="rtBlock">${rtRoutesBlock(x.its)}</div>`
   if (x.kind === 'mentors') return `<div class="rtBlock">${rtMentorsBlock(x.ms)}</div>`
   return `<div class="bubble ${x.role === 'seeker' ? 'mine' : ''} ${x.typing ? 'rtTyping' : ''}">${esc(x.text)}</div>`
@@ -155,10 +157,11 @@ function rtSignInBody() {
     ${google ? '<div id="routesGis"></div>' : ''}
     ${rt.config?.demo && !google ? action('rDemo', 'Continue in demo mode', 'arrow-right') : ''}
     ${rt.note ? `<p class="fine rtNote" role="status">${esc(rt.note)}</p>` : ''}
-    <p class="fine">Signing in keeps your conversations so you can come back. The community in the other tabs stays a local demo.</p>
+    <p class="fine">Signing in keeps your conversations so you can come back. After your first chat with a mentor, you can join the community of the job you want, with mentors and people on the same way.</p>
   </div>`
 }
 function rtButtons() {
+  if (rt.phase === 'feedback') return rjButtons()
   if (rt.phase !== 'interview' && rt.phase !== 'explore') return ''
   const b = []
   if (rt.phase === 'interview' && !rt.started) {
@@ -170,11 +173,11 @@ function rtButtons() {
   return `<div class="rtActions">${b.join('')}</div>`
 }
 function rtComposer() {
-  const off = rt.busy || (rt.phase === 'interview' && !rt.started)
+  const off = rt.busy || (rt.phase === 'interview' && !rt.started) || (rt.phase === 'feedback' && rt.fb?.done)
   return `${rtButtons()}<form id="routesSend">
     <div class="composer">
       ${SR ? `<button type="button" class="rtMic ${rt.listening ? 'on' : ''}" data-act="rMic" aria-label="${rt.listening ? 'Stop listening' : 'Speak'}" aria-pressed="${!!rt.listening}" ${off ? 'disabled' : ''}>${icon('mic', 20)}</button>` : ''}
-      <textarea aria-label="Message the Routes agent" maxlength="500" rows="1" name="routesText" placeholder="${rt.phase === 'explore' ? 'Ask me anything: what a job is, how to get there…' : 'Type here'}" ${off ? 'disabled' : ''}>${esc(rt.text)}</textarea>
+      <textarea aria-label="Message the Routes agent" maxlength="500" rows="1" name="routesText" placeholder="${rt.phase === 'explore' ? 'Ask me anything: what a job is, how to get there…' : rt.phase === 'feedback' ? 'How did it go?' : 'Type here'}" ${off ? 'disabled' : ''}>${esc(rt.text)}</textarea>
       <button aria-label="Send" ${off || !rt.text.trim() ? 'disabled' : ''}>${icon('send', 20)}</button>
     </div></form>`
 }
@@ -263,8 +266,9 @@ function rtSignOut(note = '') {
   rtStopListening()
   if (window.google?.accounts?.id) google.accounts.id.disableAutoSelect()
   rtStore.set('caminos.auth', null)
-  Object.assign(rt, { auth: null, phase: 'signin', loaded: false, note, log: [], history: [], guide: [], routes: [], requests: [], started: false, busy: false, ending: false, text: '', sessionId: rtUuid() })
-  paintRoutes()
+  rjStopPolling()
+  Object.assign(rt, { auth: null, phase: 'signin', loaded: false, note, log: [], history: [], guide: [], routes: [], requests: [], asked: [], swaps: [], known: {}, community: null, posts: [], feed: null, fb: null, analyses: {}, started: false, busy: false, ending: false, text: '', sessionId: rtUuid() })
+  render() // locks the app again: only the agent until the next person joins a community
 }
 async function rtEnter() {
   rt.phase = 'interview'
@@ -272,8 +276,8 @@ async function rtEnter() {
   try {
     const f = await rtPost('/api/seeker', {})
     rt.sessions = f.sessions.filter((s) => s.turns > 1).length
-    rt.requests = f.requests || []
     if (rt.sessions) rt.intake = f.profile
+    rjApply(f, false)
     if (!rt.log.length)
       rtSay(
         'agent',
@@ -282,6 +286,8 @@ async function rtEnter() {
           : 'Hi, I’m your Routes agent. I’ll ask you a few questions, no rush, to get to know you. Then I’ll show you real routes of people who started where you are, and who to talk to. Ask me anything along the way.',
       )
     else paintRoutes()
+    if (rt.log.length === 1) rjResume()
+    for (const s of rt.swaps) rjSwap(s)
     render()
   } catch (e) {
     if (rt.auth) rtSay('agent', 'I can’t reach the server right now (' + e.message + '). Try again in a moment.')
@@ -366,6 +372,7 @@ async function rtSend() {
   rtStopListening()
   rt.text = ''
   if (rt.phase === 'explore') return rtAsk(t)
+  if (rt.phase === 'feedback') return rjFeedbackSend(t)
   rt.history.push({ role: 'seeker', text: t })
   rtSay('seeker', t)
   await rtTurn()
@@ -412,6 +419,8 @@ function rtListen() {
 
 // --- asking for a chat: the same request sheet as the rest of the app ---------------------------
 function routesView(type, id) {
+  const j = rjView(type, id)
+  if (j) return j
   const entry = rt.mentors[id]
   if (type === 'routesAsk' && entry) {
     const { m } = entry
@@ -445,13 +454,14 @@ function routesView(type, id) {
       'My request',
       `<div class="row">${rtInitials(r.firstName)}<span class="identity"><strong>${esc(r.firstName)}</strong><small>${esc(r.destination)} · via the Routes agent</small></span></div>
       <p class="copy">${esc(r.question)}</p>
-      <p class="fine">Saved on ${new Date(r.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}. No email was sent in this demo. You only hear back if ${esc(r.firstName)} accepts.</p>
+      <p class="fine">Sent on ${new Date(r.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} · ${esc(rjStatusLabel(r))}</p>
       <h3>The intro</h3><p class="fine rtEmail">${esc(r.email)}</p>`,
     ]
   }
   return null
 }
 function routesSubmit(form, data) {
+  if (rjSubmit(form, data)) return true
   if (form.id !== 'routesQuestion') return false
   const id = form.dataset.id
   const entry = rt.mentors[id]
@@ -473,7 +483,7 @@ async function rtConfirm(id) {
   rt.confirming = true
   try {
     const r = await rtPost('/api/request', { intake: rt.intake, destination: entry.dest.destination, bridge: entry.dest.bridge?.title, mentorId: id, reasons: entry.m.reasons, question: d.question })
-    rt.requests = r.requests
+    rjApply(r, false)
   } catch (e) {
     return notify('Could not save the request: ' + e.message)
   } finally {
@@ -481,7 +491,8 @@ async function rtConfirm(id) {
   }
   sheet.close()
   notify('Intro saved to My requests · Demo')
-  rtSay('agent', `Done. I’ll write to ${entry.m.firstName} for you, as an agent and with your exact words. You’ll only hear back if ${entry.m.firstName} says yes; if not, I’ll suggest someone else. (In this demo no email is sent.)`)
+  rtSay('agent', `Done. I’ll write to ${entry.m.firstName} for you, as an agent and with your exact words. You’ll only hear back if ${entry.m.firstName} says yes; if not, I’ll suggest someone else.`)
+  rtSay('agent', '', { kind: 'link', mentorId: id })
   render()
 }
 
@@ -491,12 +502,13 @@ function routesRequestRows() {
   return rt.requests
     .map(
       (r) =>
-        `<button class="row person" data-act="routesRequest:${esc(r.mentorId)}">${rtInitials(r.firstName)}<span class="identity"><strong>${esc(r.firstName)}</strong><small>${esc(r.question)}</small></span>${icon('chevron-right', 17)}</button>`,
+        `<button class="row person" data-act="routesRequest:${esc(r.mentorId)}">${rtInitials(r.firstName)}<span class="identity"><strong>${esc(r.firstName)}</strong><small>${esc(rjStatusLabel(r))}</small></span>${icon('chevron-right', 17)}</button>`,
     )
     .join('')
 }
 
 function routesAction(act, id) {
+  if (rjAction(act, id)) return true
   switch (act) {
     case 'rStart':
       rt.started = true
@@ -512,7 +524,7 @@ function routesAction(act, id) {
       return true
     case 'rAgain':
       rtStopListening()
-      Object.assign(rt, { sessionId: rtUuid(), history: [], guide: [], log: [], routes: [], terms: [], phase: 'interview', started: false, ending: false, text: '' })
+      Object.assign(rt, { sessionId: rtUuid(), history: [], guide: [], log: [], routes: [], terms: [], phase: 'interview', fb: null, started: false, ending: false, text: '' })
       rtEnter()
       return true
     case 'rRoute':

@@ -208,7 +208,7 @@ function direct() {
 }
 function home() {
   if (primaryMentor()) return mentorHome()
-  return `${heading(seeker.arrival ? 'Pay it forward' : seeker.confirmed ? 'Your second call' : mentor.slot ? 'An invitation' : seeker.progress ? 'Your progress' : 'After your call', career && !seeker.arrival ? action('privacy', seeker.listed ? 'Visible' : 'Private', seeker.listed ? 'users' : 'lock-keyhole', 'link') : '<small>Dec 7 – 13</small>')}
+  return `${career && me === seekerId ? rjCommunityHome() : ''}${heading(seeker.arrival ? 'Pay it forward' : seeker.confirmed ? 'Your second call' : mentor.slot ? 'An invitation' : seeker.progress ? 'Your progress' : 'After your call', career && !seeker.arrival ? action('privacy', seeker.listed ? 'Visible' : 'Private', seeker.listed ? 'users' : 'lock-keyhole', 'link') : '<small>Dec 7 – 13</small>')}
     ${seeker.arrival ? mentorCard() : nextStep()}
     ${mentor.thanked && seeker.arrival ? '<div class="hint">' + icon('sparkles') + ' Someone marked your answer as helpful.</div>' : ''}
     ${answerCard()}
@@ -219,7 +219,7 @@ function home() {
     ${[1, 2].map(person).join('')}
     ${communityAnswers()}
     ${heading('Next meetup')}${eventCard()}
-    ${!state.arrival ? action('arrival', circle === uc3m ? 'I landed the role' : career ? 'I landed a CRA role' : 'I landed an FDE role', 'flag', 'secondary') : action('profile', 'My arrival story', 'flag', 'secondary')}`
+    ${!state.arrival ? action('arrival', circle === uc3m ? 'I landed the role' : career ? 'I landed a ' + circle.job + ' role' : 'I landed an FDE role', 'flag', 'secondary') : action('profile', 'My arrival story', 'flag', 'secondary')}`
 }
 function people() {
   const shown = members
@@ -247,6 +247,8 @@ function saved() {
     : `<div class="empty">${icon('bookmark', 34)}<h2>Save a path or answer</h2><p>Tap the bookmark on ${members[0].first}’s story or a community answer to keep it here.</p>${action('page:Home', 'Go to this week')}</div>`
 }
 function render() {
+  if (journeyLocked()) page = 'Routes' // journey.js: only the agent until the seeker joins a community
+  root.classList.toggle('locked', journeyLocked())
   root.classList.toggle('chatting', page === 'Chat')
   // Routes tab: the Routes agent's chat, native (routes.js); the bottom bar stays.
   root.classList.toggle('routing', routesAvailable && page === 'Routes')
@@ -678,4 +680,5 @@ if (paired) {
 }
 bindMessages()
 bindRoutes()
+bindJourney()
 render()
