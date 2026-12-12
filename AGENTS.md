@@ -24,6 +24,7 @@ Shared instructions for every coding agent (Claude Code, Codex, Cursor) and ever
   3. Nothing published (public repo, deploy, social post) without the whole team agreeing.
 
 ## Stack
+- Standalone Community prototype in `community/`: HTML, CSS and JavaScript with fictional data and browser storage.
 - App: `caminos/`, TypeScript + `node:http` (no framework). Decided Sat 12 Dec, see `docs/DECISIONS.md`.
 - Data: MySQL 9 on Railway (project `nova-networking`, service `MySQL`, region eu-west Amsterdam, owner Mario), driver `mysql2` with TLS. All app state goes in MySQL, not in files: the app container loses its files on every deploy and restart. Path queries use `WITH RECURSIVE`.
 - Hosting: Railway, same project as MySQL (private network, `DATABASE_URL` from the MySQL service). Auto-deploy on every push to the chosen branch; deploys and logs also through the Railway CLI or its MCP server. The server listens on `0.0.0.0` and the `PORT` env var. Mentor emails go through an HTTP email API (no SMTP; check Railway's plan limits).
@@ -32,6 +33,7 @@ Shared instructions for every coding agent (Claude Code, Codex, Cursor) and ever
 - Claude API via `@anthropic-ai/sdk`: keep the client and model ids in one module (default `claude-opus-5-5`). Stream long outputs; always check `stop_reason`.
 
 ## Commands
+- Community prototype: open `community/index.html` directly or run `cd community && node export.mjs` (Node 20, no install). Open `Comillas.html` for one phone with persistent profiles or `Demo.html` for two synchronized views with in-memory state.
 - `caminos/` (voice intake interview + career stories + mentor match, parts 1-2 of IDEA.md): `cd caminos && npm install && npm run build`; web demo `npm run dev` (http://localhost:5173); CLI `npm run demo -- R034 --destino "Tecnología"`.
 Environment (`.env.local`, never committed; on Railway as service variables): `ANTHROPIC_API_KEY`, `DATABASE_URL` (Railway MySQL: on Railway use the private `MYSQL_URL`; on laptops use the public TCP proxy `tokaido.proxy.rlwy.net:31203` with the same user and password, read with `railway variables --service MySQL` after Mario adds you to the project). Natural voice in `caminos/` (optional): `ELEVENLABS_API_KEY`, then `npm run voice:setup` writes `ELEVENLABS_AGENT_ID`; optional `ELEVENLABS_VOICE_ID`, `ELEVENLABS_LLM`.
 Railway MCP: `railway` in `.mcp.json` (remote server, OAuth: run `/mcp` and sign in with your Railway account). CLI: `npm i -g @railway/cli`, then `railway login` and `railway link`. Nova has no API key: Nova Recruiter is reached through its MCP with OAuth (see below). Add any new key here when it appears (for example, the email provider for the mentor emails).
