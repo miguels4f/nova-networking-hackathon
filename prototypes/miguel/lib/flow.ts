@@ -9,6 +9,7 @@ import type { Brief, CallRequest, Guide, Tag, Window } from "./types";
 // Product rules. Pages call these functions, never the sources directly.
 
 export const MAX_OPEN_REQUESTS = 3;
+const OPEN: CallRequest["status"][] = ["propuesta", "buscando", "reservada"];
 /** How many kit guides to offer next to the real ones. */
 export const KIT_GUIDES_SHOWN = 5;
 const KIT_PREFIX = "kit-";
@@ -51,9 +52,16 @@ export function kitGuidesFor(hero: Hero): Guide[] {
 export function guidesFor(heroId: string): Guide[] {
   const hero = getHero(heroId);
   const { guides, requests } = read();
-  const ownRequestIds = new Set(requests.filter((r) => r.heroId === heroId).map((r) => r.id));
+  const own = requests.filter((r) => r.heroId === heroId);
+  const ownRequestIds = new Set(own.map((r) => r.id));
+  // A guide who said "ahora no" to her is not offered to her again.
+  const declined = new Set(own.flatMap((r) => r.declinedBy ?? []));
   const stored = guides.filter(
-    (g) => g.tag === hero.targetTag && !g.paused && !(g.parentRequestId && ownRequestIds.has(g.parentRequestId)),
+    (g) =>
+      g.tag === hero.targetTag &&
+      !g.paused &&
+      !declined.has(g.id) &&
+      !(g.parentRequestId && ownRequestIds.has(g.parentRequestId)),
   );
   return [...stored, ...kitGuidesFor(hero)];
 }
@@ -91,7 +99,7 @@ export function addGuide(g: Omit<Guide, "id" | "consentAt" | "paused">): Guide {
 export function removeGuide(guideId: string) {
   update((db) => {
     db.guides = db.guides.filter((g) => g.id !== guideId);
-    db.requests = db.requests.filter((r) => !(r.guideId === guideId && r.status === "reservada"));
+    db.requests = db.requests.filter((r) => !(r.guideId === guideId && OPEN.includes(r.status)));
     for (const k of Object.keys(db.shown)) if (k.endsWith(`|${guideId}`)) delete db.shown[k];
   });
 }
@@ -203,7 +211,7 @@ export async function book(input: {
   if (!guide || !guidesFor(input.heroId).some((g) => g.id === guide.id))
     return { ok: false, error: "Este guía no está disponible para ti." };
 
-  const open = read().requests.filter((r) => r.heroId === input.heroId && r.status === "reservada");
+  const open = read().requests.filter((r) => r.heroId === input.heroId && OPEN.includes(r.status));
   if (open.length >= MAX_OPEN_REQUESTS)
     return { ok: false, error: `Ya tienes ${MAX_OPEN_REQUESTS} llamadas pendientes. Cierra una antes de pedir otra.` };
 
@@ -225,13 +233,54 @@ export async function book(input: {
     questionEdited: question !== brief.pregunta.trim(),
     slotStart: slot.toISOString(),
     durationMin: CALL_MINUTES,
-    status: "reservada",
+    // Double opt-in: a person is asked privately first. Kit guides are simulated and say yes on their own.
+    status: guide.kind === "kit" ? "reservada" : "propuesta",
     createdAt: new Date().toISOString(),
     formId: input.formId,
   };
   update((db) => db.requests.push(request));
   return { ok: true, request };
 }
+
+/**
+ * The guide answers privately. Yes: the intro is made and the call is booked.
+ * "Ahora no": she is not told; the same request moves to the next guide with a slot, or waits ("buscando").
+ */
+export async function answerIntro(requestId: string, accept: boolean): Promise<boolean> {
+  const r = getRequest(requestId);
+  if (!r || r.status !== "propuesta") return false;
+  if (accept) {
+    update((db) => {
+      const x = db.requests.find((y) => y.id === requestId);
+      if (x && x.status === "propuesta") {
+        x.status = "reservada";
+        x.acceptedAt = new Date().toISOString();
+      }
+    });
+    return true;
+  }
+  const declined = [...(r.declinedBy ?? []), r.guideId];
+  const next = guidesWithSlots(r.heroId).list.find((x) => x.slot && !declined.includes(x.guide.id));
+  const brief = next ? await briefToShow(r.heroId, r.routeId, next.guide.id) : null;
+  update((db) => {
+    const x = db.requests.find((y) => y.id === requestId);
+    if (!x || x.status !== "propuesta") return;
+    x.declinedBy = declined;
+    if (next?.slot && brief) {
+      x.guideId = next.guide.id;
+      x.slotStart = next.slot.toISOString();
+      x.brief = brief;
+      x.status = next.guide.kind === "kit" ? "reservada" : "propuesta";
+    } else {
+      x.status = "buscando";
+    }
+  });
+  return true;
+}
+
+/** Intros waiting for this guide's private answer. */
+export const pendingIntros = (guideId: string) =>
+  read().requests.filter((r) => r.guideId === guideId && r.status === "propuesta");
 
 /** Only a booked call can be closed, once. Unknown ids return false instead of throwing. */
 export function closeCall(requestId: string, helped: boolean): boolean {
@@ -310,7 +359,7 @@ export function chainGuides(): Guide[] {
 /** Figures for the chain screen, each with its base. */
 export function chainStats() {
   const { guides, requests } = read();
-  const held = requests.filter((r) => r.status !== "reservada");
+  const held = requests.filter((r) => r.status === "ayudo" || r.status === "no-ayudo");
   const helped = held.filter((r) => r.status === "ayudo");
   const forward = helped.filter((r) => r.paidForwardGuideId);
   return {

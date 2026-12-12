@@ -16,6 +16,7 @@ Las 8 decisiones del grill-me de Miguel (viernes noche) y cómo quedan en el có
 ## Límites que conviene saber
 
 - Máximo de 3 llamadas pendientes por persona que busca. Antelación mínima de 12 horas.
+- Intro con doble sí (idea de Boardy): a un guía real se le pregunta primero en privado en su agenda (`/guia/[id]`). Si dice «ahora no», la petición pasa sola al siguiente guía con hueco y ella no ve ningún «no»; ese guía no se le vuelve a ofrecer. Los guías del kit dicen que sí solos (simulado, y la pantalla lo dice).
 - Ella nunca puede reservar consigo misma después de ofrecerse como guía.
 - La reserva guarda el brief que ella vio; no vuelve a llamar a Claude.
 - Al guía de Claude solo le llega su salto, no su nombre.

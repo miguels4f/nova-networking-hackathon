@@ -8,9 +8,10 @@ Prototipo aislado en la rama `claude/project-thread-3hv5d8`. No toca `main` ni e
 2. **Rutas** (`/persona/[id]`): por dónde salieron otros que hicieron ese salto. Agregados de Nova Recruiter guardados en caché, sin nombres (búsquedas 3562 y 3612).
 3. **Guías**: primero las personas apuntadas en el local en `/guia` (REAL), con sus huecos y su tope mensual. Después, personas del kit que ya salieron del área de la protagonista (SINTÉTICO, huecos inventados): 15 de 200 salieron de «Finanzas y seguros» y 4 de 200 de «Salud». Cada guía enseña su primer hueco común antes de elegir.
 4. **Brief para los dos** (`/persona/[id]/pedir`): Claude escribe lo que tienen en común y propone una pregunta. Ella la edita y confirma que la envía.
-5. **Reserva automática**: el primer hueco de 20 minutos que está dentro de los huecos del guía y de los de ella, con 12 horas de antelación como mínimo y sin pasar el tope del guía. Se guarda el mismo brief que ella vio. El recibo trae «Añadir al calendario».
-6. **"Me ayudó"** (`/llamada/[id]`): Claude propone un mensaje de gracias y un siguiente paso que ella edita, y ella se ofrece como guía para la siguiente persona con lo que puso en la encuesta (P22).
-7. **Cadena** (`/cadena`): quién ayudó a quién, con cada cifra como «k de N».
+5. **Intro con doble sí**: con un guía real, la petición le llega primero en privado («Sí, os presento» / «Ahora no»). Ella solo ve a quien dice que sí; un «no» pasa al siguiente guía sin que ella lo vea. Los guías del kit aceptan solos (simulado).
+6. **Reserva automática**: el primer hueco de 20 minutos que está dentro de los huecos del guía y de los de ella, con 12 horas de antelación como mínimo y sin pasar el tope del guía. Se guarda el mismo brief que ella vio. El recibo trae «Añadir al calendario».
+7. **"Me ayudó"** (`/llamada/[id]`): Claude propone un mensaje de gracias y un siguiente paso que ella edita, y ella se ofrece como guía para la siguiente persona con lo que puso en la encuesta (P22).
+8. **Cadena** (`/cadena`): quién ayudó a quién, con cada cifra como «k de N».
 
 Cada dato en pantalla lleva su etiqueta: REAL, SINTÉTICO, INVENTADO, CACHÉ · NOVA RECRUITER, CLAUDE, CLAUDE · GUARDADO o PLANTILLA. Inicio y protagonista muestran cifras de la encuesta contadas en vivo con su base (por ejemplo «39 de 200 quieren cambiar de sector»).
 

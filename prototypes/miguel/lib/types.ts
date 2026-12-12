@@ -30,7 +30,9 @@ export type Brief = {
 
 export type FollowUp = { gracias: string; siguientePaso: string; source: Brief["source"]; sent?: string };
 
-export type RequestStatus = "reservada" | "ayudo" | "no-ayudo";
+// propuesta = the guide was asked privately and has not answered; buscando = everyone said "ahora no" so far.
+// The seeker never sees a "no": a declined intro moves on to the next guide.
+export type RequestStatus = "propuesta" | "buscando" | "reservada" | "ayudo" | "no-ayudo";
 
 export type CallRequest = {
   id: string;
@@ -46,6 +48,8 @@ export type CallRequest = {
   createdAt: string;
   closedAt?: string;
   paidForwardGuideId?: string;
-  formId?: string; // one per rendered form, so a double submit books once
+  formId?: string;
+  declinedBy?: string[]; // guides who said "ahora no", never shown to her
+  acceptedAt?: string; // one per rendered form, so a double submit books once
   followUp?: FollowUp;
 };

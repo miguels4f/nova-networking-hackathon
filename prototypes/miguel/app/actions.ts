@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { isMyGuide, rememberMyGuide, requireAdmin, unlockAdmin } from "@/lib/admin";
 import {
   addGuide,
+  answerIntro,
   book,
   briefToShow,
   closeCall,
@@ -45,6 +46,13 @@ export async function leaveAsGuide(form: FormData) {
   if (!(await isMyGuide(id))) redirect(`/guia/${id}`);
   removeGuide(id);
   redirect("/guia?borrado=1");
+}
+
+/** The guide's private answer to an intro. Only from their own phone (or the admin). */
+export async function answerIntroAction(form: FormData) {
+  const guideId = str(form, "guideId");
+  if (await isMyGuide(guideId)) await answerIntro(str(form, "requestId"), str(form, "answer") === "si");
+  redirect(`/guia/${guideId}`);
 }
 
 export async function bookCall(form: FormData) {

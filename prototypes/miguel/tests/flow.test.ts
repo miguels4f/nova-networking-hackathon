@@ -35,8 +35,11 @@ function realGuide(cap = 1) {
   return flow.addGuide({ firstName: "Carmen", jump: "De banca a office manager", tag: "asistencia-direccion", windows: evenings, capPerMonth: cap, kind: "real" });
 }
 
+/** Books and, for a real guide, says yes on their behalf (double opt-in). */
 async function bookWith(guideId: string, extra: Partial<Parameters<typeof flow.book>[0]> = {}) {
-  return flow.book({ heroId: "inma", routeId: "office-manager", guideId, question: "¿Cómo fue tu primer año?", approved: true, now, ...extra });
+  const res = await flow.book({ heroId: "inma", routeId: "office-manager", guideId, question: "¿Cómo fue tu primer año?", approved: true, now, ...extra });
+  if (res.ok && res.request.status === "propuesta") await flow.answerIntro(res.request.id, true);
+  return res.ok ? { ok: true as const, request: flow.getRequest(res.request.id)! } : res;
 }
 
 beforeEach(() => {
@@ -144,5 +147,37 @@ describe("double submits and lead time (S1, S3)", () => {
     const res = await bookWith(realGuide(1).id);
     if (!res.ok) throw new Error(res.error);
     expect(new Date(res.request.slotStart)).toEqual(new Date(2026, 11, 15, 19, 0));
+  });
+});
+
+describe("double opt-in intro (Boardy-style)", () => {
+  const ask = (guideId: string) =>
+    flow.book({ heroId: "inma", routeId: "office-manager", guideId, question: "¿Cómo fue tu primer año?", approved: true, now });
+
+  it("asks a real guide privately first; yes books the call", async () => {
+    const res = await ask(realGuide(2).id);
+    if (!res.ok) throw new Error(res.error);
+    expect(res.request.status).toBe("propuesta");
+    expect(flow.pendingIntros(res.request.guideId)).toHaveLength(1);
+    await flow.answerIntro(res.request.id, true);
+    expect(flow.getRequest(res.request.id)?.status).toBe("reservada");
+  });
+
+  it("moves a declined intro to the next guide without telling her", async () => {
+    const carmen = realGuide(2);
+    const res = await ask(carmen.id);
+    if (!res.ok) throw new Error(res.error);
+    await flow.answerIntro(res.request.id, false);
+    const r = flow.getRequest(res.request.id)!;
+    expect(r.guideId).not.toBe(carmen.id);
+    expect(r.declinedBy).toEqual([carmen.id]);
+    expect(r.status).toBe("reservada"); // the next one is a kit guide (simulated yes)
+    expect(flow.pendingIntros(carmen.id)).toHaveLength(0);
+    expect(flow.guidesFor("inma").map((g) => g.id)).not.toContain(carmen.id);
+  });
+
+  it("kit guides say yes on their own (simulated)", async () => {
+    const res = await ask("kit-R170");
+    expect(res.ok && res.request.status).toBe("reservada");
   });
 });

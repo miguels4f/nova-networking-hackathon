@@ -25,8 +25,35 @@ export default async function LlamadaPage({ params, searchParams }: Props) {
   const guideName = guide?.firstName ?? "su guía";
   const followUp = r.status === "ayudo" ? await prepareFollowUp(r.id) : null;
 
+  if (r.status === "propuesta" || r.status === "buscando") {
+    // Double opt-in: until a guide says yes she sees neither the guide nor any "no".
+    return (
+      <>
+        <h1>Intro pedida</h1>
+        <div className="card">
+          <p>
+            {r.status === "propuesta"
+              ? "Le hemos preguntado en privado a alguien que ya hizo tu salto si le encaja hablar contigo. Solo te lo presentamos si dice que sí."
+              : "Seguimos buscando a la persona adecuada para tu salto. Te avisamos en cuanto alguien diga que sí."}
+          </p>
+          <div className="muted small">Tu pregunta {r.questionEdited ? "(editada por ti)" : ""}</div>
+          <blockquote>«{r.question}»</blockquote>
+          <p className="muted small">Nunca verás un «no»: si alguien no puede, se lo pedimos a otra persona sin decírtelo.</p>
+        </div>
+        <p className="small">
+          <a href={`/llamada/${r.id}`}>Actualizar</a>
+        </p>
+      </>
+    );
+  }
+
   return (
     <>
+      {r.acceptedAt && (
+        <p className="card">
+          <b>{guideName} ha dicho que sí.</b> Os presentamos: aquí tenéis la hora y el brief.
+        </p>
+      )}
       <div className="card receipt">
         <div className="muted small">
           Reservada en un hueco que {guideName} aceptó

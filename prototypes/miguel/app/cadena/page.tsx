@@ -8,7 +8,13 @@ import type { CallRequest, Guide } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
-const STATUS = { reservada: "reservada", ayudo: "le ayudó", "no-ayudo": "no le ayudó" } as const;
+const STATUS = {
+  propuesta: "esperando el sí del guía",
+  buscando: "buscando guía",
+  reservada: "reservada",
+  ayudo: "le ayudó",
+  "no-ayudo": "no le ayudó",
+} as const;
 
 function GuideNode({ g, guides, requests }: { g: Guide; guides: Guide[]; requests: CallRequest[] }) {
   const calls = requests.filter((r) => r.guideId === g.id);

@@ -83,8 +83,13 @@ export default async function PedirPage({ params, searchParams }: Props) {
             ? `Primer hueco común: ${when(slot)} (20 min).`
             : "No hay hueco común en las próximas dos semanas."}
         </p>
-        <SubmitButton disabled={!slot} pending="Reservando…">
-          Reservar
+        <p className="muted small">
+          {guide.kind === "kit"
+            ? "Persona del kit: en la demo dice que sí sola (simulado)."
+            : `Primero se lo preguntamos a ${guide.firstName} en privado. Si no puede, se lo pedimos a otra persona y tú no ves ningún «no».`}
+        </p>
+        <SubmitButton disabled={!slot} pending="Enviando…">
+          Pedir la intro
         </SubmitButton>
       </form>
     </>
