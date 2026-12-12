@@ -176,6 +176,18 @@ The demo reads the kit from `data/kit_hackathon_networking/json` (unzip
 `resources/kit_hackathon_networking.zip` into `data/`). `--claude` needs `ANTHROPIC_API_KEY` in the
 environment (`.env.local` is never committed).
 
+## Mentor pages
+
+`/mentor/<token>` and `/mentor/r/<token>` (mentor onboarding, booked completion call, accept or decline a request, opt-out)
+are served by `pool/` from this server; the links are signed. Env vars: `PUBLIC_URL` (the app's public address; on Railway
+`https://caminos-production.up.railway.app`, the default `http://localhost:5173` would put localhost in every link),
+`POOL_CALL_WEEKENDS=1` (weekend call slots, for the Sunday demo), `POOL_DB_SSL` (`off`, `on` or `insecure`; `*.railway.internal`
+is encrypted without a certificate check by default, a remote host is verified: use `insecure` from a laptop through the public
+proxy, or `POOL_DB_CA`), `POOL_SECRET` (leave it unset: the secret then lives in the database and everyone shares it; if set, the
+same value on Railway and on every laptop). With `DATABASE_URL` set the mentor pool comes from the pool's MySQL (people who opted
+out are left out), otherwise from the kit; the kit is also the fallback when the database is unreachable, the pool has no complete
+mentor yet, or `POOL_DISABLED=1`. See `pool/README.md`.
+
 ## Known limits
 
 - Caps: this module skips a mentor at `capPerMonth` or `optedOut`, but the app owns the counts

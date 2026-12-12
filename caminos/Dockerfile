@@ -6,10 +6,14 @@ WORKDIR /app
 COPY caminos/package.json caminos/package-lock.json caminos/
 RUN cd caminos && npm ci
 COPY caminos caminos
+# The mentor pages and the mentor pool (pool/) run inside the same server.
+COPY pool/package.json pool/package-lock.json pool/
+RUN cd pool && npm ci
+COPY pool pool
 COPY community community
 COPY resources/kit_hackathon_networking.zip /tmp/kit.zip
-# Kit -> data/kit_hackathon_networking; interviews and the model cache are files for now
-# (lost on every redeploy; MySQL comes later).
+# Kit -> data/kit_hackathon_networking; interviews and the caminos model cache are files for now
+# (lost on every redeploy). The pool keeps everything it needs in MySQL.
 RUN mkdir -p data/interviews data/cache/caminos && unzip -q /tmp/kit.zip -d data && rm /tmp/kit.zip
 ENV HOST=0.0.0.0
 WORKDIR /app/caminos

@@ -1,0 +1,363 @@
+import { AUDIENCES, CALLS_PER_MONTH, HELP_TYPES } from "./types";
+
+// HTML for the mentor pages (web.ts). Plain server-rendered pages in Spanish with inline CSS and one small
+// inline script for the browser call. Every value that comes from the store or the request goes through esc().
+
+export const esc = (v: unknown): string =>
+  String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+
+export type Ctx = {
+  nonce: string;
+  /** Where the forms of this page post to: /mentor/<token> (or /mentor/r/<token>). */
+  base: string;
+  /** Where the data on this page came from, in words. */
+  sources: string[];
+  /** The mentor's first name, if we have one. */
+  firstName: string | null;
+  /** A fixed message chosen from a whitelist (never a copy of the query string). */
+  flash?: { kind: "ok" | "error"; text: string };
+};
+
+const CSS = `
+:root{color-scheme:light}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;color:#1c2330;background:#f5f6f8}
+main{max-width:40rem;margin:0 auto;padding:1.5rem 1rem 3rem}
+header.brand{font-weight:700;letter-spacing:.02em;color:#2b5fd9;margin-bottom:1rem}
+h1{font-size:1.6rem;margin:.2rem 0 .8rem}h2{font-size:1.15rem;margin:1.4rem 0 .5rem}
+section,fieldset{background:#fff;border:1px solid #dde1e8;border-radius:10px;padding:1rem 1.1rem;margin:0 0 1rem}
+legend{font-weight:600;padding:0 .3rem}
+label{display:block;margin:.3rem 0}label.inline{display:inline-block;margin-right:1rem}
+input[type=text],input[type=tel],textarea{width:100%;font:inherit;padding:.5rem;border:1px solid #b8bfcc;border-radius:6px}
+button{font:inherit;padding:.55rem 1rem;border-radius:6px;border:1px solid #2b5fd9;background:#2b5fd9;color:#fff;cursor:pointer}
+button.secondary{background:#fff;color:#2b5fd9}button.stop{background:#fff;color:#a32020;border-color:#a32020}
+.flash{padding:.6rem .8rem;border-radius:6px;margin:0 0 1rem}.flash.ok{background:#e5f4e8;border:1px solid #9fcfaa}.flash.error{background:#fdeaea;border:1px solid #e3a3a3}
+.hint{color:#5b6475;font-size:.92rem}ul.plain{padding-left:1.1rem;margin:.3rem 0}
+#log p{margin:.35rem 0;padding:.4rem .6rem;border-radius:6px}#log p.agent{background:#eef3ff}#log p.mentor{background:#f1f1f1}
+footer{margin-top:2rem;border-top:1px solid #dde1e8;padding-top:1rem;font-size:.9rem;color:#5b6475}
+[hidden]{display:none!important}
+`;
+
+function layout(ctx: Ctx, title: string, body: string, opts: { script?: boolean; footer?: boolean } = {}): string {
+  const footer =
+    opts.footer === false
+      ? ""
+      : `<footer>
+<p>Routes es un agente de IA, no una persona. Ayudamos a quien quiere cambiar de camino profesional a hablar con alguien que ya lo hizo. ${
+          ctx.sources.length ? `Tus datos vienen de: ${esc(ctx.sources.join("; "))}. ` : ""
+        }Puedes pedirnos que no te escribamos más cuando quieras.</p>
+<form method="post" action="${esc(ctx.base)}/optout"><button type="submit" class="stop">No quiero recibir más mensajes</button></form>
+</footer>`;
+  return `<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><title>${esc(title)}</title><style nonce="${esc(ctx.nonce)}">${CSS}</style></head>
+<body><main><header class="brand">Routes</header>
+${ctx.flash ? `<div class="flash ${ctx.flash.kind}" role="status">${esc(ctx.flash.text)}</div>` : ""}
+${body}
+${footer}
+</main>${opts.script ? `<script nonce="${esc(ctx.nonce)}">${CALL_SCRIPT}</script>` : ""}</body></html>`;
+}
+
+const hello = (ctx: Ctx) => `<h1>${ctx.firstName ? `Hola, ${esc(ctx.firstName)}` : "Hola"}</h1>`;
+
+// ---------------------------------------------------------------------------------------------
+// Labels
+
+export const AUDIENCE_LABEL: Record<(typeof AUDIENCES)[number], string> = {
+  same_university: "Gente de mi misma universidad",
+  same_degree: "Gente de mi misma titulación",
+  same_origin_sector: "Gente que sale de mi sector",
+  same_city: "Gente de mi ciudad",
+  same_language: "Gente que habla mi idioma",
+  career_changers: "Gente que cambia de carrera",
+  students_recent_grads: "Estudiantes y recién graduados",
+  anyone: "Cualquiera",
+};
+
+const CALLS_LABEL = (n: number) => (n === 0 ? "Pausa: ninguna por ahora" : n === 1 ? "1 al mes" : `${n} al mes`);
+const CALL_CHOICES = [1, 2, 3, 5, 0].filter((n) => (CALLS_PER_MONTH as readonly number[]).includes(n));
+
+export const MISSING_LABEL: Record<string, string> = {
+  education: "tus estudios",
+  current_job: "tu trabajo actual",
+  job_dates: "las fechas de tus trabajos",
+  city: "la ciudad en la que vives",
+};
+
+const madridFmt = new Intl.DateTimeFormat("es-ES", { timeZone: "Europe/Madrid", weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+
+/** "lunes, 14 de diciembre, 09:00" for an ISO time. */
+export const whenLabel = (iso: string): string => madridFmt.format(new Date(iso));
+
+// ---------------------------------------------------------------------------------------------
+// Level B and ready
+
+export type Known = { education: string[]; city: string | null; stages: { title: string; companyKind?: string; city?: string; from?: string; to?: string | null }[] };
+export type Prefill = { helpTypes: string[]; topic: string; callsPerMonth: number | null; audience: string[] };
+
+function knownBlock(k: Known): string {
+  const stages = k.stages
+    .map((s) => {
+      const span = s.from ? `${s.from} a ${s.to === null ? "hoy" : s.to || "?"}` : "sin fechas";
+      return `<li><strong>${esc(s.title)}</strong>${[s.companyKind, s.city].filter(Boolean).map((x) => ` · ${esc(x)}`).join("")} · ${esc(span)}</li>`;
+    })
+    .join("");
+  return `<section><h2>Lo que ya sabemos de ti</h2>
+${k.education.length ? `<p>Estudios:</p><ul class="plain">${k.education.map((e) => `<li>${esc(e)}</li>`).join("")}</ul>` : ""}
+${k.city ? `<p>Ciudad: ${esc(k.city)}</p>` : ""}
+${stages ? `<p>Trabajos:</p><ul class="plain">${stages}</ul>` : ""}</section>`;
+}
+
+const checks = (name: string, values: readonly string[], label: (v: string) => string, picked: string[]) =>
+  values.map((v) => `<label><input type="checkbox" name="${name}" value="${esc(v)}"${picked.includes(v) ? " checked" : ""}> ${esc(label(v))}</label>`).join("");
+
+const calls = (current: number | null, required: boolean) =>
+  CALL_CHOICES.map((n) => `<label class="inline"><input type="radio" name="callsPerMonth" value="${n}"${current === n ? " checked" : ""}${required ? " required" : ""}> ${esc(CALLS_LABEL(n))}</label>`).join("");
+
+export function pageB(ctx: Ctx, known: Known, prefill: Prefill): string {
+  return layout(
+    ctx,
+    "Routes: confirma tu perfil de mentor",
+    `${hello(ctx)}
+<p>Routes conecta a gente que quiere cambiar de camino con quien ya lo hizo, y te pide una charla solo cuando encaja. Para empezar, confirma lo que sabemos de ti y respóndenos tres preguntas. Son dos minutos.</p>
+${knownBlock(known)}
+<form method="post" action="${esc(ctx.base)}/confirm">
+<fieldset><legend>1. ¿En qué puedes ayudar?</legend>
+${checks("helpTypes", HELP_TYPES, (v) => v, prefill.helpTypes)}
+<label>Un tema en una línea (opcional si marcas algo arriba)<input type="text" name="topic" maxlength="300" value="${esc(prefill.topic)}"></label>
+</fieldset>
+<fieldset><legend>2. ¿Cuántas charlas al mes aceptas?</legend>${calls(prefill.callsPerMonth, true)}</fieldset>
+<fieldset><legend>3. ¿A quién prefieres ayudar?</legend>${checks("audience", AUDIENCES, (v) => AUDIENCE_LABEL[v as keyof typeof AUDIENCE_LABEL], prefill.audience)}</fieldset>
+<button type="submit">Confirmar</button>
+</form>`,
+  );
+}
+
+export function pageReady(ctx: Ctx, current: number | null): string {
+  return layout(
+    ctx,
+    "Routes: gracias",
+    `${hello(ctx)}
+<section><p>Gracias: tu perfil de mentor está completo. Cuando alguien que hizo tu camino quiera hablar contigo, te escribiremos con una solicitud que podrás aceptar o rechazar.</p>
+<p>Ahora aceptas: <strong>${esc(current == null ? "sin límite elegido" : CALLS_LABEL(current))}</strong>.</p></section>
+<form method="post" action="${esc(ctx.base)}/calls"><fieldset><legend>¿Quieres cambiarlo o pausar las solicitudes?</legend>${calls(current, true)}
+<p><button type="submit" class="secondary">Guardar</button></p></fieldset></form>`,
+  );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Level C
+
+export type Booking = { when: string; channel: string; dueNow: boolean; started: boolean; expired: boolean };
+
+const bookForm = (ctx: Ctx, slots: string[], label: string) =>
+  `<form method="post" action="${esc(ctx.base)}/book"><fieldset><legend>${esc(label)}</legend>
+${slots.map((s, i) => `<label><input type="radio" name="when" value="${esc(s)}"${i === 0 ? " checked" : ""} required> ${esc(whenLabel(s))}</label>`).join("")}
+<label>Tu teléfono (para avisarte; con prefijo +34 o 9 dígitos)<input type="tel" name="phone" required maxlength="30" autocomplete="tel"></label>
+<label><input type="checkbox" name="consent" value="yes" required> Acepto que Routes use este teléfono solo para esta llamada que he agendado.</label>
+<p><button type="submit">Reservar llamada</button></p></fieldset></form>`;
+
+const callConfig = (): string =>
+  JSON.stringify({ helpTypes: HELP_TYPES, calls: CALL_CHOICES.map((n) => ({ value: n, label: CALLS_LABEL(n) })), audiences: AUDIENCES.map((a) => ({ value: a, label: AUDIENCE_LABEL[a] })) }).replace(/</g, "\\u003c");
+
+export function pageC(ctx: Ctx, missing: string[], slots: string[], booking: Booking | null): string {
+  const what = missing.map((m) => MISSING_LABEL[m]).filter(Boolean);
+  const intro = `${hello(ctx)}
+<p>Para poder proponerte a alguien nos falta ${what.length ? `saber ${what.map(esc).join(", ")}` : "un dato"}, y además tus tres respuestas de mentor (en qué ayudas, cuántas charlas al mes y a quién prefieres ayudar). Lo resolvemos en una llamada corta con el agente de Routes, <strong>solo a la hora que tú elijas</strong>: el agente no te llama en ningún otro momento. La llamada es por voz en este navegador, y también puedes escribir.</p>`;
+  const live = booking && booking.channel === "web_voice";
+  if (!booking || booking.expired) {
+    return layout(ctx, "Routes: agenda tu llamada", `${intro}${booking?.expired ? `<p class="hint">La hora que reservaste (${esc(whenLabel(booking.when))}) ya pasó. Elige otra.</p>` : ""}${bookForm(ctx, slots, "Elige cuándo")}`);
+  }
+  const cfg = live ? `<script type="application/json" id="cfg">${callConfig()}</script>` : "";
+  const panel = !live
+    ? `<p>Te avisaremos al teléfono que nos diste, a esa hora.</p>`
+    : booking.dueNow || booking.started
+      ? `<section id="call"><h2>Tu llamada</h2>
+<p class="hint">Pulsa el botón y habla con el agente. Si el navegador no te deja usar el micrófono, escribe tus respuestas.</p>
+<button type="button" id="start">${booking.started ? "Continuar la llamada" : "Empezar llamada"}</button>
+<div id="talk" hidden><div id="log" aria-live="polite"></div>
+<form id="say" autocomplete="off"><label>Tu respuesta<input type="text" id="text" maxlength="2000"></label>
+<p><button type="submit">Enviar</button> <button type="button" class="secondary" id="mic">Hablar</button> <label class="inline"><input type="checkbox" id="sound" checked> Oír al agente</label></p></form>
+<div id="card" hidden></div></div><p id="status" class="hint" role="status"></p></section>`
+      : `<p class="hint">Podrás empezar la llamada aquí 10 minutos antes de la hora, en esta misma página.</p>`;
+  return layout(
+    ctx,
+    "Routes: tu llamada",
+    `${hello(ctx)}
+<section><p>Tienes una llamada reservada: <strong>${esc(whenLabel(booking.when))}</strong> (hora de Madrid).</p>${panel}</section>
+${cfg}
+${booking.started ? "" : `<details><summary>Cambiar la hora</summary>${bookForm(ctx, slots, "Elige otra hora")}</details>`}
+<form method="post" action="${esc(ctx.base)}/cancel"><p><button type="submit" class="secondary">Cancelar la llamada</button></p></form>`,
+    { script: !!live && (booking.dueNow || booking.started) },
+  );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Opt-out, requests, errors
+
+export const pageOptedOut = (ctx: Ctx): string =>
+  layout(ctx, "Routes: no te escribiremos más", `<h1>Hecho</h1><section><p>No te escribiremos más ni te llamaremos. Si tenías una llamada reservada, está cancelada. Gracias por tu tiempo.</p></section>`, { footer: false });
+
+export function pageRequest(ctx: Ctx, outcome: "accepted" | "declined" | "expired", already: boolean, profileLink: string): string {
+  const text =
+    outcome === "accepted"
+      ? already
+        ? "Ya habías aceptado esta solicitud. Gracias."
+        : "Gracias por aceptar. Os ponemos en contacto y reservamos la llamada."
+      : outcome === "declined"
+        ? already
+          ? "Ya habías respondido que no a esta solicitud. No hace falta nada más."
+          : "Gracias por responder. No pasa nada y no hace falta ningún motivo."
+        : "Esta solicitud ya caducó. No tienes que hacer nada.";
+  return layout(ctx, "Routes: gracias por tu respuesta", `<h1>${esc(outcome === "expired" ? "Solicitud caducada" : "Gracias")}</h1><section><p>${esc(text)}</p>${outcome === "accepted" ? `<p><a href="${esc(profileLink)}">Revisa o completa tu perfil de mentor</a></p>` : ""}</section>`);
+}
+
+/** The page a request link opens: it asks, and the buttons post the answer (a link that answered on GET could be "clicked" by a mail scanner). */
+export function pageRequestAsk(ctx: Ctx, suggested: "accept" | "decline"): string {
+  const button = (value: "accept" | "decline", label: string) => `<button type="submit" name="a" value="${value}"${suggested === value ? "" : ' class="secondary"'}>${label}</button>`;
+  return layout(
+    ctx,
+    "Routes: ¿quieres hablar con esta persona?",
+    `<h1>Una persona quiere hablar contigo</h1><section><p>Alguien que está pensando en dar el paso que tú diste ha pedido una charla contigo. No pasa nada si dices que no, y no hace falta ningún motivo.</p>
+<form method="post" action="${esc(ctx.base)}/answer"><p>${button("accept", "Sí, acepto")} ${button("decline", "No, gracias")}</p></form></section>`,
+  );
+}
+
+export function pageMessage(ctx: Ctx, title: string, text: string): string {
+  return layout(ctx, `Routes: ${title}`, `<h1>${esc(title)}</h1><section><p>${esc(text)}</p></section>`, { footer: false });
+}
+
+// ---------------------------------------------------------------------------------------------
+// The browser call: SpeechRecognition (es-ES) for the mentor, speechSynthesis for the agent, a text box as fallback.
+
+const CALL_SCRIPT = String.raw`(function () {
+  var cfg = JSON.parse(document.getElementById("cfg").textContent);
+  var base = location.pathname.replace(/\/+$/, "");
+  var $ = function (id) { return document.getElementById(id); };
+  var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  var synth = window.speechSynthesis;
+  var rec = null, busy = false, finished = false;
+  if (!SR) $("mic").hidden = true;
+  if (!synth) $("sound").parentNode.hidden = true;
+
+  function el(tag, props, kids) {
+    var e = Object.assign(document.createElement(tag), props || {});
+    (kids || []).forEach(function (k) { e.appendChild(typeof k === "string" ? document.createTextNode(k) : k); });
+    return e;
+  }
+  function status(t) { $("status").textContent = t || ""; }
+  function line(who, t) {
+    var p = el("p", { className: who, textContent: (who === "agent" ? "Routes: " : "Tú: ") + t });
+    $("log").appendChild(p);
+  }
+  function post(path, body) {
+    return fetch(base + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body || {}) })
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { j.ok = r.ok; return j; }); })
+      .catch(function () { return { ok: false, error: "No hemos podido conectar. Inténtalo de nuevo." }; });
+  }
+  function speak(t, then) {
+    if (!synth || !$("sound").checked) return then();
+    var u = new SpeechSynthesisUtterance(t);
+    u.lang = "es-ES";
+    u.onend = then; u.onerror = then;
+    synth.cancel(); synth.speak(u);
+  }
+  function listen() {
+    if (!SR || finished || busy) return;
+    var heard = false;
+    try { rec = new SR(); } catch (e) { return; }
+    rec.lang = "es-ES"; rec.interimResults = false; rec.maxAlternatives = 1;
+    rec.onresult = function (e) { heard = true; send(e.results[0][0].transcript); };
+    rec.onerror = function () { status("No te he oído. Pulsa «Hablar» o escribe tu respuesta."); };
+    rec.onend = function () { if (!heard && !$("status").textContent) status("Pulsa «Hablar» o escribe tu respuesta."); };
+    status("Te escucho...");
+    try { rec.start(); } catch (e) { status("Escribe tu respuesta."); }
+  }
+  function handle(r) {
+    busy = false;
+    if (!r.ok) { status(r.error || "Algo ha fallado. Inténtalo de nuevo."); return; }
+    status("");
+    line("agent", r.message);
+    if (r.done) { finished = true; speak(r.message, finish); } else speak(r.message, listen);
+  }
+  function send(t) {
+    t = (t || "").trim();
+    if (!t || busy || finished) return;
+    if (rec) { try { rec.abort(); } catch (e) {} }
+    if (synth) synth.cancel();
+    busy = true; line("mentor", t); status("...");
+    post("/call/turn", { text: t }).then(handle);
+  }
+  function finish() {
+    status("Preparando tu ficha...");
+    post("/call/finish").then(function (r) {
+      if (!r.ok) { status(r.error || "No hemos podido preparar la ficha."); return; }
+      status(""); showCard(r.card, r.fallback);
+    });
+  }
+
+  function box(legend, kids) { return el("fieldset", {}, [el("legend", { textContent: legend })].concat(kids)); }
+  function pick(type, name, value, label, checked) {
+    return el("label", {}, [el("input", { type: type, name: name, value: value, checked: !!checked }), " " + label]);
+  }
+  function showCard(card, fallback) {
+    $("say").hidden = true;
+    var c = $("card"); c.hidden = false; c.textContent = "";
+    c.appendChild(el("h2", { textContent: "Esto es lo que hemos entendido" }));
+    c.appendChild(el("p", { className: "hint", textContent: fallback ? "No hemos podido preparar la ficha automáticamente: revisa lo que ya sabemos y completa lo que falte." : "Corrige lo que no sea cierto y confirma." }));
+    var edu = el("textarea", { rows: 3, value: card.education.join("\n") });
+    var city = el("input", { type: "text", maxLength: 100, value: card.city });
+    c.appendChild(box("Estudios (uno por línea)", [edu]));
+    c.appendChild(box("Ciudad", [city]));
+    var rows = card.stages.map(function (s) {
+      var f = { title: el("input", { type: "text", maxLength: 200, value: s.title, placeholder: "Puesto" }),
+        kind: el("input", { type: "text", maxLength: 200, value: s.companyKind, placeholder: "Tipo de empresa" }),
+        city: el("input", { type: "text", maxLength: 100, value: s.city, placeholder: "Ciudad" }),
+        from: el("input", { type: "text", maxLength: 7, value: s.from, placeholder: "Desde AAAA-MM" }),
+        to: el("input", { type: "text", maxLength: 7, value: s.to || "", placeholder: "Hasta AAAA-MM" }),
+        cur: el("input", { type: "checkbox", checked: s.to === null }) };
+      return { f: f, node: el("div", { className: "stage" }, [f.title, f.kind, f.city, f.from, f.to, el("label", {}, [f.cur, " Es mi trabajo actual"])]) };
+    });
+    c.appendChild(box("Trabajos, del más antiguo al más reciente", rows.map(function (r) { return r.node; })));
+    var help = cfg.helpTypes.map(function (h) { return pick("checkbox", "help", h, h, card.helpTypes.indexOf(h) >= 0); });
+    var topic = el("input", { type: "text", maxLength: 300, value: card.topic });
+    c.appendChild(box("1. ¿En qué puedes ayudar?", help.concat([el("label", {}, ["Un tema en una línea", topic])])));
+    var calls = cfg.calls.map(function (o) { return pick("radio", "calls", String(o.value), o.label, card.callsPerMonth === o.value); });
+    c.appendChild(box("2. ¿Cuántas charlas al mes aceptas?", calls));
+    var aud = cfg.audiences.map(function (o) { return pick("checkbox", "aud", o.value, o.label, card.audience.indexOf(o.value) >= 0); });
+    c.appendChild(box("3. ¿A quién prefieres ayudar?", aud));
+    var ok = el("button", { type: "button", textContent: "Confirmar" });
+    c.appendChild(ok);
+    ok.onclick = function () {
+      var chosen = calls.filter(function (l) { return l.firstChild.checked; })[0];
+      var out = {
+        education: edu.value.split("\n").map(function (x) { return x.trim(); }).filter(Boolean),
+        city: city.value.trim(),
+        stages: rows.map(function (r) { return { title: r.f.title.value.trim(), companyKind: r.f.kind.value.trim(), city: r.f.city.value.trim(), from: r.f.from.value.trim(), to: r.f.cur.checked ? null : r.f.to.value.trim() }; }),
+        helpTypes: help.filter(function (l) { return l.firstChild.checked; }).map(function (l) { return l.firstChild.value; }),
+        topic: topic.value.trim(),
+        callsPerMonth: chosen ? Number(chosen.firstChild.value) : null,
+        audience: aud.filter(function (l) { return l.firstChild.checked; }).map(function (l) { return l.firstChild.value; })
+      };
+      ok.disabled = true; status("Guardando...");
+      post("/call/confirm", { card: out }).then(function (r) {
+        if (!r.ok) { ok.disabled = false; status(r.error || "No hemos podido guardar."); return; }
+        location.href = base + "?m=saved";
+      });
+    };
+  }
+
+  $("start").onclick = function () {
+    $("start").disabled = true; busy = true; status("Conectando...");
+    post("/call/start").then(function (r) {
+      if (!r.ok) { $("start").disabled = false; }
+      else { $("start").hidden = true; $("talk").hidden = false; }
+      handle(r);
+    });
+  };
+  $("say").onsubmit = function (e) { e.preventDefault(); var t = $("text").value; $("text").value = ""; send(t); };
+  $("mic").onclick = function () { if (synth) synth.cancel(); listen(); };
+})();`;
+
+/** For tests: the inline script, to check that it parses. */
+export const callScriptSource = CALL_SCRIPT;

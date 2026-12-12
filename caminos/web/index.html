@@ -97,6 +97,9 @@
   #gis { display:flex; justify-content:center; min-height:44px; }
   #gis[hidden], .entry .gbtn[hidden], .entry .demo[hidden] { display:none; }
   .entry .demo { font-size:13px; color:var(--e-muted); text-align:center; margin:0; }
+  .entry .skip { background:none; border:0; color:var(--e-muted); font-size:14px; text-decoration:underline; cursor:pointer; padding:8px; align-self:center; }
+  .entry .skip[hidden] { display:none; }
+  .entry .skip:focus-visible { outline:3px solid var(--e-focus); outline-offset:2px; }
   .entry .demo.err { color:var(--e-error); }
   .who { display:flex; align-items:center; gap:8px; font-size:14px; color:var(--grey); margin:0 0 16px; }
   .who .dot { width:24px; height:24px; border-radius:50%; background:var(--tint); color:var(--blue); display:flex; align-items:center; justify-content:center; font-weight:600; font-size:13px; flex:none; }
@@ -113,6 +116,7 @@
       <svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.5 5.8c4.4-4.1 7.1-10.1 7.1-17.5z"/><path fill="#FBBC05" d="M10.5 28.7A14.5 14.5 0 0 1 9.5 24c0-1.6.3-3.2.8-4.7l-7.9-6.1A24 24 0 0 0 0 24c0 3.9.9 7.5 2.6 10.8l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.5-5.8c-2.1 1.4-4.9 2.3-8.4 2.3-6.3 0-11.6-4.1-13.5-9.8l-7.9 6.1C6.5 42.6 14.6 48 24 48z"/></svg>
       <span id="demoBtnText">Continue with Google (demo)</span>
     </button>
+    <button class="skip" id="skipBtn" type="button">Continue without a Google account</button>
     <p class="demo" id="entryNote" role="status" hidden></p>
   </section>
 </div>
@@ -374,8 +378,8 @@ async function draftFor(m, dest) {
   catch (e) { wait.classList.remove("typing"); wait.textContent = "I could not prepare the email right now (" + e.message + "). Tap \"Ask for a chat\" again."; return; }
   wait.classList.remove("typing");
   wait.textContent = d.question
-    ? `This is the email I would write to ${d.to}. Your question goes exactly as you said it; you can change it here.`
-    : `This is the email I would write to ${d.to}. Your question is missing: write it in your own words and it will arrive exactly as you wrote it.`;
+    ? `This is the email I would write to ${d.to || "this person"}. Your question goes exactly as you said it; you can change it here.`
+    : `This is the email I would write to ${d.to || "this person"}. Your question is missing: write it in your own words and it will arrive exactly as you wrote it.`;
   const card = addRich(`
     <div class="draft">
       <div class="k">Draft · not sent yet</div>
@@ -529,6 +533,7 @@ async function signIn(url, data) {
   } catch (e) {
     entryNote("Could not sign in: " + e.message + ". Please try again.", true);
     $("demoBtn").disabled = false; $("demoBtnText").textContent = "Continue with Google (demo)";
+    $("skipBtn").disabled = false; $("skipBtn").textContent = "Continue without a Google account";
   }
 }
 // Sign out (or an expired session): forget the token and reload to a clean entry screen.
@@ -542,7 +547,12 @@ function signOut(msg) {
 function entryNote(text, error = false) {
   $("entryNote").hidden = false; $("entryNote").textContent = text; $("entryNote").classList.toggle("err", error);
 }
-function demoMode(note) { $("gis").hidden = true; $("demoBtn").hidden = false; entryNote(note); }
+function demoMode(note) { $("gis").hidden = true; $("demoBtn").hidden = false; $("skipBtn").hidden = true; entryNote(note); }
+// Skip sign-in: always visible next to the Google button, so a blocked Google login never stops a demo.
+$("skipBtn").onclick = () => {
+  $("skipBtn").disabled = true; $("skipBtn").textContent = "Signing in…";
+  signIn("/api/auth/demo", { demoId: store.get("caminos.demoId") });
+};
 $("demoBtn").onclick = () => {
   $("demoBtn").disabled = true; $("demoBtnText").textContent = "Signing in...";
   signIn("/api/auth/demo", { demoId: store.get("caminos.demoId") });
@@ -559,6 +569,7 @@ async function startEntry() {
   if (!cfg.googleClientId) demoMode("Demo mode: not connected to Google (GOOGLE_CLIENT_ID is missing).");
   else {
     $("gis").hidden = false;
+    $("skipBtn").hidden = !cfg.demo; // only where the server accepts demo sign-in (ALLOW_DEMO=1)
     const s = document.createElement("script");
     s.src = "https://accounts.google.com/gsi/client"; s.async = true;
     s.onload = () => {

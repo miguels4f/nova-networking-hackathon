@@ -32,6 +32,7 @@ import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { discover, kitMentors, kitProfile, matchMentors, scoreMentor } from "./index";
+import { appMentors, displayName, handleMentor, warmMentors } from "../../pool/src/index";
 import { composeIntro, groundedReasons, introPayload, introText, templateWhy, type IntroDraft } from "./intro";
 import { analyzeMeeting, askGuide, draftIntroWhy, extractProfile, feedbackTurn, interviewTurn } from "./claude";
 import { demoAccount, issueSession, mentorToken, readMentorToken, readSession, verifyGoogleToken } from "./auth";
@@ -55,23 +56,38 @@ const communityDir = path.resolve(here, "../../community");
 const MIME: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".jpg": "image/jpeg", ".png": "image/png" };
 
 const PORT = Number(process.env.PORT ?? 5173);
-// Localhost unless told otherwise (HOST=0.0.0.0 in the Railway image).
-const HOST = process.env.HOST ?? "127.0.0.1";
-const pool = kitMentors();
+const HOST = process.env.HOST ?? (process.env.RAILWAY_ENVIRONMENT ? "0.0.0.0" : "127.0.0.1");
+const kit = kitMentors();
+// The mentor pool: the team's MySQL through pool/ when DATABASE_URL is set, the kit otherwise. The kit is also the
+// fallback when the database is down or the pool is still empty (or POOL_DISABLED=1): the seeker flow never
+// depends on the database. Opted-out people are left out; the list is cached and refreshed in the background.
+const mentorPool = async () => (process.env.DATABASE_URL ? await appMentors(kit) : kit);
+const findMentor = async (id: string) => (await mentorPool()).find((m) => m.id === id);
+// What a seeker may see as a mentor's first name: a kit id has the survey's fictitious one; pool ids ask the pool.
+const NEUTRAL_NAME = "Someone who made this move";
+const kitIds = new Set(kit.map((m) => m.id));
+const firstNameOf = async (id: string) => {
+  if (kitIds.has(id)) return kitProfile(id).firstName;
+  try {
+    return (await displayName(id)) ?? NEUTRAL_NAME;
+  } catch {
+    return NEUTRAL_NAME; // the database went away between the list and the name: no first name, but the path still shows
+  }
+};
+const sectors = [...new Set(kit.flatMap((m) => m.stages.map((s) => s.area)))].filter(Boolean).sort();
 // A mentor gets at most this many requests waiting for an answer at once, from all seekers together.
 const MENTOR_OPEN_CAP = 3;
 // The demo shows the mentor's signed link in the seeker's chat so one person can play both sides.
 // Only for demo accounts, or everyone with DEMO_MENTOR_LINK=1: otherwise a seeker could answer as the mentor.
 const demoMentorLink = (seekerId: string) => seekerId.startsWith("demo-") || process.env.DEMO_MENTOR_LINK === "1";
-/** The pool with each mentor's live load: an opted-out or full mentor is skipped by the matcher. */
+/** The pool with each mentor's live load from the Routes requests: an opted-out or full mentor is skipped by the matcher. */
 async function livePool() {
   const load = await mentorLoad();
-  return pool.map((m) => {
+  return (await mentorPool()).map((m) => {
     const l = load.get(m.id);
-    return l ? { ...m, optedOut: m.optedOut || l.optedOut, requestsThisMonth: l.open, capPerMonth: m.capPerMonth ?? MENTOR_OPEN_CAP } : m;
+    return l ? { ...m, optedOut: m.optedOut || l.optedOut, requestsThisMonth: (m.requestsThisMonth ?? 0) + l.open, capPerMonth: Math.min(m.capPerMonth ?? MENTOR_OPEN_CAP, MENTOR_OPEN_CAP) } : m;
   });
 }
-const sectors = [...new Set(pool.flatMap((m) => m.stages.map((s) => s.area)))].filter(Boolean).sort();
 const googleClientId = process.env.GOOGLE_CLIENT_ID ?? "";
 const hasKey = !!(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN);
 
@@ -99,7 +115,7 @@ function check(b: any, path: string) {
   if (path === "/api/seeker" || path === "/api/voice/start") return;
   if (JOURNEY_ROUTES.includes(path)) {
     if (path.startsWith("/api/request/") || path.startsWith("/api/meeting/")) {
-      if (typeof b.mentorId !== "string" || !pool.some((m) => m.id === b.mentorId)) throw new BadRequest("mentorId is required");
+      if (typeof b.mentorId !== "string" || !b.mentorId || b.mentorId.length > 191) throw new BadRequest("mentorId is required");
     }
     if (path === "/api/meeting/feedback" && !turnsOk(b.history, 40)) throw new BadRequest("history must be a list of up to 40 {role, text} turns");
     if (path === "/api/meeting/transcript" && typeof b.transcript !== "string") throw new BadRequest("transcript must be text");
@@ -127,7 +143,8 @@ function check(b: any, path: string) {
     const drafts = path === "/api/draft" || path === "/api/request";
     if (path === "/api/request" && (typeof b.question !== "string" || !b.question.trim() || b.question.length > 500)) throw new BadRequest("question (1-500 chars) is required");
     if ((path === "/api/mentors" || drafts) && typeof b.destination !== "string") throw new BadRequest("destination is required");
-    if (drafts && (typeof b.mentorId !== "string" || !pool.some((m) => m.id === b.mentorId))) throw new BadRequest("mentorId is required");
+    // Whether the mentor exists is checked by the route, against the pool or the kit (async).
+    if (drafts && (typeof b.mentorId !== "string" || !b.mentorId || b.mentorId.length > 191)) throw new BadRequest("mentorId is required");
     if (path === "/api/mentors" || drafts) {
       const i = b.intake;
       const strings = ["currentRole", "sector", "education", "city", "likes", "dislikes", "motivation", "worries", "constraints", "destinationHint", "question"];
@@ -156,7 +173,8 @@ function send(res: http.ServerResponse, status: number, data: unknown, type = "a
 
 async function draft({ intake, destination, bridge, mentorId, reasons }: any): Promise<IntroDraft> {
   const seeker = toSeeker(intake);
-  const mentor = pool.find((m) => m.id === mentorId)!;
+  const mentor = await findMentor(mentorId);
+  if (!mentor) throw new BadRequest("this mentor is no longer available");
   const match = scoreMentor(seeker, mentor, { destination, bridge });
   if (!match) throw new BadRequest("this mentor does not match this destination");
   const who = { role: intake.currentRole || seeker.origin.title || seeker.origin.area || "someone who wants to change jobs", city: intake.city || undefined, destination };
@@ -167,7 +185,9 @@ async function draft({ intake, destination, bridge, mentorId, reasons }: any): P
     try { text = await draftIntroWhy(introPayload({ ...who, motivation: String(intake.motivation ?? "") }, mentor, match, why)); by = "claude"; }
     catch (err) { console.warn(`[caminos] intro draft via Claude failed, using the template: ${(err as Error).message}`); }
   }
-  return composeIntro(kitProfile(mentorId).firstName, who, text, String(intake.question ?? ""), by);
+  // The greeting carries only a name the seeker may see (kit or a mentor who signed up); otherwise none.
+  const shown = await firstNameOf(mentorId);
+  return composeIntro(shown === NEUTRAL_NAME ? "" : shown, who, text, String(intake.question ?? ""), by);
 }
 
 const routes: Record<string, (b: any) => Promise<unknown>> = {
@@ -286,8 +306,10 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
 
   "/api/caminos": async ({ intake }: { intake: Intake }) => {
     const seeker = toSeeker(intake);
-    const its = discover(seeker, pool);
-    return its.slice(0, 6).map((it) => ({
+    const pool = await mentorPool();
+    const its = discover(seeker, pool).slice(0, 6);
+    const names = new Map(await Promise.all([...new Set(its.flatMap((it) => it.stories.map((st) => st.mentorId)))].map(async (id) => [id, await firstNameOf(id)] as const)));
+    return its.map((it) => ({
       destination: it.destination,
       count: it.count,
       base: it.base,
@@ -305,7 +327,7 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
           const stages = pool.find((m) => m.id === st.mentorId)!.stages;
           const steps = stages.slice(st.originIndex, stages.indexOf(st.current) + 1).map((x) => x.title);
           return {
-            firstName: kitProfile(st.mentorId).firstName, // invented name from the synthetic kit
+            firstName: names.get(st.mentorId), // invented name from the synthetic kit, or the pool's displayName
             // How their start matches the seeker's: shown as a badge next to the first step.
             start: { role: "same job as you", family: `also ${st.originFamily}`, area: "same sector, different job", education: "same studies" }[st.originMatch],
             steps: steps.filter((t, i) => i === 0 || t !== steps[i - 1]),
@@ -322,15 +344,15 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
 
   "/api/mentors": async ({ intake, destination, bridge, claude }) => {
     const ms = await matchMentors(toSeeker(intake), await livePool(), { destination, bridge, useClaude: !!claude && hasKey, limit: 5 });
-    return ms.map((m) => ({
+    return Promise.all(ms.map(async (m) => ({
       id: m.mentorId,
-      firstName: kitProfile(m.mentorId).firstName, // invented name from the synthetic kit
+      firstName: await firstNameOf(m.mentorId), // invented name from the synthetic kit, or the pool's displayName
       path: [m.story.origin, ...m.story.bridges, m.story.current].map((s) => s.title),
       now: m.story.current.companyKind,
       yearsSinceArrival: years(m.story.monthsSinceArrival),
       reasons: m.reasons,
       rankedBy: m.rankedBy,
-    }));
+    })));
   },
 
   // Intro email to one mentor, as a draft in the chat. The seeker's question goes in verbatim.
@@ -341,13 +363,14 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
   "/api/request": async (b) => {
     let f = await getSeeker(b.seekerId);
     if (missingFields(f.profile).length) throw new BadRequest("finish your conversation with the agent first");
-    const live = (await livePool()).find((m) => m.id === b.mentorId)!;
+    const live = (await livePool()).find((m) => m.id === b.mentorId);
+    if (!live) throw new BadRequest("this mentor is no longer available");
     const mine = f.requests?.some((r) => r.mentorId === b.mentorId);
     if (!mine && (live.optedOut || (live.requestsThisMonth ?? 0) >= (live.capPerMonth ?? MENTOR_OPEN_CAP)))
       throw new BadRequest("this person can't take more requests right now; ask someone else");
     const d = await draft({ ...b, intake: { ...b.intake, question: b.question } });
     try {
-      const reasons = groundedReasons(pool.find((m) => m.id === b.mentorId)!, b.reasons, []).map((r) => r.text);
+      const reasons = groundedReasons(live, b.reasons, []).map((r) => r.text);
       f = recordRequest(f, { mentorId: b.mentorId, firstName: d.to, destination: b.destination, bridge: b.bridge || undefined, question: d.question, subject: d.subject, email: introText(d), reasons });
     } catch (err) {
       if (err instanceof RangeError) throw new BadRequest(err.message);
@@ -375,9 +398,9 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
     let out: { reply: string; done: boolean } | null = null;
     let mode = "script";
     if (hasKey) {
-      const mentor = pool.find((m) => m.id === mentorId)!;
+      const mentor = await findMentor(mentorId);
       const context = [
-        `Mentor: ${r.firstName}, path ${mentor.stages.map((x) => x.title).join(" → ")}.`,
+        `Mentor: ${r.firstName}${mentor ? `, path ${mentor.stages.map((x) => x.title).join(" → ")}` : ""}.`,
         r.reasons?.length ? `Why you matched them: ${r.reasons.join(" | ")}.` : "",
         `The question the person asked them: «${r.question}».`,
         `Transcript added: ${r.meeting?.transcript ? "yes" : "no"}.`,
@@ -398,7 +421,7 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
     const f = await getSeeker(seekerId);
     const r = (f.requests ?? []).find((x) => x.mentorId === mentorId);
     if (!r?.meeting || statusOf(r) !== "met") throw new BadRequest("tell me first that the chat took place");
-    const mentorPath = pool.find((m) => m.id === mentorId)!.stages.map((x) => x.title);
+    const mentorPath = (await findMentor(mentorId))?.stages.map((x) => x.title) ?? [r.destination];
     const goal = f.profile.destinationHint || "";
     let analysis = templateAnalysis(r, goal, mentorPath);
     if (hasKey && r.meeting.feedback.some((t) => t.role === "seeker")) {
@@ -474,6 +497,7 @@ function journeyView(f: SeekerFile) {
 http
   .createServer(async (req, res) => {
     try {
+      if (await handleMentor(req, res)) return; // the mentor pages, /mentor/... (pool/)
       if (req.method === "GET" && (req.url === "/" || req.url === "/index.html")) {
         return send(res, 200, fs.readFileSync(path.resolve(here, "../web/index.html"), "utf8"), "text/html; charset=utf-8");
       }
@@ -519,4 +543,9 @@ http
       return send(res, 500, { error: "server error" });
     }
   })
-  .listen(PORT, HOST, () => console.log(`caminos on http://${HOST}:${PORT} (store: ${storeKind()}; ${hasKey ? "Claude on" : "no API key: fixed script, rules order"}; natural voice ${voiceReady() ? "on" : "off"}; ${googleClientId ? "Google sign-in on" : "no GOOGLE_CLIENT_ID: demo sign-in"})`));
+  // Laptops: localhost only (on the venue wifi anyone could otherwise spend our Claude credits).
+  // Railway: all interfaces, so its proxy reaches the server (HOST overrides both).
+  .listen(PORT, HOST, () => {
+    if (process.env.DATABASE_URL) void warmMentors(); // the first seeker should not wait for the pool to load
+    console.log(`caminos on http://${HOST}:${PORT} (store: ${storeKind()}; ${hasKey ? "Claude on" : "no API key: fixed script, rules order"}; natural voice ${voiceReady() ? "on" : "off"}; ${googleClientId ? "Google sign-in on" : "no GOOGLE_CLIENT_ID: demo sign-in"})`);
+  });

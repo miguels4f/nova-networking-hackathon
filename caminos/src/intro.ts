@@ -70,7 +70,7 @@ export function composeIntro(to: string, seeker: IntroSeeker, why: { subject: st
     to,
     subject: why.subject,
     top:
-      `Hello ${to},\n\n` +
+      `${to ? `Hello ${to},` : "Hello,"}\n\n` +
       `I am the Routes agent, an AI assistant that puts people who want to change jobs in touch with people who have already made that move. ` +
       `I am writing on behalf of ${who}, who wants to get to ${lower(seeker.destination)}.\n\n` +
       why.why.trim(),

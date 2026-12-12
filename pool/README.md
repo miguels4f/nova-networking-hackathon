@@ -1,0 +1,307 @@
+# pool: the mentor pool (databases and mentor completion)
+
+Owner: Pablo (Drakit0). Framework-free TypeScript, like `caminos/`. The app imports `pool/src/index.ts`.
+
+## What it does
+
+Every source of mentors (the organisers' kit, Nova Recruiter results, a university alumni export, a
+colegio de ingenieros list, a mentor's own answers) lands in the team's MySQL database (tables
+prefixed `pool_`) with its provenance. The pool normalises it so matching is cheap, says per person what is missing, completes
+the missing part with the mentor (level B or C below), and hands `caminos` a clean `Mentor[]`.
+
+```
+sources (kit, community exports, saved Nova results)
+  -> import (mapping per source, dedup on hard keys, opt-out check)
+  -> normalise (Claude Haiku, cached per distinct string: area, sector, role family, canonical degree)
+  -> completeness (level per person: ready, B or C, and the missing fields)
+  -> completion (B: confirm page, no AI; C: short conversation with the agent, then extraction)
+  -> poolMentors(): Mentor[] for caminos (only people complete enough to match)
+```
+
+## Levels (who needs what)
+
+| Level | When | What happens | AI call |
+|---|---|---|---|
+| ready | Matching fields complete and the mentor confirmed their answers | Requests go straight to accept or decline (request flow, not this module) | No |
+| B | Matching fields complete, the three onboarding answers missing or unconfirmed | One page: what we already know, plus the three questions as controls, prefilled where a source has them | No |
+| C | A matching field is missing (no current job, no dates, no degree, no city) | A short conversation with the agent, by text or voice, asking only for the missing fields and the three answers; Claude turns it into fields; the mentor confirms the card | Yes |
+
+Matching fields: at least one education entry, every stage with title, area and start month (a past
+stage also needs its end month: caminos would read a missing end as today), at least one current job
+(25 kit people hold two at once), and a city. Outreach also needs an email that is not opted out. A person at level C
+is not in `poolMentors()` until completed: matching never sees invented values.
+
+The three onboarding answers (`docs/IDEA.md`): what they can help with (help types from kit P22,
+minus "Mentoría en mi campo", which all 200 ticked, plus a one-line topic), calls per month (1, 2, 3,
+5, or 0 = paused), and whom they prefer to help (same university, same degree, same origin sector,
+same city, same language, career changers, students and recent graduates, anyone).
+
+## Contract with caminos
+
+`poolMentors()` returns `Mentor[]` exactly as `caminos/src/types.ts` defines it ("The mentor pool
+contract" in `caminos/README.md`). `src/contract.ts` re-exports `Mentor`, `Stage` and `YearMonth` from `caminos/src/types.ts` and adds
+`PoolStage` and `PoolMentor`. Mapping:
+
+| Mentor field | From |
+|---|---|
+| `id` | `person.id` |
+| `source` | `kit`, `nova`, or `alumni` for any community (caminos does not read it) |
+| `education` | canonical degrees with university, joined with " + " |
+| `city` | `person.city` |
+| `stages` | stages of the highest-precedence source that has a trajectory (two or more stages): mentor, then Nova, then community, then kit; a source with only a current job is used only when no source has a trajectory; oldest first; `to: null` for the current job |
+| `canHelpWith` | topic, then help types |
+| `inboundPerMonth` | kit P24 bucket |
+| `requestsThisMonth` | not onboarded: open requests from the last 30 days (an unanswered one expires); onboarded: requests in the last 30 days, pending included |
+| `capPerMonth` | not onboarded: 1; onboarded: 2 x calls per month; paused: 0 |
+| `optedOut` | the person or any of their emails is in the opt-out list |
+
+Each stage also carries `sector` (a finer tag than the kit's 15 areas: aerospace, motorsport,
+defence...) and `seniority` (below), both only when known. Caminos ignores them today; see "Open
+with Miguel".
+
+| Stage field | Values | From |
+|---|---|---|
+| `sector` | `SECTORS` in `types.ts` | normalisation (Claude Haiku) or the source |
+| `seniority` | Junior, Intermedio, Senior, Mánager, Director/a, C-level (the kit's `respuestas.seniority` scale) | kit: the current role only (the latest-starting current stage; past stages stay empty); a community column `currentSeniority`; Nova `seniority` or `level`; otherwise inferred from the title by normalisation, only where empty (a source value is never overridden); when the title gives no clue the model answers `Desconocido` and the stage stays empty (there is no default level) |
+
+Seniority is what lets a path go up inside the same field or the same job.
+
+Names and contacts never go in `Mentor`: `mentorCard(id)` gives them to the UI and the email sender.
+
+## Level C calls (booked completion calls)
+
+The rule (`docs/IDEA.md`): **the agent only calls a mentor at the time the mentor booked.** There is
+no call without a booked time, and no call to a phone that came from a list.
+
+- **Booking** (`src/booking.ts`): `proposeSlots(from, n = 6)` gives the next half-hour slots,
+  weekdays 09:00 to 20:00 Europe/Madrid, as ISO 8601 strings with the offset. The mentor picks one
+  and gives a phone number: `bookCompletionCall(db, personId, { when, phone, channel })`. Only a
+  person at level C who has not opted out. `when` must be a real ISO 8601 time with an offset, in
+  the future, within 60 days and inside the same window (09:00 to 20:00 Madrid, weekdays); it is
+  stored as the Madrid ISO of the instant in whole minutes (`bad_time`, `time_in_past`, `too_far`,
+  `outside_window`). The phone is `+` or `00` and 8 to 15 digits, or exactly 9 Spanish digits
+  starting 6 to 9 (read as `+34`); spaces, dots, dashes and brackets are ignored and anything else
+  (an extension, letters) is `bad_phone`. It is stored as a `mentor` contact with legal basis
+  `consent`. Lists never bring phones: the community and Nova importers ignore any phone column
+  (`docs/DECISIONS.md`), so the only phone in the pool is the one the mentor gave when booking, and
+  `dueCalls` only returns a phone with source `mentor`. The booking's `pool_source_record.raw` holds no
+  phone. It goes on the
+  `pool_enrichment` row as `scheduled_for` and `booked_at`; the status stays `open`. Events
+  (`call_booked`, `call_rebooked`, `call_cancelled`) hold the enrichment id and the time, never the
+  phone. One open booking per person: booking again moves it and replaces the phone.
+- **Channel-agnostic**: `phone` (a provider later) or `web_voice` (the browser, for the demo). This
+  module only decides when a call may start; the dialer does the calling.
+- **The dialer** polls `dueCalls(db)`: open bookings from 5 minutes before their time until 30
+  minutes after it, with no conversation yet, for a mentor who has not opted out. It returns ids,
+  channel and time, and the phone only for channel `phone` (the dialer needs it; never print it). A
+  booking more than 30 minutes late has expired: it is not due and not counted as booked, nobody
+  calls late, and the mentor rebooks (it stays `open` until then, or until `cancelCall(db, id)`
+  marks it `abandoned`). `optOut` abandons the person's open booked calls (event `call_cancelled`).
+- **Starting**: `startCall(db, enrichmentId)` throws `not_booked` (no booked time), `too_early`
+  (more than 10 minutes before it) or `too_late` (more than 30 minutes after it); otherwise it
+  returns the agent's opening message through `enrichTurn`. `enrichTurn` on a booked enrichment, or
+  on any `phone` or `web_voice` one, with an empty transcript applies the same check, so the rule
+  cannot be skipped. `startEnrichment` is for the browser text flow only (`web_text`): with
+  `phone` or `web_voice` it throws `not_booked`.
+- **Demo on a weekend**: the window excludes Saturday and Sunday, so on the Sunday demo day
+  `proposeSlots` would start on Monday. Set `POOL_CALL_WEEKENDS=1` (or pass `{ weekends: true }` to
+  `proposeSlots` and `bookCompletionCall`) to allow weekends, still 09:00 to 20:00 Madrid. Recipe:
+  `POOL_CALL_WEEKENDS=1`, leave `POOL_NOW` unset (a bare date freezes the clock at midnight UTC and
+  a call could never start), book `proposeSlots()[0]` (at most 30 minutes away) and open the call
+  page up to 10 minutes before it. To rehearse on any day, pin the clock instead:
+  `POOL_NOW=2026-12-14T08:55:00+01:00` with the 09:00 slot. The booking page must offer
+  `proposeSlots()` through the same env, not a hard-coded list.
+- `POOL_MIN_MENTORS` (default 20): the app keeps using the kit until the pool holds at least this many complete
+  mentors. Mentor reads give up after 3 s and names after 2 s, so a hanging database falls back to the kit.
+- **After the call**: the same path as before: `finishEnrichment`, the mentor confirms the card with
+  `confirmEnrichment`, and the person moves from C to B or ready.
+- Phones never reach Claude: `enrich.ts` payloads hold no contacts, `redactContact` runs on every
+  mentor message, and `assertNoContact` checks every request.
+
+`npx tsx src/cli.ts calls` prints the number of due calls and their ids (no phones); `status` adds
+"calls booked: N, due now: M". `POOL_NOW` pins the clock: a date (midnight UTC) or a full ISO time.
+
+## Mentor pages (`/mentor/`)
+
+Server-rendered Spanish pages, product name "Routes", no accounts: a mentor opens a signed link from an email.
+`handleMentor(req, res)` (`src/web.ts`) serves everything under `/mentor/` and returns `false` for any other URL;
+`caminos/src/server.ts` calls it first. For working on the pages alone: `npm run dev:mentor` (127.0.0.1:5174,
+`POOL_PORT` and `POOL_HOST` override), and `npx tsx src/cli.ts link <personId>` prints a mentor's link (a secret: do
+not paste it anywhere public; set `PUBLIC_URL=http://127.0.0.1:5174` to point it at the dev server).
+
+| URL | What |
+|---|---|
+| `GET /mentor/<token>` | The person's page by state. Opted out: says so. Level B: what we know plus the three questions, prefilled (`POST /confirm` -> `confirmB`). Level C: what is missing, slots from `proposeSlots` (`POOL_CALL_WEEKENDS` honoured), phone and consent (`POST /book` -> `bookCompletionCall`, channel `web_voice`). Booked: the time, change or cancel; when `startCall` allows it, "Empezar llamada". Ready: thanks and a pause option (`POST /calls`) |
+| `POST /mentor/<token>/call/start`, `/call/turn`, `/call/finish`, `/call/confirm` | The browser call: `startCall`, `enrichTurn`, `finishEnrichment` (without a key, or if the API fails, the card is what the pool already knows, to edit by hand), `confirmEnrichment`. Voice is the Web Speech API (SpeechRecognition es-ES, speechSynthesis); the text box always works. The call page never shows the phone and never sends an enrichment id |
+| `GET /mentor/r/<token>?a=accept\|decline` | Asks "accept or decline?" with two buttons and changes nothing (mail scanners open every link in a mail before the person does). An answered request shows its answer, an opted-out mentor sees the opt-out page |
+| `POST /mentor/r/<token>/answer` | `a=accept` or `a=decline`: `setRequestStatus` on a pending request, then a thank-you (an answered request is never flipped by a second answer; an opted-out mentor cannot answer). Declining needs no reason |
+| `POST /mentor/<token>/optout`, `POST /mentor/r/<token>/optout` | `optOut` with origin `stop_link`. Every page has the "No quiero recibir más mensajes" button and one line saying who we are (an AI agent), where the data came from and how to opt out |
+
+Links (`src/links.ts`): `token = base64url("m:<personId>" or "r:<requestId>") + "." + base64url(HMAC-SHA256)`, signed with
+a key derived from the pool secret (`POOL_SECRET`, or the one in `pool_meta`; leave `POOL_SECRET` unset so the app and every
+laptop share the database's secret, or set the same value everywhere, or links and opt-outs stop matching). A wrong signature, a request token on a mentor route (or the reverse) or an unknown id is the same 404.
+They do not expire. For the teammate who sends the emails (both are async because the secret may be in the database):
+
+```ts
+import { mentorLink, requestLink } from "../pool/src/index";
+await mentorLink(db, personId);              // <PUBLIC_URL>/mentor/<token>
+await requestLink(db, requestId, "accept");  // <PUBLIC_URL>/mentor/r/<token>?a=accept   (or "decline")
+```
+
+Pages are escaped everywhere, POST bodies are limited to 64 KB and validated, responses carry a nonce-based CSP and
+`Referrer-Policy: no-referrer` (the token is in the URL). Nothing in a log holds a name, email or phone.
+
+For the app (`src/appApi.ts`): `sharedDb()` (one connection pool on `DATABASE_URL`), `mentorsForApp()` (`poolMentors`
+over it, cached 60 s and served stale while a new list is built in the background; a confirm or an opt-out from the pages
+drops the cache; `warmMentors()` fills it at start), `appMentors(kit)` (what the app matches against: the pool without people who
+opted out, or `kit` when the database is unreachable, the pool is empty or `POOL_DISABLED=1`) and `displayName(id)`: the kit's fictitious
+first name for a kit person, the first name of a mentor who confirmed their own profile, otherwise `null` (people who
+did not sign up appear only as counts).
+
+## Rules this module enforces
+
+- Real people data lives in the team's MySQL database and under `data/` (git-ignored): community
+  exports `data/communities/`, saved Nova results `data/nova/`, the kit. Never in the repo. The pool
+  keeps nothing it needs at runtime in files, because the deployed container loses its files on every
+  deploy: the store, the Claude cache (`pool_cache`) and the opt-out secret (`pool_meta`) are tables.
+- Claude gets titles, descriptions, dates, areas, degrees and company kinds. Never a name, email,
+  phone or company name of a person.
+- Merge two records only on a hard key: the same normalised email or phone, the same source key, or
+  an explicit link column. Name plus university plus year is never enough. A row whose link column
+  points at a person not in the store yet (the kit is missing) waits: it is counted as "link
+  pending" and imported by a later ingest.
+- Titles go to Claude without the employer: the pool removes the stage's own company from the title
+  (also "... en Indra", "... at Indra"). A title or degree that looks like an email or phone is
+  skipped by normalisation (counted as skipped).
+- A mentor's confirmed answers are written as given: an empty help list or topic clears the old value.
+- Opt-out is global: an HMAC of the normalised email (one secret: `POOL_SECRET`, or the one stored in `pool_meta`), checked at import
+  (the row is skipped), at export (`optedOut`) and before any send. It survives deleting the person.
+- Every source records its legal basis: `synthetic` (kit and mock files), `consent` (the mentor's
+  own answers), `community_agreement` (an export under a data agreement), `legitimate_interest`
+  (Nova, with the Art. 14 notice in the first email).
+
+## Sources
+
+- **Kit** (`src/sources/kit.ts`): `data/kit_hackathon_networking/json`. Synthetic, all 200.
+- **Community exports** (`src/sources/table.ts`): any CSV or JSON array, described by a mapping file
+  in `pool/mappings/<community>.json` (committed, no data): the file path under `data/`, the
+  community (kind, name, provides mentors, seekers or both), the legal basis, and which column holds
+  each field. Excel: save as CSV first.
+- **Nova** (`src/sources/nova.ts`): JSON saved from Nova Recruiter MCP searches run in Claude Code
+  (the MCP needs OAuth, so the app does not call it live). Provisional field names until someone
+  checks the real shape.
+- **Mock files** (`src/mock.ts`, `npm run mock`): seeded, writes synthetic exports into `data/`: a
+  fictional university's alumni (part overlaid on kit people, part new people with only a current
+  job, so level C), a fictional colegio list with no jobs (level C), a few complete mentors for the
+  demo paths (iMAT to FDE, iMAT to consulting, aerospace to motorsport or defence), and an empty
+  `team.csv` for the teammate who plays the accepting mentor. Emails use `example.com`.
+
+## Commands
+
+```bash
+cd pool && npm install
+npm run db:local  # a local MySQL 9 in Docker (port 3307), for development and tests
+npm run mock     # synthetic community files into data/
+npm run ingest   # import every source found, normalise (Claude only if ANTHROPIC_API_KEY is set)
+npm run status   # counts by source, level and missing field, and booked calls (no names)
+npm run build    # typecheck + tests (the DB tests need the local MySQL; without one they are skipped, with a notice)
+npx tsx src/cli.ts calls             # booked calls due now: count and ids only, never a phone
+npx tsx src/cli.ts mentors 10        # ids, cities and current jobs of the first exported mentors
+npx tsx src/cli.ts link <personId>   # a mentor's page link (a secret)
+npm run dev:mentor                   # the mentor pages alone, http://127.0.0.1:5174/mentor/<token>
+npx tsx src/cli.ts optout <email>    # add an address to the opt-out list
+```
+
+Needs Node 22.13 or later. Environment (`.env.local`): `DATABASE_URL` (`mysql://user:pass@host:port/db`),
+`ANTHROPIC_API_KEY`, `POOL_SECRET` (any long random string; without it one is generated once and kept in the
+database, so everyone who shares the database shares it). For a local database:
+
+```bash
+npm run db:local                      # docker start pool-mysql, or create it (root / pool-local, port 3307)
+docker exec pool-mysql mysql -uroot -ppool-local -e "CREATE DATABASE pool_dev"
+DATABASE_URL=mysql://root:pool-local@127.0.0.1:3307/pool_dev npm run ingest
+```
+
+The tables are created on the first connection (`src/schema.sql`, MySQL dialect, `CREATE TABLE IF NOT EXISTS`);
+later releases only add columns (`information_schema` check, `ALTER TABLE ... ADD COLUMN`), never drop. The tests
+create a throw-away database per test file on `POOL_TEST_DATABASE_URL` (default
+`mysql://root:pool-local@127.0.0.1:3307`) and drop it afterwards. Every function that touches the database is
+async: `const db = await openDb(); ...; await db.close()`. Inside `tx(db, async (db) => ...)` use the `db` the
+callback receives (a transaction is one connection).
+
+## Where the data lives and how to share it
+
+The pool's data is in the team's MySQL database on Railway (MySQL 9, project `nova-networking`), in tables
+prefixed `pool_` so they never collide with a teammate's tables. Files under `data/` (git-ignored) are only
+the inputs that `npm run ingest` reads on a laptop:
+
+| Where | What |
+|---|---|
+| MySQL `pool_person`, `pool_source_record`, `pool_contact`, `pool_education`, `pool_stage`, `pool_community`, `pool_membership`, `pool_mentor_profile`, `pool_enrichment`, `pool_suppression`, `pool_request`, `pool_event` | The store: people, sources, jobs, degrees, communities, mentor answers, bookings, requests, opt-outs, events |
+| MySQL `pool_cache` | Claude answers, so a second ingest costs nothing |
+| MySQL `pool_meta` (`meta_key` 'secret') | The opt-out hashing secret when `POOL_SECRET` is not set |
+| `data/communities/*.csv` | Community exports (today the synthetic files from `npm run mock`, plus `team.csv`) |
+| `data/kit_hackathon_networking/` | The organisers' kit (unzip `resources/kit_hackathon_networking.zip`) |
+| `data/nova/*.json` | Saved Nova Recruiter results |
+
+There is nothing to send a teammate: sharing the pool means connecting to the same database with
+`DATABASE_URL` (`railway variables --service MySQL`, after Mario adds you to the project; laptops use the
+public TCP proxy, the deployed app the private `MYSQL_URL`). TLS is on for every host except `127.0.0.1` and
+`localhost`; `POOL_DB_SSL=off|on|insecure` overrides it (`off` for Railway's private network, `insecure` for a
+proxy whose certificate does not verify). Railway's MySQL image has a self-signed certificate, so `*.railway.internal` hosts
+default to TLS without a certificate check; `POOL_DB_CA` (PEM text or a file path) verifies the chain against the server's CA
+instead (the host name is not checked: the image's certificate names none). To fill the database, one person runs it from a laptop that has the
+input files: unzip the kit into `data/`, then `cd pool && npm install && npm run mock && npm run ingest`. Ingest
+is idempotent and person ids are hashes of the source keys, so running it again changes nothing. With an
+`ANTHROPIC_API_KEY` the first ingest tags jobs and degrees (about 6 minutes, a few cents); the answers are cached
+in `pool_cache`, so nobody pays twice. Each statement is a round trip: against the remote proxy an ingest of a few
+hundred people takes minutes, not seconds.
+
+Once Nova profiles are in the database it holds real people's data: share access only inside the team, for the
+hackathon, and delete it after the event (`nova-data-rules`).
+
+## Environment and keys
+
+All in `.env.local` at the repo root (git-ignored; the CLI loads it):
+
+- `ANTHROPIC_API_KEY`: normalisation (Haiku) and the level C conversation (Sonnet). Without it the
+  pool works on raw values.
+- `DATABASE_URL`: `mysql://user:pass@host:port/db`, the team's MySQL (Railway variables), or the local one.
+  `POOL_DB_SSL`: `off`, `on` or `insecure` (no certificate check); default on except `127.0.0.1` and `localhost`
+  (and `*.railway.internal` is not verified by default). `POOL_DB_CA`: the server's CA certificate, PEM text or a file path.
+  A connection that does not open in 5 seconds fails, and the app falls back to the kit.
+- `POOL_DISABLED=1`: the app ignores the pool and matches against the kit.
+- `POOL_SECRET`: any long random string for opt-out hashing. Optional, and better left unset: without it one is
+  generated once and stored in `pool_meta`, so every laptop and the deployed app that share the database share it.
+  If set, it must be the same on Railway and on every laptop (a different value on one side makes `cli link`
+  links 404 on the live app, and email opt-outs recorded on one side invisible to the other).
+- `POOL_TEST_DATABASE_URL`: the MySQL server the tests use (no database name; default
+  `mysql://root:pool-local@127.0.0.1:3307`).
+- `PUBLIC_URL`: the address the app is served at (default `http://localhost:5173`); mentor and request links are built on it.
+- Optional paths and clock: `KIT_DIR` (default `data/kit_hackathon_networking/json`), `POOL_NOW`
+  (pins the clock for tests and rehearsals), `POOL_CALL_WEEKENDS=1` (weekend call slots, for the
+  Sunday demo), `POOL_PORT` and `POOL_HOST` (the dev server), `POOL_DEBUG=1` (the mentor pages log the full error message).
+- `FLUX_API_KEY`: Pablo's flux.ai key, available to the team if a feature needs it (ask Pablo for it
+  privately). The pool does not use it, and profile data may not be sent to it without the team's
+  agreement.
+
+## Teammate file (`data/communities/team.csv`)
+
+The teammate who plays the accepting mentor can give a full trajectory in the `trayectoria` column
+(JSON array of stages, like the alumni file); with only a current job caminos cannot build a story
+for a title or area origin. `area_actual` must be one of the 15 kit areas, spelled with accents
+(for example `Industria y energía`), or the mentor is not matchable until normalisation fills it.
+
+## Open with Miguel (caminos)
+
+- Destinations stay on the kit's 15 broad areas, as caminos does (Pablo, 12 Dec: seekers without a
+  clear interest need broad options). The pool still fills `sector` as extra data; caminos ignores it.
+- caminos only shows a move when the area changes. A seeker who wants to stay in their field (inside
+  "Industria y energía", e.g. aerospace to F1 or defence) or to go up in the same job gets no path
+  today. That needs a change in caminos (Miguel's lane); the pool now tags `seniority` per stage so a
+  promotion is visible in the data. Today the demo shows the iMAT paths (to FDE: Tecnología 3 of 5;
+  to consulting: Derecho y consultoría 2 of 5; caminos `discover()` on the mock store, 12 Dec).
+- `Mentor.source` lists `kit | nova | alumni`; colegios and companies come as `alumni` until it is
+  widened.
+- The seeker's degree should go through `normalizeEducation()` so "iMAT" meets "Ingeniería
+  Matemática e Inteligencia Artificial".
