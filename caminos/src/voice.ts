@@ -27,7 +27,7 @@ async function call(pathAndQuery: string, init: RequestInit = {}): Promise<any> 
 }
 
 export function agentConfig() {
-  const tts: Record<string, string> = { model_id: "eleven_flash_v2_5" };
+  const tts: Record<string, string> = { model_id: "eleven_flash_v2" /* English agents must use turbo or flash v2 */ };
   if (process.env.ELEVENLABS_VOICE_ID) tts.voice_id = process.env.ELEVENLABS_VOICE_ID;
   return {
     name: "Routes: interview",
