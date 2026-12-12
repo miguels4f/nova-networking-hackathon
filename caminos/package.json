@@ -9,6 +9,7 @@
     "typecheck": "tsc --noEmit",
     "build": "tsc --noEmit && vitest run",
     "dev": "tsx src/server.ts",
+    "start": "tsx src/server.ts",
     "voice:setup": "tsx src/voice-setup.ts"
   },
   "dependencies": {
