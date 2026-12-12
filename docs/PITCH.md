@@ -20,7 +20,7 @@ Roles: **P1** = opening speaker and voice of the pitch; **P2** = second speaker 
 | 2:35-3:00 | P1 | Step 9: "Now I am not alone after one call: I join the FDE community." | Join, Home with first post |
 | 3:00-3:30 | P1 | Community close (section 4, beat 6): the mentor sees how it went for the person they helped. **Depends on the feature being built tonight.** | Mentor view in the community: outcome card |
 | 3:30-3:55 | P2 | How it works: voice agent, Nova's MCP for real trajectories, Claude ranks and writes, MySQL, mentor email. | Slide 3 |
-| 3:55-4:35 | P2 | Business: universities pay, Nova is the data partner, why now. | Slide 4 |
+| 3:55-4:35 | P2 | Business: three buyers (organisations with alumni networks, public employment services and job portals, individuals by subscription), Nova is the data partner, why now. | Slide 4 |
 | 4:35-5:00 | P2 | Next steps, team names, one-line close. | Slide 5 |
 
 The live part (0:50-3:30) is 2:40, 10 s longer than the old 0:45-3:15 slot, because it now ends in the
@@ -96,7 +96,7 @@ synthetic survey, 200 people, counted in Python). `docs/EVAL.md` is still empty:
 | 1 | Problem | You do not know the path or its name; you do not dare write to a stranger; one call is not a relationship | "125 of 200 have nobody they would dare ask for help" (kit, `relaciones` table, counted in code; synthetic data, a hypothesis not proof) |
 | 2 | User | Students and career changers, 20-35; they want someone who made their jump; strangers reply to "you are where I was" | "76 of 200 want to meet someone who made their same transition" (kit P11, open-answer themes assigned by Claude Sonnet, counted in code). Check: `docs/IDEA.md` says 72, see open questions |
 | 3 | Product | Voice interview, no forms; real paths with reasons that cite a profile fact; the agent asks the mentor as a declared agent and you only hear about yeses; community afterwards | TBD: needs a measured figure (mentor order agrees with hand order in k of 20 seekers, `docs/EVAL.md` template). Fallback: "one live run, 12 Dec: interview closed after 4 answers, 5 engineering-to-AI paths, n=1, not a benchmark" |
-| 4 | Business | Universities pay to activate their alumni (price per student per year, to validate); Nova's Recruiter MCP is the data partner; later outplacement and companies; why now: AI messages flood inboxes | "91 of 200 often get messages that look AI-written" (kit P21, count of closed answers). Price: TBD, needs a measured figure. Supply: 200 of 200 offer mentoring in something (P22) |
+| 4 | Business | Three buyers: (1) organisations with strong alumni networks (universities, business schools, companies with alumni programmes) license it as a service for their members; (2) public employment services such as SEPE and job portals, for people whose jobs AI is reshaping; (3) individuals who pay themselves, a one-off pack or a subscription. Nova's Recruiter MCP is the data partner; why now: AI is making many jobs lose their sense, and AI messages flood inboxes | "91 of 200 often get messages that look AI-written" (kit P21, count of closed answers). Price: TBD, needs a measured figure. Supply: 200 of 200 offer mentoring in something (P22) |
 | 5 | Next steps | Real phone call for mentors who miss data; weekly community digest; mentor outcome report for all mentors (if not finished tonight); pilot with one university; measure second conversations | TBD: needs a measured figure (share of chats that reach a second one, to be measured with users) |
 
 ## 4. Live-demo script (spoken, 0:50-3:30)
@@ -137,9 +137,13 @@ network or the API fails. Silent screen recording with a short VO, subtitles in 
 Record only the demo account; check no real names are visible (checklist in `docs/DEMO.md`).
 
 ## 6. Q&A prep (3:00)
-1. **Who pays and why?** Universities: employability, and an alumni network they cannot activate. Price per
-   student per year is not validated yet; Nova is the data partner (decisions log, 12 Dec). In the survey
-   81 of 200 individuals would pay (P18), but those who suffer most pay least (8 of 44), so we do not charge them.
+1. **Who pays and why?** Three buyers. Organisations with alumni networks (universities, business schools,
+   companies' alumni programmes): a service they give their members, and a network they cannot activate today.
+   Public employment services (SEPE, regional services) and job portals: AI is making many jobs lose their sense,
+   and these people need to reinvent themselves. Individuals: a one-off pack or a subscription paid out of pocket.
+   No price is validated yet; Nova is the data partner (decisions log, 12 Dec). In the survey 81 of 200 would pay
+   themselves (P18), but those who suffer most pay least (8 of 44): that is why organisations and public services
+   are the main buyers and the individual plan is the complement.
 2. **How is this different from LinkedIn or Boardy-style agents?** On LinkedIn you write cold and take the
    silence. Boardy-style agents connect within their own network; we find people who walked the path from
    real trajectories, including alumni not on the platform yet (`docs/IDEA.md`).
