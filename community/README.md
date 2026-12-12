@@ -1,19 +1,21 @@
 # Routes · After the call (demo)
 
-This branch (`feat/comunidad-demo`) is the demo of one part of Routes: what happens after the call, for one person changing career. It opens on Paquita, an operations manager who wants to found a company, at the moment the call with María ends. It shows nothing before the call, no other profile and no mentor's phone. The product demo with both sides and both communities (Founders and FDEs at Comillas) is on `feat/comunidad`.
+This branch (`feat/comunidad-demo`) is the demo of one part of Routes: what happens after the call, for one person changing career. The page is that person's phone and nothing else. It opens on Paquita, an operations manager who wants to found a company, at the moment the call with María ends: the private note ("After your call"). From there the person goes on to the invitation and into the community, with People, Q/A, Messages and the Routes agent. There is no guide beside the phone, no other profile, no mentor's phone and nothing before the call. The product demo with both sides and both communities (Founders and FDEs at Comillas) is on `feat/comunidad`.
 
-Run `npm run demo` here and open http://localhost:5187/community/. A guide for the presenter sits next to Paquita's phone. Its button does each step on the phone, the arrows (or the arrow keys) move between steps and **Restart** gives a new phone:
+Run `npm run demo` here and open http://localhost:5187/community/. On a wide window the phone is a card in the middle of the page. In a phone-sized window or frame it fills it.
 
-1. **Call follow-up.** A private note on what to remember. It never leaves the phone.
-2. **Joining.** Joining the community is a separate choice. It opens on one member Routes recommends.
-3. **People.** Who is on the same road and who already made it.
-4. **Q/A.** Ask the community. Routes looks for a similar question first.
-5. **Messages.** María stays pinned, with a first message waiting.
-6. **Routes.** The agent answers and drafts the next step.
+## Mounting it in the pitch
 
-Other addresses: `?phone` opens the phone alone, without the guide. `?clinical` swaps in the other career change this app has, an ICU nurse moving into clinical research (it combines with `?phone`). Every other address opens the same demo.
+Whoever presents drives the phone from outside. The page has no navigation beyond the phone's own.
 
-Open **Routes.html** as a file to run it offline: the same guide and phone, with local examples instead of Claude. Refresh to restart. The call, the mentor and the 55 other members of Founders are fictional.
+- Every button names its action in `data-act`: `joinAfterCall`, `page:People`, `page:Q/A`, `page:Messages`, `page:Routes` and so on. A page on the same origin can frame this one and click them, as the guide on `main` does.
+- For the private note, click `[data-act="dbExample"]` to fill in the demo note and then `#dbReflect button.primary` to continue.
+- `?preview` opens already inside the community and `?preview&qa` on its Q/A.
+- `?clinical` swaps in the other career change this app has: an ICU nurse moving into clinical research.
+- Every other address opens the same phone. Refresh to restart: the phone keeps its state in memory only.
+- `react/Stage.tsx`, the two-phone stage, is the same file as on `feat/comunidad` and is not used here.
+
+Open **Routes.html** as a file to run it offline: the same phone, with local examples instead of Claude. The call, the mentor and the 55 other members of Founders are fictional.
 
 ## Live demo: Routes answers with Claude
 
@@ -31,6 +33,6 @@ Still simulated: fictional members do not reply to messages, introductions send 
 
 ## Development
 
-Run `npm ci`, `npm test` and `npm run build` here with Node 20. The build updates Routes.html and dist/index.html. Use `npm run dev` for local development; its `/api` calls go to the server started by `npm run demo`. The Caminos server serves the build at `/community/`. The iOS wrapper (`ios/run.command`) opens the phone alone with `?worker`, which also syncs its membership to Railway. The guide's steps are checked by hand in a browser; the tests cover what the guide shows and that no address opens anything else (`react/Stage.test.tsx`).
+Run `npm ci`, `npm test` and `npm run build` here with Node 20. The build updates Routes.html and dist/index.html. Use `npm run dev` for local development; its `/api` calls go to the server started by `npm run demo`. The Caminos server serves the build at `/community/`. The iOS wrapper (`ios/run.command`) opens the phone alone with `?worker`, which also syncs its membership to Railway. The tests cover that every address opens the same phone on the note after the call (`react/main.test.tsx`).
 
 The demo accounts already exist on Railway. Run `node seed-demo.mjs` to validate the roster locally. Adding `--apply` writes missing demo memberships to Railway. The API stores membership and first names. The offline demo bundles the fictional profiles and does not sync sessions to Railway.

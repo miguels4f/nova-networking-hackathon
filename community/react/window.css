@@ -1,0 +1,7 @@
+/* The page is the phone and nothing else. On a window wider than a phone it is a card in the
+   middle, on the soft green of the career communities, and a sheet's dimmed backdrop stays
+   inside that card instead of covering the whole window. The card's size is in ../style.css. */
+body:has(#app.career) { background: radial-gradient(ellipse at 0% 0%, #ffffff 0%, transparent 55%), #e6f1ee; }
+@media (min-width: 540px) {
+  dialog::backdrop { inset: 0; margin: auto; width: 408px; height: min(890px, 96dvh); border-radius: 34px; }
+}
