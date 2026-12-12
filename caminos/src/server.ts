@@ -1,5 +1,9 @@
 // Demo server: npm run dev -> http://localhost:5173
-// Serves web/index.html and three JSON routes. No framework: node:http only.
+// Serves web/index.html and the JSON routes below. No framework: node:http only.
+//   GET  /api/config                                              -> { googleClientId } ("" = demo mode)
+//   POST /api/auth/google { credential }                          -> { token, account } (ID token checked with Google)
+//   POST /api/auth/demo   { demoId? }                             -> { token, account } (demo mode)
+//   /api/seeker and /api/turn need "authorization: Bearer <token>"; the seeker id comes from the token.
 //   POST /api/seeker   { seekerId }                              -> profile and earlier sessions
 //   POST /api/turn     { seekerId, sessionId, history, end? }    -> next line + revised profile (saved)
 //   POST /api/caminos  { intake: Intake }                         -> destinations (itineraries)
@@ -13,6 +17,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { discover, kitMentors, kitProfile, matchMentors } from "./index";
 import { askGuide, extractProfile, interviewTurn } from "./claude";
+import { demoAccount, issueSession, readSession, verifyGoogleToken } from "./auth";
 import { explainTerm } from "./glossary";
 import { dynamicVariables, signedUrl, voiceReady } from "./voice";
 import { asidesText, loadSeeker, mergeProfile, recordAside, recordTurn, saveSeeker, scriptTurn, toSeeker, validId, type Intake, type Turn } from "./interview";
@@ -26,9 +31,11 @@ if (fs.existsSync(envFile)) process.loadEnvFile(envFile);
 const PORT = Number(process.env.PORT ?? 5173);
 const pool = kitMentors();
 const sectors = [...new Set(pool.flatMap((m) => m.stages.map((s) => s.area)))].filter(Boolean).sort();
+const googleClientId = process.env.GOOGLE_CLIENT_ID ?? "";
 const hasKey = !!(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN);
 
 class BadRequest extends Error {}
+class Unauthorized extends Error {}
 
 function check(b: any, path: string) {
   if (["/api/seeker", "/api/turn", "/api/voice/start", "/api/voice/turns"].includes(path)) {
@@ -71,6 +78,18 @@ function send(res: http.ServerResponse, status: number, data: unknown, type = "a
 }
 
 const routes: Record<string, (b: any) => Promise<unknown>> = {
+  // Sign-in: Google (the ID token is checked with Google) or demo. Both return a session token.
+  "/api/auth/google": async ({ credential }) => {
+    let account;
+    try { account = await verifyGoogleToken(credential, googleClientId); }
+    catch (err) { throw new Unauthorized((err as Error).message); }
+    return { token: issueSession(account.seekerId), account };
+  },
+  "/api/auth/demo": async ({ demoId }) => {
+    const account = demoAccount(demoId);
+    return { token: issueSession(account.seekerId), account };
+  },
+
   // Earlier sessions and the profile they built, so the page can greet a returning seeker.
   "/api/seeker": async ({ seekerId }: { seekerId: string }) => {
     const f = loadSeeker(seekerId);
@@ -220,16 +239,26 @@ http
         const lib = path.resolve(here, "../node_modules/@elevenlabs/client/dist/lib.iife.js");
         return send(res, 200, fs.readFileSync(lib, "utf8"), "text/javascript; charset=utf-8");
       }
+      if (req.method === "GET" && req.url === "/api/config") return send(res, 200, { googleClientId });
       const route = req.method === "POST" && routes[req.url ?? ""];
       if (!route) return send(res, 404, { error: "not found" });
       const b = await body(req);
+      // The interview is per signed-in seeker: the id comes from the session token, not the body.
+      // The side guide shares that context only for a signed-in seeker; without a session it answers alone.
+      const seekerRoutes = ["/api/seeker", "/api/turn", "/api/voice/start", "/api/voice/turns"];
+      if (seekerRoutes.includes(req.url!) || (req.url === "/api/ask" && b.seekerId !== undefined)) {
+        const seekerId = readSession(req.headers.authorization?.replace(/^Bearer /, ""));
+        if (!seekerId) throw new Unauthorized("sign in first");
+        b.seekerId = seekerId;
+      }
       check(b, req.url!);
       return send(res, 200, await route(b));
     } catch (err) {
+      if (err instanceof Unauthorized) return send(res, 401, { error: (err as Error).message });
       if (err instanceof BadRequest || err instanceof SyntaxError) return send(res, 400, { error: (err as Error).message });
       console.error(err);
       return send(res, 500, { error: (err as Error).message });
     }
   })
   // Localhost only: on the venue wifi anyone could otherwise spend our Claude credits.
-  .listen(PORT, "127.0.0.1", () => console.log(`caminos demo on http://localhost:${PORT} (${hasKey ? "Claude on" : "no API key: fixed script, rules order"}; voz natural ${voiceReady() ? "on" : "off"})`));
+  .listen(PORT, "127.0.0.1", () => console.log(`caminos demo on http://localhost:${PORT} (${hasKey ? "Claude on" : "no API key: fixed script, rules order"}; voz natural ${voiceReady() ? "on" : "off"}; ${googleClientId ? "Google sign-in on" : "no GOOGLE_CLIENT_ID: demo sign-in"})`));
