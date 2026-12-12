@@ -334,8 +334,14 @@ export function scriptTurn(
   return { reply: (answers.length === 0 && returning ? "Hi again. I am missing a couple of things. " : "") + ask, done: false, intake };
 }
 
-/** A current role that only says the person is a student ("estudiante", "student", "Student of X", "estudiante de X"). */
-const STUDENT = /^(an?\s+)?(estudiante|student)(\s+(de|of)\b.*)?$/i;
+/** A current role that only says the person is a student ("estudiante", "student", "Student of X", "estudiante de X",
+ *  "alumna de X", "estudiante universitario", "estudiante en ICAI"). */
+const STUDENT = /^(an?\s+)?(estudiante|student|alumn[oa])(\s+universitari[oa])?(\s+(de|of|en|in)\b.*)?$/i;
+/** ...or ends with the word ("Final-year iMAT student", "PhD student"), or starts with a year of study ("4º de iMAT",
+ *  "cuarto de iMAT", "final year of iMAT"). "Student counsellor" and "Profesora de estudiantes" stay jobs. */
+const STUDENT_LAST = /\b(estudiante|student)$/i;
+const YEAR_OF_STUDY = /^(\d+\s*(º|ª|o|th|st|nd|rd)?|primer|segundo|tercer|cuarto|quinto|sexto|último|ultimo|first|second|third|fourth|fifth|final|last)([\s-]+(curso|año|ano|year))?\s+(de|of|in)\s/i;
+const isStudent = (role: string) => STUDENT.test(role) || STUDENT_LAST.test(role) || YEAR_OF_STUDY.test(role);
 
 /** The kit's name for the iMAT degree: a seeker who writes "iMAT" means it. */
 export const IMAT_DEGREE = "Grado en Ingeniería Matemática e Inteligencia Artificial (iMAT)";
@@ -350,7 +356,7 @@ export function toSeeker(partial: Partial<Intake>): Seeker {
   // ("Ingeniero en telecomunicaciones").
   const jobOnly = role.replace(/\s+(?:at|@)\s+.+$/i, "").replace(/^@\s*/, "").trim() || role;
   // A student has no job to start from: the origin is their studies alone (no title, no area).
-  const student = STUDENT.test(jobOnly);
+  const student = isStudent(jobOnly);
   const education = expandEducation(intake.education.trim());
   return {
     origin: {

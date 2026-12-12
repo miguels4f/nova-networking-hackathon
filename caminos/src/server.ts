@@ -6,6 +6,8 @@
 //   GET  /api/config                                              -> { googleClientId, demo } ("" = demo mode)
 //   POST /api/auth/google { credential }                          -> { token, account } (ID token checked with Google)
 //   POST /api/auth/demo   { demoId? }                             -> { token, account } (demo mode)
+//   POST /api/auth/test   { key, stage }                          -> { token, account, mentorId, requestId } (test mode, testmode.ts:
+//                      404 without TEST_MODE_KEY, 403 for a wrong key; a fresh demo-test- seeker with sample data for that stage)
 //   Every route but sign-in needs "authorization: Bearer <token>"; the seeker id comes from the token.
 //   POST /api/seeker   {}                                         -> profile, earlier sessions and the journey (requests, community)
 //   POST /api/turn     { sessionId, history, end? }               -> next line + revised profile (saved)
@@ -77,6 +79,7 @@ import {
 import { communityMembers, countReplays, getSeeker, putSeeker, storeKind } from "./store";
 import { years } from "./text";
 import { jobFit } from "./workstyle";
+import { checkTestKey, isStage, isTestSeeker, newTestSeekerId, reachesPool, sampleMatch, seedFile, testKey, testMeetings } from "./testmode";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const envFile = path.resolve(here, "../../.env.local");
@@ -131,6 +134,11 @@ const firstNameOf = async (id: string) => {
     return NEUTRAL_NAME; // the database went away between the list and the name: no first name, but the path still shows
   }
 };
+/** The role line of a kit mentor on the call screens ("<title> desde <year>"), for test mode. */
+const testMentorRole = (id: string) => {
+  const now = kit.find((m) => m.id === id)?.stages.at(-1);
+  return now ? `${now.title}${now.from ? ` desde ${String(now.from).slice(0, 4)}` : ""}` : "";
+};
 const shownName = async (id: string) => { const n = await firstNameOf(id); return n === NEUTRAL_NAME ? "" : n; };
 const sectors = [...new Set(kit.flatMap((m) => m.stages.map((s) => s.area)))].filter(Boolean).sort();
 // DEPRECATED (legacy requests only): the demo shows the old mentor page's signed link in the seeker's chat so one person can
@@ -150,6 +158,8 @@ const meetingsDb = () => {
   return sharedDb();
 };
 class Unauthorized extends Error {}
+class Forbidden extends Error {}
+class NotFound extends Error {}
 
 // Routes that act on the signed-in seeker's record: the seeker id comes from the session token.
 // Journey routes check their own input (journey.ts throws JourneyError -> 400).
@@ -369,7 +379,7 @@ async function poolRequest({ seekerId, mentorId, subject, intro, why, ask, seeke
   let poolRequestId: string | undefined;
   // Nothing to record in the pool (no database, or a kit mentor): a dry run, so the demo never dead-ends on the fallback.
   // A demo account is a rehearsal: its request never reaches the pool or an inbox, so it uses up no real mentor (demo mode).
-  if (!isDemo(seekerId) && !introDryRun({ mentorId, hasDatabase: !!process.env.DATABASE_URL, kitIds })) {
+  if (reachesPool(seekerId) && !introDryRun({ mentorId, hasDatabase: !!process.env.DATABASE_URL, kitIds })) {
     const r = await requestIntro(await sharedDb(), { seekerId, mentorId, subject, intro, why, ask, seeker, cited });
     if (!r.ok) return r;
     poolRequestId = r.requestId;
@@ -435,6 +445,18 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
     if (!demoAllowed()) throw new Unauthorized("demo sign-in is off");
     const account = demoAccount(demoId);
     return { token: issueSession(account.seekerId), account }; // a demo account stores no contact
+  },
+  // Test mode (testmode.ts): the key from ?test=<key>, then a NORMAL signed session for a fresh test seeker with sample data.
+  "/api/auth/test": async ({ key, stage }) => {
+    const ok = checkTestKey(key, testKey());
+    if (ok === "off") throw new NotFound("not found");
+    if (ok === "bad") throw new Forbidden("wrong test key");
+    if (!isStage(stage)) throw new BadRequest("unknown stage");
+    const seekerId = newTestSeekerId();
+    const { mentor, destination } = sampleMatch(kit); // always a kit mentor (synthetic): never a real person
+    await putSeeker(seedFile(seekerId, stage, mentor, await firstNameOf(mentor.id), new Date(), destination));
+    const account = { seekerId, name: "Test seeker", email: "", demo: true, test: true };
+    return { token: issueSession(seekerId), account, mentorId: mentor.id, requestId: `demo_${mentor.id}` };
   },
 
   // Earlier sessions and the profile they built, so the page can greet a returning seeker; the journey with the pool's state.
@@ -627,7 +649,7 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
       await putSeeker(out.f);
       return { ok: true, scheduledFor: out.scheduledFor, meetingUrl: null };
     }
-    if (!process.env.DATABASE_URL) return { ok: false, reason: "unavailable" };
+    if (!process.env.DATABASE_URL || !reachesPool(seekerId)) return { ok: false, reason: "unavailable" }; // a demo or test seeker never books in the pool
     const seekerContact = (await getSeeker(seekerId)).contact;
     return approveSchedule(await sharedDb(), { seekerId, requestId, when, seekerContact });
   },
@@ -798,7 +820,9 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
   "/api/community": async ({ seekerId }) => {
     const f = await getSeeker(seekerId);
     if (!f.community) return { feed: null };
-    return { feed: communityFeed(await communityMembers(f.community.name), f.community.name, f.id) };
+    // Test seekers (test mode) never show up in a real seeker's community: only other test seekers see their posts.
+    const members = (await communityMembers(f.community.name)).filter((m) => isTestSeeker(f.id) || !isTestSeeker(m.id));
+    return { feed: communityFeed(members, f.community.name, f.id) };
   },
 
   // ---- DEPRECATED: the old mentor page, legacy requests only (no account: the signed link is the key) ----
@@ -830,6 +854,7 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
   // The call after a mentor accepts (pool/src/meetings.ts). Only accepted requests reach the seeker; without
   // the database (kit only, or POOL_DISABLED) there are no requests, so the list is empty.
   "/api/meetings": async ({ seekerId }) => {
+    if (isTestSeeker(seekerId)) return { meetings: testMeetings(await getSeeker(seekerId), testMentorRole, meetingLinks) }; // test mode: from the file
     if (!process.env.DATABASE_URL || process.env.POOL_DISABLED === "1") return { meetings: [] };
     let list;
     try { list = await seekerMeetings(await sharedDb(), seekerId); }
@@ -850,6 +875,13 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
     };
   },
   "/api/meetings/prep": async ({ seekerId, requestId }) => {
+    if (isTestSeeker(seekerId)) {
+      // Test mode: the template brief (no Claude credits, nothing stored in the pool).
+      const f = await getSeeker(seekerId);
+      const r = (f.requests ?? []).find((x) => x.poolRequestId === requestId && x.scheduledFor);
+      if (!r) throw new BadRequest("no call booked for this request");
+      return { ...templatePrep(f.profile, kit.find((m) => m.id === r.mentorId)), by: "template" };
+    }
     const db = await meetingsDb();
     const m = await getMeeting(db, requestId);
     if (!m || m.seekerId !== seekerId) throw new BadRequest("no call booked for this request");
@@ -865,6 +897,16 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
     return savePrep(db, requestId, { ...text, by });
   },
   "/api/meetings/feedback": async ({ seekerId, requestId, rating, learned, secondTalk }) => {
+    if (isTestSeeker(seekerId)) {
+      // Test mode: checked like a real answer, then the call counts as held on the file (no pool row).
+      try { readFeedback({ rating, learned, secondTalk }); } catch { throw new BadRequest("bad_feedback"); }
+      const f = await getSeeker(seekerId);
+      const r = (f.requests ?? []).find((x) => x.poolRequestId === requestId && x.scheduledFor);
+      if (!r) throw new BadRequest("no call booked for this request");
+      if (rawStatus(r) === "met") throw new BadRequest("already_given");
+      await putSeeker(markMet(f, r.mentorId));
+      return { ok: true };
+    }
     const db = await meetingsDb();
     const m = await getMeeting(db, requestId);
     if (!m || m.seekerId !== seekerId) throw new BadRequest("no call booked for this request");
@@ -956,7 +998,10 @@ http
       // The product is Javi's community app with the Routes agent inside: the root leads there (302, so it can change).
       // The React seeker web keeps its own paths (its interview is /entrevista), served by serveApp below.
       if (req.method === "GET" && (req.url === "/" || req.url === "/index.html" || req.url?.startsWith("/?"))) {
-        res.writeHead(302, { location: "/comunidad/" });
+        // /?test=<key> opens test mode in the classic app (the one with the Routes agent); any other query is dropped as before.
+        const q = req.url!.indexOf("?");
+        const test = q >= 0 && new URLSearchParams(req.url!.slice(q + 1)).has("test");
+        res.writeHead(302, { location: test ? "/comunidad/index.html" + req.url!.slice(q) : "/comunidad/" });
         return res.end();
       }
       if (req.method === "GET" && req.url === "/comunidad") { res.writeHead(301, { location: "/comunidad/" }); return res.end(); }
@@ -1016,6 +1061,8 @@ http
       return send(res, 200, await inDemo(demoCall, () => route(b)));
     } catch (err) {
       if (err instanceof Unauthorized) return send(res, 401, { error: (err as Error).message });
+      if (err instanceof Forbidden) return send(res, 403, { error: (err as Error).message });
+      if (err instanceof NotFound) return send(res, 404, { error: "not found" });
       if (err instanceof BadRequest || err instanceof SyntaxError || err instanceof JourneyError) return send(res, 400, { error: (err as Error).message });
       console.error(loggable(err)); // a database error is reduced to its code: its SQL and message can hold names and addresses
       return send(res, 500, { error: "server error" });
