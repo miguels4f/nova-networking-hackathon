@@ -2,18 +2,21 @@
   "name": "pool",
   "private": true,
   "type": "module",
-  "description": "The mentor pool: every mentor source in one local store, normalised for matching, completed with the mentor (levels B and C), exported as caminos' Mentor[].",
+  "description": "The mentor pool: every mentor source in the team's MySQL, normalised for matching, completed with the mentor (levels B and C), exported as caminos' Mentor[].",
   "engines": { "node": ">=22.13" },
   "scripts": {
+    "db:local": "docker start pool-mysql || docker run -d --name pool-mysql -e MYSQL_ROOT_PASSWORD=pool-local -p 127.0.0.1:3307:3306 mysql:9",
     "mock": "tsx src/cli.ts mock",
     "ingest": "tsx src/cli.ts ingest",
     "status": "tsx src/cli.ts status",
+    "dev:mentor": "tsx src/server.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "build": "tsc --noEmit && vitest run"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.20.0"
+    "@anthropic-ai/sdk": "^1.20.0",
+    "mysql2": "^3.26.6"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

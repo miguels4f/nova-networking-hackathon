@@ -2,11 +2,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { importRows } from "../src/import";
-import { all, get } from "../src/db";
+import { all, get, run } from "../src/db";
 import { availableMappings, loadMapping, mappingRows, readMapping } from "../src/sources/table";
 import { emailHash, isSuppressed, optOut, personOptedOut } from "../src/suppression";
 import type { Mapping } from "../src/types";
-import { memdb, mentorRow, tmpDir } from "./helpers";
+import { memdb, mentorRow, tmpDir, dbDescribe, dbIt } from "./helpers";
 
 const csv = [
   "id,nombre,email,telefono,ciudad,titulo,ano,puesto,tipo,desde,kit,tray",
@@ -47,15 +47,15 @@ describe("mappingRows", () => {
     expect(mappingRows(mapping, setup())).toHaveLength(2);
   });
 
-  it("imports into the store, one person per key, with the community and membership", () => {
-    const db = memdb();
-    const counts = importRows(db, mappingRows(mapping, setup()), [mapping.community]);
+  dbIt("imports into the store, one person per key, with the community and membership", async () => {
+    const db = await memdb();
+    const counts = await importRows(db, mappingRows(mapping, setup()), [mapping.community]);
     expect(counts).toEqual({ imported: 1, merged: 0, skippedOptedOut: 0, conflicts: 0, pendingLink: 1 }); // B links to a kit person who is not there yet
-    const ana = get<{ id: string; city: string }>(db, "SELECT id, city FROM person WHERE name = 'Ana B.'")!;
-    expect(all(db, "SELECT value FROM contact WHERE person_id = ? AND kind = 'email' ORDER BY value", ana.id)).toHaveLength(2);
-    expect(all(db, "SELECT value FROM contact WHERE kind = 'phone'")).toHaveLength(0); // the telefono column is ignored: no phones from lists
-    expect(get(db, "SELECT year FROM membership WHERE person_id = ?", ana.id)).toMatchObject({ year: 2015 });
-    expect(get<{ n: number }>(db, "SELECT COUNT(*) AS n FROM stage WHERE person_id = ? AND is_current = 1", ana.id)!.n).toBe(1);
+    const ana = (await get<{ id: string; city: string }>(db, "SELECT id, city FROM pool_person WHERE name = 'Ana B.'"))!;
+    expect(await all(db, "SELECT value FROM pool_contact WHERE person_id = ? AND kind = 'email' ORDER BY value", ana.id)).toHaveLength(2);
+    expect(await all(db, "SELECT value FROM pool_contact WHERE kind = 'phone'")).toHaveLength(0); // the telefono column is ignored: no phones from lists
+    expect(await get(db, "SELECT year FROM pool_membership WHERE person_id = ?", ana.id)).toMatchObject({ year: 2015 });
+    expect((await get<{ n: number }>(db, "SELECT COUNT(*) AS n FROM pool_stage WHERE person_id = ? AND is_current = 1", ana.id))!.n).toBe(1);
   });
 
   it("lists mappings whose file exists and reports the others as missing", () => {
@@ -75,104 +75,105 @@ describe("mappingRows", () => {
   });
 });
 
-describe("dedup", () => {
-  it("the same email in two sources is one person", () => {
-    const db = memdb();
-    importRows(db, [mentorRow("A", { emails: ["Shared@Example.com "] })]);
-    const c = importRows(db, [mentorRow("B", { source: "nova", emails: ["shared@example.com"], name: "Other Name" })]);
+dbDescribe("dedup", () => {
+  it("the same email in two sources is one person", async () => {
+    const db = await memdb();
+    await importRows(db, [mentorRow("A", { emails: ["Shared@Example.com "] })]);
+    const c = await importRows(db, [mentorRow("B", { source: "nova", emails: ["shared@example.com"], name: "Other Name" })]);
     expect(c).toMatchObject({ imported: 0, merged: 1 });
-    expect(get<{ n: number }>(db, "SELECT COUNT(*) AS n FROM person")!.n).toBe(1);
-    expect(get<{ n: number }>(db, "SELECT COUNT(*) AS n FROM source_record")!.n).toBe(2);
+    expect((await get<{ n: number }>(db, "SELECT COUNT(*) AS n FROM pool_person"))!.n).toBe(1);
+    expect((await get<{ n: number }>(db, "SELECT COUNT(*) AS n FROM pool_source_record"))!.n).toBe(2);
   });
 
-  it("the same name with different emails is two people", () => {
-    const db = memdb();
-    importRows(db, [mentorRow("A", { name: "Same Name", emails: ["a@example.com"] }), mentorRow("B", { name: "Same Name", emails: ["b@example.com"] })]);
-    expect(get<{ n: number }>(db, "SELECT COUNT(*) AS n FROM person")!.n).toBe(2);
+  it("the same name with different emails is two people", async () => {
+    const db = await memdb();
+    await importRows(db, [mentorRow("A", { name: "Same Name", emails: ["a@example.com"] }), mentorRow("B", { name: "Same Name", emails: ["b@example.com"] })]);
+    expect((await get<{ n: number }>(db, "SELECT COUNT(*) AS n FROM pool_person"))!.n).toBe(2);
   });
 
-  it("the same phone merges; a link column merges; the same source key updates", () => {
-    const db = memdb();
-    importRows(db, [mentorRow("A", { emails: [], phones: ["+34 600 111 222"] })]);
-    importRows(db, [mentorRow("B", { source: "nova", emails: [], phones: ["600111222"] })]);
-    importRows(db, [mentorRow("C", { source: "kit", sourceKey: "R9", emails: [] }), mentorRow("D", { linkTo: { source: "kit", sourceKey: "R9" }, emails: [] })]);
-    importRows(db, [mentorRow("A", { city: "Bilbao", emails: [] })]);
-    expect(get<{ n: number }>(db, "SELECT COUNT(*) AS n FROM person")!.n).toBe(2);
-    expect(get<{ city: string }>(db, "SELECT city FROM person WHERE name = 'Person A'")!.city).toBe("Madrid"); // never overwritten
+  it("the same phone merges; a link column merges; the same source key updates", async () => {
+    const db = await memdb();
+    await importRows(db, [mentorRow("A", { emails: [], phones: ["+34 600 111 222"] })]);
+    await importRows(db, [mentorRow("B", { source: "nova", emails: [], phones: ["600111222"] })]);
+    await importRows(db, [mentorRow("C", { source: "kit", sourceKey: "R9", emails: [] }), mentorRow("D", { linkTo: { source: "kit", sourceKey: "R9" }, emails: [] })]);
+    await importRows(db, [mentorRow("A", { city: "Bilbao", emails: [] })]);
+    expect((await get<{ n: number }>(db, "SELECT COUNT(*) AS n FROM pool_person"))!.n).toBe(2);
+    expect((await get<{ city: string }>(db, "SELECT city FROM pool_person WHERE name = 'Person A'"))!.city).toBe("Madrid"); // never overwritten
   });
 
-  it("a row linked to a person who is not there yet waits, so the kit arriving later creates no duplicate", () => {
-    const db = memdb();
+  it("a row linked to a person who is not there yet waits, so the kit arriving later creates no duplicate", async () => {
+    const db = await memdb();
     const link = { source: "kit", sourceKey: "R9" };
-    const first = importRows(db, [mentorRow("A", { linkTo: link, emails: ["a@example.com"] }), mentorRow("N", { emails: ["n@example.com"] })]);
+    const first = await importRows(db, [mentorRow("A", { linkTo: link, emails: ["a@example.com"] }), mentorRow("N", { emails: ["n@example.com"] })]);
     expect(first).toMatchObject({ imported: 1, pendingLink: 1 });
-    expect(get<{ n: number }>(db, "SELECT COUNT(*) AS n FROM person")!.n).toBe(1);
-    importRows(db, [mentorRow("R9", { source: "kit", emails: [] })]);
-    const again = importRows(db, [mentorRow("A", { linkTo: link, emails: ["a@example.com"] })]);
+    expect((await get<{ n: number }>(db, "SELECT COUNT(*) AS n FROM pool_person"))!.n).toBe(1);
+    await importRows(db, [mentorRow("R9", { source: "kit", emails: [] })]);
+    const again = await importRows(db, [mentorRow("A", { linkTo: link, emails: ["a@example.com"] })]);
     expect(again).toMatchObject({ imported: 0, merged: 1, pendingLink: 0 });
-    expect(get<{ n: number }>(db, "SELECT COUNT(*) AS n FROM person")!.n).toBe(2);
-    expect(get<{ n: number }>(db, "SELECT COUNT(*) AS n FROM contact WHERE value = 'a@example.com'")!.n).toBe(1);
+    expect((await get<{ n: number }>(db, "SELECT COUNT(*) AS n FROM pool_person"))!.n).toBe(2);
+    expect((await get<{ n: number }>(db, "SELECT COUNT(*) AS n FROM pool_contact WHERE value = 'a@example.com'"))!.n).toBe(1);
   });
 
-  it("two hard keys on two people attach to the first and log a conflict with ids only", () => {
-    const db = memdb();
-    importRows(db, [mentorRow("A", { emails: ["a@example.com"] }), mentorRow("B", { emails: ["b@example.com"] })]);
-    const c = importRows(db, [mentorRow("C", { source: "nova", emails: ["a@example.com", "b@example.com"] })]);
+  it("two hard keys on two people attach to the first and log a conflict with ids only", async () => {
+    const db = await memdb();
+    await importRows(db, [mentorRow("A", { emails: ["a@example.com"] }), mentorRow("B", { emails: ["b@example.com"] })]);
+    const c = await importRows(db, [mentorRow("C", { source: "nova", emails: ["a@example.com", "b@example.com"] })]);
     expect(c.conflicts).toBe(1);
-    const ev = get<{ data: string }>(db, "SELECT data FROM event WHERE type = 'conflict'")!;
+    const ev = (await get<{ data: string }>(db, "SELECT data FROM pool_event WHERE type = 'conflict'"))!;
     expect(ev.data).not.toMatch(/@/);
   });
 
-  it("fills empty fields, never blanks one, and lets a mentor source correct the city", () => {
-    const db = memdb();
-    importRows(db, [mentorRow("A", { city: undefined, name: undefined })]);
-    importRows(db, [mentorRow("A", { city: "Madrid", name: "Late Name" })]);
-    importRows(db, [mentorRow("A", { city: undefined, name: undefined })]);
-    expect(get(db, "SELECT name, city FROM person")).toMatchObject({ name: "Late Name", city: "Madrid" });
-    const id = get<{ id: string }>(db, "SELECT id FROM person")!.id;
-    importRows(db, [{ source: "mentor", sourceKey: id, legalBasis: "consent", linkTo: { source: "community:test", sourceKey: "A" }, city: "Valencia" }]);
-    expect(get<{ city: string }>(db, "SELECT city FROM person")!.city).toBe("Valencia");
+  it("fills empty fields, never blanks one, and lets a mentor source correct the city", async () => {
+    const db = await memdb();
+    await importRows(db, [mentorRow("A", { city: undefined, name: undefined })]);
+    await importRows(db, [mentorRow("A", { city: "Madrid", name: "Late Name" })]);
+    await importRows(db, [mentorRow("A", { city: undefined, name: undefined })]);
+    expect(await get(db, "SELECT name, city FROM pool_person")).toMatchObject({ name: "Late Name", city: "Madrid" });
+    const id = (await get<{ id: string }>(db, "SELECT id FROM pool_person"))!.id;
+    await importRows(db, [{ source: "mentor", sourceKey: id, legalBasis: "consent", linkTo: { source: "community:test", sourceKey: "A" }, city: "Valencia" }]);
+    expect((await get<{ city: string }>(db, "SELECT city FROM pool_person"))!.city).toBe("Valencia");
   });
 
-  it("re-importing keeps the normalised values when the raw text is unchanged", () => {
-    const db = memdb();
-    importRows(db, [mentorRow("A")]);
-    db.exec("UPDATE education SET degree = 'Canonical'; UPDATE stage SET sector = 'Otro', role_family = 'rol' WHERE ord = 1");
-    importRows(db, [mentorRow("A")]);
-    expect(get(db, "SELECT degree FROM education")).toMatchObject({ degree: "Canonical" });
-    expect(get(db, "SELECT sector, role_family FROM stage WHERE ord = 1")).toMatchObject({ sector: "Otro", role_family: "rol" });
+  it("re-importing keeps the normalised values when the raw text is unchanged", async () => {
+    const db = await memdb();
+    await importRows(db, [mentorRow("A")]);
+    await run(db, "UPDATE pool_education SET degree = 'Canonical'");
+    await run(db, "UPDATE pool_stage SET sector = 'Otro', role_family = 'rol' WHERE ord = 1");
+    await importRows(db, [mentorRow("A")]);
+    expect(await get(db, "SELECT degree FROM pool_education")).toMatchObject({ degree: "Canonical" });
+    expect(await get(db, "SELECT sector, role_family FROM pool_stage WHERE ord = 1")).toMatchObject({ sector: "Otro", role_family: "rol" });
   });
 });
 
-describe("opt-out", () => {
-  it("a row with an opted-out email is skipped entirely", () => {
-    const db = memdb();
-    optOut(db, { email: " No@Example.com" }, "manual");
-    const c = importRows(db, [mentorRow("A", { emails: ["x@example.com", "no@example.com"] })]);
+dbDescribe("opt-out", () => {
+  it("a row with an opted-out email is skipped entirely", async () => {
+    const db = await memdb();
+    await optOut(db, { email: " No@Example.com" }, "manual");
+    const c = await importRows(db, [mentorRow("A", { emails: ["x@example.com", "no@example.com"] })]);
     expect(c.skippedOptedOut).toBe(1);
-    expect(get<{ n: number }>(db, "SELECT COUNT(*) AS n FROM person")!.n).toBe(0);
-    expect(get<{ n: number }>(db, "SELECT COUNT(*) AS n FROM source_record")!.n).toBe(0);
-    expect(get<{ n: number }>(db, "SELECT COUNT(*) AS n FROM contact")!.n).toBe(0);
-    expect(get(db, "SELECT data FROM event WHERE type = 'skipped_opted_out'")).toBeTruthy();
+    expect((await get<{ n: number }>(db, "SELECT COUNT(*) AS n FROM pool_person"))!.n).toBe(0);
+    expect((await get<{ n: number }>(db, "SELECT COUNT(*) AS n FROM pool_source_record"))!.n).toBe(0);
+    expect((await get<{ n: number }>(db, "SELECT COUNT(*) AS n FROM pool_contact"))!.n).toBe(0);
+    expect(await get(db, "SELECT data FROM pool_event WHERE type = 'skipped_opted_out'")).toBeTruthy();
   });
 
-  it("opting out a person hashes all their emails and survives deleting them", () => {
-    const db = memdb();
-    importRows(db, [mentorRow("A", { emails: ["a1@example.com", "a2@example.com"] })]);
-    const id = get<{ id: string }>(db, "SELECT id FROM person")!.id;
-    expect(optOut(db, { personId: id }, "stop_link")).toBeGreaterThanOrEqual(2);
-    expect(personOptedOut(db, id)).toBe(true);
-    db.exec("DELETE FROM person");
-    expect(isSuppressed(db, "a2@example.com")).toBe(true);
-    expect(importRows(db, [mentorRow("Z", { emails: ["a1@example.com"] })]).skippedOptedOut).toBe(1);
+  it("opting out a person hashes all their emails and survives deleting them", async () => {
+    const db = await memdb();
+    await importRows(db, [mentorRow("A", { emails: ["a1@example.com", "a2@example.com"] })]);
+    const id = (await get<{ id: string }>(db, "SELECT id FROM pool_person"))!.id;
+    expect(await optOut(db, { personId: id }, "stop_link")).toBeGreaterThanOrEqual(2);
+    expect(await personOptedOut(db, id)).toBe(true);
+    await run(db, "DELETE FROM pool_person");
+    expect(await isSuppressed(db, "a2@example.com")).toBe(true);
+    expect((await importRows(db, [mentorRow("Z", { emails: ["a1@example.com"] })])).skippedOptedOut).toBe(1);
   });
 
-  it("a person with no email can still opt out", () => {
-    const db = memdb();
-    importRows(db, [mentorRow("A", { emails: [] })]);
-    const id = get<{ id: string }>(db, "SELECT id FROM person")!.id;
-    optOut(db, { personId: id }, "request");
-    expect(personOptedOut(db, id)).toBe(true);
+  it("a person with no email can still opt out", async () => {
+    const db = await memdb();
+    await importRows(db, [mentorRow("A", { emails: [] })]);
+    const id = (await get<{ id: string }>(db, "SELECT id FROM pool_person"))!.id;
+    await optOut(db, { personId: id }, "request");
+    expect(await personOptedOut(db, id)).toBe(true);
   });
 
   it("a different secret gives a different hash", () => {
@@ -181,31 +182,31 @@ describe("opt-out", () => {
   });
 });
 
-describe("mentor answers", () => {
-  it("a confirmed mentor can clear a field: empty help types and an empty topic replace the old values", () => {
-    const db = memdb();
-    importRows(db, [mentorRow("A", { mentor: { topic: "kit topic", helpTypes: ["Preparar entrevistas"], callsPerMonth: 2 } })]);
+dbDescribe("mentor answers", () => {
+  it("a confirmed mentor can clear a field: empty help types and an empty topic replace the old values", async () => {
+    const db = await memdb();
+    await importRows(db, [mentorRow("A", { mentor: { topic: "kit topic", helpTypes: ["Preparar entrevistas"], callsPerMonth: 2 } })]);
     const link = { source: "community:test", sourceKey: "A" };
-    importRows(db, [{ source: "mentor", sourceKey: "p", legalBasis: "consent", linkTo: link, mentor: { helpTypes: [], topic: "", audience: ["anyone"], confirmed: true } }]);
-    const p = get<{ help_types: string; topic: string | null; calls_per_month: number }>(db, "SELECT help_types, topic, calls_per_month FROM mentor_profile")!;
+    await importRows(db, [{ source: "mentor", sourceKey: "p", legalBasis: "consent", linkTo: link, mentor: { helpTypes: [], topic: "", audience: ["anyone"], confirmed: true } }]);
+    const p = (await get<{ help_types: string; topic: string | null; calls_per_month: number }>(db, "SELECT help_types, topic, calls_per_month FROM pool_mentor_profile"))!;
     expect(p.help_types).toBe("[]");
     expect(p.topic || null).toBeNull();
     expect(p.calls_per_month).toBe(2); // not given: kept
   });
 
-  it("a confirmed mentor answer is never overwritten by kit or community answers", () => {
-    const db = memdb();
-    importRows(db, [mentorRow("A", { mentor: { topic: "kit topic", helpTypes: ["Preparar entrevistas"], inboundPerMonth: "1-5" } })]);
+  it("a confirmed mentor answer is never overwritten by kit or community answers", async () => {
+    const db = await memdb();
+    await importRows(db, [mentorRow("A", { mentor: { topic: "kit topic", helpTypes: ["Preparar entrevistas"], inboundPerMonth: "1-5" } })]);
     const link = { source: "community:test", sourceKey: "A" };
-    importRows(db, [{ source: "mentor", sourceKey: "p", legalBasis: "consent", linkTo: link, mentor: { topic: "mine", callsPerMonth: 3, audience: ["anyone"], helpTypes: [], confirmed: true } }]);
-    importRows(db, [mentorRow("A", { mentor: { topic: "later community topic", callsPerMonth: 5, helpTypes: ["Dar trabajo o encargos"] } })]);
-    expect(get(db, "SELECT topic, calls_per_month, help_types, answers_source, inbound_per_month FROM mentor_profile")).toMatchObject({
+    await importRows(db, [{ source: "mentor", sourceKey: "p", legalBasis: "consent", linkTo: link, mentor: { topic: "mine", callsPerMonth: 3, audience: ["anyone"], helpTypes: [], confirmed: true } }]);
+    await importRows(db, [mentorRow("A", { mentor: { topic: "later community topic", callsPerMonth: 5, helpTypes: ["Dar trabajo o encargos"] } })]);
+    expect(await get(db, "SELECT topic, calls_per_month, help_types, answers_source, inbound_per_month FROM pool_mentor_profile")).toMatchObject({
       topic: "mine",
       calls_per_month: 3,
       help_types: "[]",
       answers_source: "mentor",
       inbound_per_month: "1-5",
     });
-    expect(get<{ c: string | null }>(db, "SELECT confirmed_at AS c FROM mentor_profile")!.c).toBe("2026-12-12");
+    expect((await get<{ c: string | null }>(db, "SELECT confirmed_at AS c FROM pool_mentor_profile"))!.c).toBe("2026-12-12");
   });
 });

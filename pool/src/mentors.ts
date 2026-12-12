@@ -1,8 +1,9 @@
+import { asSeniority } from "./types";
 import { all, daysAgo, get, parseJsonArray, type Db } from "./db";
-import { allCompleteness, chooseStages, getProfile } from "./completeness";
-import { personOptedOut } from "./suppression";
+import { completenessOf, getProfile, loadMentorFacts, pickStages, type ProfileRow } from "./completeness";
+import { scrubCompany } from "./guard";
 import type { PoolMentor, PoolStage } from "./contract";
-import type { MentorCard } from "./types";
+import type { MentorCard, StageRow } from "./types";
 
 // Export: the store -> PoolMentor[] (caminos' Mentor plus the finer sector). Only people complete
 // enough to match are exported; matching never sees invented values.
@@ -13,13 +14,10 @@ const eduRank = (source: string) => (source === "mentor" ? 0 : source === "nova"
 
 type Degree = { name: string; university: string | null };
 
-/** Degrees, canonical when normalised, deduplicated across sources (a university found anywhere is kept). */
-export function educationEntries(db: Db, personId: string): Degree[] {
-  const rows = all<EduRow>(db, "SELECT source, degree_raw, degree, university FROM education WHERE person_id = ? ORDER BY rowid", personId).sort(
-    (a, b) => eduRank(a.source) - eduRank(b.source),
-  );
+/** Degrees, canonical when normalised, deduplicated across sources (a university found anywhere is kept). Rows in seq order. */
+function degreesOf(rows: EduRow[]): Degree[] {
   const byKey = new Map<string, Degree>();
-  for (const r of rows) {
+  for (const r of [...rows].sort((a, b) => eduRank(a.source) - eduRank(b.source))) {
     const name = r.degree ?? r.degree_raw;
     const key = name.toLowerCase();
     const prev = byKey.get(key);
@@ -29,40 +27,50 @@ export function educationEntries(db: Db, personId: string): Degree[] {
   return [...byKey.values()];
 }
 
+const SELECT_EDU = "SELECT source, degree_raw, degree, university FROM pool_education WHERE person_id = ? ORDER BY seq";
+
+export async function educationEntries(db: Db, personId: string): Promise<Degree[]> {
+  return degreesOf(await all<EduRow>(db, SELECT_EDU, personId));
+}
+
+const degreeLabel = (e: Degree) => (e.university ? `${e.name} (${e.university})` : e.name);
+
 /** Degrees as "Name (University)". */
-export const educationList = (db: Db, personId: string): string[] =>
-  educationEntries(db, personId).map((e) => (e.university ? `${e.name} (${e.university})` : e.name));
+export const educationList = async (db: Db, personId: string): Promise<string[]> => (await educationEntries(db, personId)).map(degreeLabel);
 
 /** Where the person came from: kit, Nova, or any community ("alumni"). */
-function originSource(db: Db, personId: string): PoolMentor["source"] {
-  const sources = all<{ source: string }>(db, "SELECT source FROM source_record WHERE person_id = ?", personId).map((r) => r.source);
-  return sources.includes("kit") ? "kit" : sources.includes("nova") ? "nova" : "alumni";
+const originOf = (sources: string[]): PoolMentor["source"] => (sources.includes("kit") ? "kit" : sources.includes("nova") ? "nova" : "alumni");
+
+type RequestCounts = { open: number; all: number };
+
+/** Not onboarded: cap 1, counting open requests of the last 30 days. Onboarded: 2 x calls per month, counting every request of the last 30 days. */
+function capsOf(profile: ProfileRow | undefined, counts: RequestCounts): { requestsThisMonth: number; capPerMonth: number } {
+  const onboarded = !!profile?.confirmed_at && profile.calls_per_month != null;
+  // Open requests count for 30 days: one that is never answered must not block a mentor for good.
+  if (!onboarded) return { requestsThisMonth: counts.open, capPerMonth: 1 };
+  return { requestsThisMonth: counts.all, capPerMonth: 2 * profile.calls_per_month! };
 }
 
 /** Requests and cap this month, the same numbers for the export and the request flow. */
-export function mentorCaps(db: Db, personId: string): { requestsThisMonth: number; capPerMonth: number } {
-  const profile = getProfile(db, personId);
-  const onboarded = !!profile?.confirmed_at && profile.calls_per_month != null;
-  const count = (sql: string, ...p: string[]) => get<{ n: number }>(db, sql, personId, ...p)!.n;
-  if (!onboarded) {
-    // Open requests count for 30 days: one that is never answered must not block a mentor for good.
-    return { requestsThisMonth: count("SELECT COUNT(*) AS n FROM request WHERE mentor_id = ? AND status = 'sent' AND created_at >= ?", daysAgo(30)), capPerMonth: 1 };
-  }
-  return {
-    requestsThisMonth: count("SELECT COUNT(*) AS n FROM request WHERE mentor_id = ? AND created_at >= ?", daysAgo(30)),
-    capPerMonth: 2 * profile.calls_per_month!,
-  };
+export async function mentorCaps(db: Db, personId: string): Promise<{ requestsThisMonth: number; capPerMonth: number }> {
+  const row = await get<{ open_n: string | number | null; n: number }>(
+    db,
+    "SELECT SUM(status = 'sent') AS open_n, COUNT(*) AS n FROM pool_request WHERE mentor_id = ? AND created_at >= ?",
+    personId,
+    daysAgo(30),
+  );
+  return capsOf(await getProfile(db, personId), { open: Number(row?.open_n ?? 0), all: Number(row?.n ?? 0) });
 }
 
-function exportStages(db: Db, personId: string, personCity: string): PoolStage[] {
-  const chosen = chooseStages(db, personId)?.stages ?? [];
-  return [...chosen]
+function exportStages(rows: StageRow[], personCity: string): PoolStage[] {
+  return [...(pickStages(rows)?.stages ?? [])]
     .sort((a, b) => (a.from_ym ?? "").localeCompare(b.from_ym ?? "") || a.ord - b.ord)
     .map((s) => ({
-      title: s.title,
+      // The employer never leaves the pool: caminos sends titles to Claude. A title that was only the employer's name becomes a neutral one.
+      title: scrubCompany(s.title, s.company) || "Puesto",
       area: s.area ?? "",
       ...(s.sector ? { sector: s.sector } : {}),
-      ...(s.seniority ? { seniority: s.seniority } : {}),
+      ...(asSeniority(s.seniority) ? { seniority: asSeniority(s.seniority) } : {}), // Desconocido is never exported
       companyKind: s.company_kind ?? "",
       city: s.city ?? personCity,
       from: s.from_ym ?? "",
@@ -70,43 +78,55 @@ function exportStages(db: Db, personId: string, personCity: string): PoolStage[]
     }));
 }
 
-function canHelpWith(db: Db, personId: string): string | undefined {
-  const p = getProfile(db, personId);
+function canHelpOf(p: ProfileRow | undefined): string | undefined {
   const parts = [p?.topic?.trim(), parseJsonArray(p?.help_types).join(", ")].filter(Boolean);
   return parts.length ? parts.join(". ") : undefined;
 }
 
-export function poolMentors(db: Db): PoolMentor[] {
-  return allCompleteness(db)
-    .filter((c) => c.matchable)
-    .map((c) => {
-      const person = get<{ city: string }>(db, "SELECT city FROM person WHERE id = ?", c.personId)!;
-      const inbound = get<{ inbound_per_month: string | null }>(db, "SELECT inbound_per_month FROM mentor_profile WHERE person_id = ?", c.personId)?.inbound_per_month;
-      return {
-        id: c.personId,
-        source: originSource(db, c.personId),
-        education: educationList(db, c.personId).join(" + "),
-        city: person.city,
-        stages: exportStages(db, c.personId, person.city),
-        canHelpWith: canHelpWith(db, c.personId),
-        inboundPerMonth: inbound || undefined,
-        ...mentorCaps(db, c.personId),
-        optedOut: personOptedOut(db, c.personId),
-      };
-    });
+/**
+ * The export. Each table is read once and the list is assembled in memory (about ten queries whatever the
+ * number of mentors); per person it would be thousands, which over the network is minutes.
+ */
+export async function poolMentors(db: Db): Promise<PoolMentor[]> {
+  const matchable = (await loadMentorFacts(db)).filter((f) => completenessOf(f).matchable);
+  const [eduRows, sourceRows, requestRows] = await Promise.all([
+    all<EduRow & { person_id: string }>(db, "SELECT person_id, source, degree_raw, degree, university FROM pool_education ORDER BY seq"),
+    all<{ person_id: string; source: string }>(db, "SELECT person_id, source FROM pool_source_record"),
+    all<{ mentor_id: string; open_n: string | number | null; n: number }>(
+      db,
+      "SELECT mentor_id, SUM(status = 'sent') AS open_n, COUNT(*) AS n FROM pool_request WHERE created_at >= ? GROUP BY mentor_id",
+      daysAgo(30),
+    ),
+  ]);
+  const education = new Map<string, EduRow[]>();
+  for (const r of eduRows) (education.get(r.person_id) ?? education.set(r.person_id, []).get(r.person_id)!).push(r);
+  const sources = new Map<string, string[]>();
+  for (const r of sourceRows) (sources.get(r.person_id) ?? sources.set(r.person_id, []).get(r.person_id)!).push(r.source);
+  const requests = new Map(requestRows.map((r) => [r.mentor_id, { open: Number(r.open_n ?? 0), all: Number(r.n) }]));
+  return matchable.map((f) => ({
+    id: f.personId,
+    source: originOf(sources.get(f.personId) ?? []),
+    education: degreesOf(education.get(f.personId) ?? []).map(degreeLabel).join(" + "),
+    city: f.city!,
+    stages: exportStages(f.stageRows, f.city!),
+    canHelpWith: canHelpOf(f.profile),
+    inboundPerMonth: f.profile?.inbound_per_month || undefined,
+    ...capsOf(f.profile, requests.get(f.personId) ?? { open: 0, all: 0 }),
+    optedOut: f.optedOut,
+  }));
 }
 
 /** Name and contacts, for the UI and the email sender only. */
-export function mentorCard(db: Db, personId: string): MentorCard {
-  const p = get<{ name: string | null; city: string | null }>(db, "SELECT name, city FROM person WHERE id = ?", personId);
+export async function mentorCard(db: Db, personId: string): Promise<MentorCard> {
+  const p = await get<{ name: string | null; city: string | null }>(db, "SELECT name, city FROM pool_person WHERE id = ?", personId);
   if (!p) throw new Error(`Unknown person ${personId}`);
-  const contacts = all<{ kind: string; value: string }>(db, "SELECT kind, value FROM contact WHERE person_id = ? ORDER BY kind, value", personId);
+  const contacts = await all<{ kind: string; value: string }>(db, "SELECT kind, value FROM pool_contact WHERE person_id = ? ORDER BY kind, value", personId);
   return {
     id: personId,
     name: p.name,
     emails: contacts.filter((c) => c.kind === "email").map((c) => c.value),
     phones: contacts.filter((c) => c.kind === "phone").map((c) => c.value),
     city: p.city,
-    communities: all<{ community_id: string }>(db, "SELECT community_id FROM membership WHERE person_id = ? ORDER BY community_id", personId).map((m) => m.community_id),
+    communities: (await all<{ community_id: string }>(db, "SELECT community_id FROM pool_membership WHERE person_id = ? ORDER BY community_id", personId)).map((m) => m.community_id),
   };
 }

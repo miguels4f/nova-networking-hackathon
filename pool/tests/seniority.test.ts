@@ -5,7 +5,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("../src/claude", () => ({ hasKey: vi.fn(), askJson: vi.fn(), chatTurn: vi.fn() }));
 
 import * as claude from "../src/claude";
-import { all, get } from "../src/db";
+import mysql from "mysql2/promise";
+import { all, get, openDb, poolOptions } from "../src/db";
 import { importRows } from "../src/import";
 import { poolMentors } from "../src/mentors";
 import { normalizeStore } from "../src/normalize";
@@ -13,7 +14,7 @@ import { kitExists, kitRows } from "../src/sources/kit";
 import { mappingRows } from "../src/sources/table";
 import { novaRows } from "../src/sources/nova";
 import { SENIORITY, asSeniority, type Mapping } from "../src/types";
-import { memdb, mentorRow, tmpDir } from "./helpers";
+import { memdb, mentorRow, tmpDir, dbDescribe, dbIt, freshDatabase } from "./helpers";
 
 const askJson = vi.mocked(claude.askJson);
 
@@ -55,13 +56,13 @@ describe("seniority from the kit", () => {
     return dir;
   }
 
-  it("goes on the latest-starting current stage only; past stages stay NULL", () => {
+  dbIt("goes on the latest-starting current stage only; past stages stay NULL", async () => {
     const rows = kitRows(kitDir());
     expect(rows[0].stages!.map((s) => s.seniority)).toEqual([undefined, undefined, "Senior"]);
     expect(rows[1].stages![0].seniority).toBeUndefined(); // the kit gave none
-    const db = memdb();
-    importRows(db, rows);
-    expect(all(db, "SELECT title, seniority FROM stage ORDER BY title")).toEqual([
+    const db = await memdb();
+    await importRows(db, rows);
+    expect(await all(db, "SELECT title, seniority FROM pool_stage ORDER BY title")).toEqual([
       { title: "Analista", seniority: null },
       { title: "Asesor", seniority: "Senior" },
       { title: "Becario", seniority: null },
@@ -109,103 +110,108 @@ describe("seniority from tables and Nova", () => {
   });
 });
 
-describe("normalisation fills seniority", () => {
+dbDescribe("normalisation fills seniority", () => {
   it("fills NULL only and never overrides a source value", async () => {
-    const db = memdb();
-    importRows(db, [
+    const db = await memdb();
+    await importRows(db, [
       mentorRow("A", { emails: [], stages: [{ title: "Becario", area: "Tecnología", sector: "Datos e IA", from: "2018-01", to: "2019-01" }, { title: "Director de operaciones", from: "2019-02", to: null, seniority: "Director/a" }] }),
     ]);
     answerStages("Junior");
     await normalizeStore(db, { useClaude: true });
-    expect(all(db, "SELECT title, seniority FROM stage ORDER BY ord")).toEqual([
+    expect(await all(db, "SELECT title, seniority FROM pool_stage ORDER BY ord")).toEqual([
       { title: "Becario", seniority: "Junior" }, // had area and sector, only seniority was missing
       { title: "Director de operaciones", seniority: "Director/a" },
     ]);
   });
 
   it("sends the seniority scale and asks for it in the schema", async () => {
-    const db = memdb();
-    importRows(db, [mentorRow("A", { emails: [], stages: [{ title: "Jefe de proyecto", from: "2020-01", to: null }] })]);
+    const db = await memdb();
+    await importRows(db, [mentorRow("A", { emails: [], stages: [{ title: "Jefe de proyecto", from: "2020-01", to: null }] })]);
     answerStages("Mánager");
     await normalizeStore(db, { useClaude: true });
     const call = askJson.mock.calls.find((c) => /puestos/.test(c[1]))!;
     expect(call[1]).toContain("Mánager");
     expect(JSON.stringify(call[3])).toContain("seniority");
-    expect(get(db, "SELECT seniority FROM stage")).toMatchObject({ seniority: "Mánager" });
+    expect(await get(db, "SELECT seniority FROM pool_stage")).toMatchObject({ seniority: "Mánager" });
   });
 
-  it("lets the model say it does not know: no default Intermedio, and the stage stays empty", async () => {
-    const db = memdb();
-    importRows(db, [mentorRow("A", { emails: [], stages: [{ title: "Responsable de cosas", from: "2020-01", to: null }] })]);
+  it("lets the model say it does not know: no default Intermedio; stored as Desconocido so it is not asked again", async () => {
+    const db = await memdb();
+    await importRows(db, [mentorRow("A", { emails: [], stages: [{ title: "Responsable de cosas", from: "2020-01", to: null }] })]);
     answerStages("Desconocido");
     await normalizeStore(db, { useClaude: true });
     const call = askJson.mock.calls.find((c) => /puestos/.test(c[1]))!;
     expect(call[1]).not.toMatch(/Si el título no da pistas, Intermedio/);
     expect(call[1]).toContain("Desconocido");
     expect(JSON.stringify(call[3])).toContain("Desconocido");
-    expect(get(db, "SELECT seniority FROM stage")).toMatchObject({ seniority: null });
+    expect(await get(db, "SELECT seniority FROM pool_stage")).toMatchObject({ seniority: "Desconocido" });
   });
 
-  it("ignores an answer outside the scale and an answer with no seniority", async () => {
-    const db = memdb();
-    importRows(db, [mentorRow("A", { emails: [], stages: [{ title: "X", from: "2020-01", to: null }] })]);
+  it("treats an answer outside the scale, or no answer, as unknown (Desconocido), never as a level", async () => {
+    const db = await memdb();
+    await importRows(db, [
+      mentorRow("A", { emails: [], stages: [{ title: "X", from: "2020-01", to: null }] }),
+    ]);
     answerStages("Rey");
     await normalizeStore(db, { useClaude: true });
-    expect(get(db, "SELECT seniority FROM stage")).toMatchObject({ seniority: null });
+    expect(await get(db, "SELECT seniority FROM pool_stage")).toMatchObject({ seniority: "Desconocido" });
+    const db2 = await memdb();
+    await importRows(db2, [mentorRow("B", { emails: [], stages: [{ title: "Y", from: "2020-01", to: null }] })]);
     answerStages(undefined);
-    await normalizeStore(db, { useClaude: true });
-    expect(get(db, "SELECT seniority FROM stage")).toMatchObject({ seniority: null });
+    await normalizeStore(db2, { useClaude: true });
+    expect(await get(db2, "SELECT seniority FROM pool_stage")).toMatchObject({ seniority: "Desconocido" });
   });
 
   it("without Claude nothing is written", async () => {
-    const db = memdb();
-    importRows(db, [mentorRow("A", { stages: [{ title: "Becario", from: "2020-01", to: null }] })]);
+    const db = await memdb();
+    await importRows(db, [mentorRow("A", { stages: [{ title: "Becario", from: "2020-01", to: null }] })]);
     await normalizeStore(db, { useClaude: false });
-    expect(get(db, "SELECT seniority FROM stage")).toMatchObject({ seniority: null });
+    expect(await get(db, "SELECT seniority FROM pool_stage")).toMatchObject({ seniority: null });
   });
 
   it("a re-import keeps the inferred value while the title is unchanged", async () => {
-    const db = memdb();
+    const db = await memdb();
     const row = mentorRow("A", { emails: [], stages: [{ title: "Becario", from: "2020-01", to: null }] });
-    importRows(db, [row]);
+    await importRows(db, [row]);
     answerStages("Junior");
     await normalizeStore(db, { useClaude: true });
-    importRows(db, [row]);
-    expect(get(db, "SELECT seniority FROM stage")).toMatchObject({ seniority: "Junior" });
-    importRows(db, [{ ...row, stages: [{ title: "Becario", from: "2020-01", to: null, seniority: "Senior" }] }]);
-    expect(get(db, "SELECT seniority FROM stage")).toMatchObject({ seniority: "Senior" }); // a source value wins
+    await importRows(db, [row]);
+    expect(await get(db, "SELECT seniority FROM pool_stage")).toMatchObject({ seniority: "Junior" });
+    await importRows(db, [{ ...row, stages: [{ title: "Becario", from: "2020-01", to: null, seniority: "Senior" }] }]);
+    expect(await get(db, "SELECT seniority FROM pool_stage")).toMatchObject({ seniority: "Senior" }); // a source value wins
   });
 });
 
-describe("export", () => {
-  it("carries seniority per stage when known and omits it otherwise", () => {
-    const db = memdb();
-    importRows(db, [
+dbDescribe("export", () => {
+  it("carries seniority per stage when known and omits it otherwise", async () => {
+    const db = await memdb();
+    await importRows(db, [
       mentorRow("A", { stages: [{ title: "Analista", area: "Tecnología", from: "2018-01", to: "2020-01" }, { title: "Jefa", area: "Tecnología", from: "2020-02", to: null, seniority: "Mánager" }] }),
     ]);
-    const [m] = poolMentors(db);
+    const [m] = await poolMentors(db);
     expect(m.stages[0]).not.toHaveProperty("seniority");
     expect(m.stages[1]).toMatchObject({ seniority: "Mánager" });
   });
 });
 
-describe("migration", () => {
-  it("adds the new columns to a store created before them and keeps its data", async () => {
-    const { DatabaseSync } = await import("node:sqlite");
-    const file = path.join(tmpDir(), "old.sqlite");
-    const old = new DatabaseSync(file);
-    old.exec(`CREATE TABLE person (id TEXT PRIMARY KEY, name TEXT, city TEXT, country TEXT, languages TEXT, roles TEXT NOT NULL DEFAULT '["mentor"]', created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
-      CREATE TABLE stage (person_id TEXT NOT NULL, source TEXT NOT NULL, ord INTEGER NOT NULL, title TEXT NOT NULL, role_family TEXT, area TEXT, sector TEXT, company TEXT, company_kind TEXT, city TEXT, from_ym TEXT, to_ym TEXT, is_current INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (person_id, source, ord));
-      CREATE TABLE enrichment (id INTEGER PRIMARY KEY, person_id TEXT NOT NULL, channel TEXT NOT NULL, status TEXT NOT NULL, missing TEXT NOT NULL, transcript TEXT NOT NULL DEFAULT '[]', started_at TEXT NOT NULL, finished_at TEXT);
-      INSERT INTO person (id, created_at, updated_at) VALUES ('p_old', '2026-12-01', '2026-12-01');
-      INSERT INTO stage (person_id, source, ord, title) VALUES ('p_old', 'kit', 1, 'Vieja');`);
-    old.close();
-    const { openDb } = await import("../src/db");
-    const db = openDb(file);
-    openDb(file).close(); // a second open must not fail
-    expect(get(db, "SELECT title, seniority FROM stage")).toEqual({ title: "Vieja", seniority: null });
-    expect(all<{ name: string }>(db, "PRAGMA table_info(enrichment)").map((c) => c.name)).toEqual(expect.arrayContaining(["scheduled_for", "booked_at"]));
-    expect(get(db, "SELECT name FROM sqlite_master WHERE name = 'stage_seniority'")).toBeTruthy();
-    db.close();
+dbDescribe("migration", () => {
+  it("adds the new columns and indexes to a store created before them and keeps its data", async () => {
+    const url = await freshDatabase();
+    const old = await mysql.createConnection(poolOptions(url));
+    const tail = "ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin";
+    await old.query(`CREATE TABLE pool_person (id VARCHAR(191) NOT NULL, name TEXT, city TEXT, country TEXT, languages TEXT, roles TEXT NOT NULL DEFAULT ('["mentor"]'), created_at VARCHAR(191) NOT NULL, updated_at VARCHAR(191) NOT NULL, PRIMARY KEY (id)) ${tail}`);
+    await old.query(`CREATE TABLE pool_stage (person_id VARCHAR(191) NOT NULL, source VARCHAR(191) NOT NULL, ord INT NOT NULL, title TEXT NOT NULL, role_family VARCHAR(191), area VARCHAR(191), sector VARCHAR(191), company TEXT, company_kind TEXT, city TEXT, from_ym VARCHAR(16), to_ym VARCHAR(16), is_current TINYINT NOT NULL DEFAULT 0, PRIMARY KEY (person_id, source, ord)) ${tail}`);
+    await old.query(`CREATE TABLE pool_enrichment (id BIGINT NOT NULL AUTO_INCREMENT, person_id VARCHAR(191) NOT NULL, channel VARCHAR(16) NOT NULL, status VARCHAR(16) NOT NULL, missing TEXT NOT NULL, transcript MEDIUMTEXT NOT NULL DEFAULT ('[]'), started_at VARCHAR(191) NOT NULL, finished_at VARCHAR(191), PRIMARY KEY (id)) ${tail}`);
+    await old.query("INSERT INTO pool_person (id, created_at, updated_at) VALUES ('p_old', '2026-12-01', '2026-12-01')");
+    await old.query("INSERT INTO pool_stage (person_id, source, ord, title) VALUES ('p_old', 'kit', 1, 'Vieja')");
+    await old.end();
+    const db = await openDb(url);
+    await (await openDb(url)).close(); // a second open must not fail
+    expect(await get(db, "SELECT title, seniority FROM pool_stage")).toEqual({ title: "Vieja", seniority: null });
+    const cols = await all<{ c: string }>(db, "SELECT column_name AS c FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'pool_enrichment'");
+    expect(cols.map((x) => x.c)).toEqual(expect.arrayContaining(["scheduled_for", "booked_at"]));
+    expect(await get(db, "SELECT 1 AS x FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = 'pool_stage' AND index_name = 'stage_seniority'")).toBeTruthy();
+    expect(await get(db, "SELECT 1 AS x FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = 'pool_enrichment' AND index_name = 'enrichment_due'")).toBeTruthy();
+    await db.close();
   });
 });

@@ -5,6 +5,7 @@ import { chooseStages, completeness } from "./completeness";
 import { importRows, linkToPerson } from "./import";
 import { educationEntries } from "./mentors";
 import { personOptedOut } from "./suppression";
+import { normalizeStore } from "./normalize";
 import { AUDIENCES, CALLS_PER_MONTH, HELP_TYPES, type CallChannel, type Channel, type DraftCard, type ImportStage, type MissingField } from "./types";
 
 // Level C: a short conversation with the agent (text or voice), asking ONLY for what is missing
@@ -77,18 +78,18 @@ export function checkCallTime(scheduledFor: string | null, at: Date): void {
 /** The channels that are a call: they need a booked time. */
 export const isCallChannel = (c: Channel): c is CallChannel => c === "phone" || c === "web_voice";
 
-export function loadEnrichment(db: Db, id: number): EnrichmentRow {
-  const e = get<EnrichmentRow>(db, "SELECT id, person_id, channel, status, missing, transcript, scheduled_for FROM enrichment WHERE id = ?", id);
+export async function loadEnrichment(db: Db, id: number): Promise<EnrichmentRow> {
+  const e = await get<EnrichmentRow>(db, "SELECT id, person_id, channel, status, missing, transcript, scheduled_for FROM pool_enrichment WHERE id = ?", id);
   if (!e) throw new Error(`Unknown enrichment ${id}`);
   return e;
 }
 
 /** Insert an open enrichment with what is missing now; `booking` makes it a booked call (booking.ts). No event. */
-export function createEnrichment(db: Db, personId: string, channel: Channel, booking?: { scheduledFor: string; bookedAt: string }): { id: number; missing: MissingField[] } {
-  const missing = completeness(db, personId).missing.filter((m) => ASKED.includes(m));
-  run(
+export async function createEnrichment(db: Db, personId: string, channel: Channel, booking?: { scheduledFor: string; bookedAt: string }): Promise<{ id: number; missing: MissingField[] }> {
+  const missing = (await completeness(db, personId)).missing.filter((m) => ASKED.includes(m));
+  const { insertId } = await run(
     db,
-    "INSERT INTO enrichment (person_id, channel, status, missing, started_at, scheduled_for, booked_at) VALUES (?, ?, 'open', ?, ?, ?, ?)",
+    "INSERT INTO pool_enrichment (person_id, channel, status, missing, started_at, scheduled_for, booked_at) VALUES (?, ?, 'open', ?, ?, ?, ?)",
     personId,
     channel,
     JSON.stringify(missing),
@@ -96,26 +97,26 @@ export function createEnrichment(db: Db, personId: string, channel: Channel, boo
     booking?.scheduledFor ?? null,
     booking?.bookedAt ?? null,
   );
-  return { id: get<{ id: number }>(db, "SELECT last_insert_rowid() AS id")!.id, missing };
+  return { id: insertId, missing };
 }
 
 /** The browser text flow: starts at once. A call (phone, web_voice) needs a booked time and goes through booking.ts instead. */
-export function startEnrichment(db: Db, personId: string, channel: Exclude<Channel, CallChannel>): number {
+export async function startEnrichment(db: Db, personId: string, channel: Exclude<Channel, CallChannel>): Promise<number> {
   if (isCallChannel(channel)) throw new Error("not_booked");
-  if (personOptedOut(db, personId)) throw new Error("This person has opted out");
-  return tx(db, () => {
-    const { id, missing } = createEnrichment(db, personId, channel);
-    logEvent(db, "enrichment_started", { personId, data: { enrichmentId: id, missing, channel } });
+  if (await personOptedOut(db, personId)) throw new Error("This person has opted out");
+  return tx(db, async (db) => {
+    const { id, missing } = await createEnrichment(db, personId, channel);
+    await logEvent(db, "enrichment_started", { personId, data: { enrichmentId: id, missing, channel } });
     return id;
   });
 }
 
 /** What we already know, as Claude may see it: titles (without the employer), areas, company kinds, cities, dates, degrees. */
-function known(db: Db, personId: string) {
+async function known(db: Db, personId: string) {
   return {
-    education: educationEntries(db, personId).map((e) => e.name),
-    city: get<{ city: string | null }>(db, "SELECT city FROM person WHERE id = ?", personId)?.city ?? "",
-    stages: (chooseStages(db, personId)?.stages ?? []).map((s) => ({
+    education: (await educationEntries(db, personId)).map((e) => e.name),
+    city: (await get<{ city: string | null }>(db, "SELECT city FROM pool_person WHERE id = ?", personId))?.city ?? "",
+    stages: ((await chooseStages(db, personId))?.stages ?? []).map((s) => ({
       title: scrubCompany(s.title, s.company),
       area: s.area ?? "",
       companyKind: s.company_kind ?? "",
@@ -126,9 +127,9 @@ function known(db: Db, personId: string) {
   };
 }
 
-const toMessages = (db: Db, e: EnrichmentRow, turns: Turn[]): ChatMessage[] => {
+const toMessages = async (db: Db, e: EnrichmentRow, turns: Turn[]): Promise<ChatMessage[]> => {
   const missing = parseJsonArray(e.missing).map((m) => ITEM_TEXT[m] ?? m);
-  const opening = `Lo que ya sabemos del mentor: ${JSON.stringify(known(db, e.person_id))}\nLo que falta por preguntar: ${missing.join("; ") || "nada"}\n(El mentor acaba de abrir la conversación.)`;
+  const opening = `Lo que ya sabemos del mentor: ${JSON.stringify(await known(db, e.person_id))}\nLo que falta por preguntar: ${missing.join("; ") || "nada"}\n(El mentor acaba de abrir la conversación.)`;
   return [
     { role: "user", content: opening },
     ...turns.map((t): ChatMessage => ({ role: t.role === "agent" ? "assistant" : "user", content: t.role === "mentor" ? redactContact(t.text) : t.text })),
@@ -147,8 +148,21 @@ function fixedReply(missing: string[], agentTurns: number): { message: string; d
  * web_voice, or any enrichment with a booked time) cannot start without a booked time, before it or
  * long after it: with an empty transcript this throws 'not_booked', 'too_early' or 'too_late'. `at` is for tests.
  */
-export async function enrichTurn(db: Db, enrichmentId: number, mentorText?: string, at: Date = clock()): Promise<{ message: string; done: boolean }> {
-  const e = loadEnrichment(db, enrichmentId);
+export function enrichTurn(db: Db, enrichmentId: number, mentorText?: string, at: Date = clock()): Promise<{ message: string; done: boolean }> {
+  // A turn reads the transcript, waits for Claude and writes the whole transcript back, so two at once (a double
+  // submit, speech recognition and the text box together) would overwrite each other. Turns of one conversation
+  // run one after another; the app is one process, so a queue here is enough.
+  const next = (turnQueue.get(enrichmentId) ?? Promise.resolve()).then(() => runTurn(db, enrichmentId, mentorText, at));
+  const tail = next.then(() => undefined, () => undefined);
+  turnQueue.set(enrichmentId, tail);
+  void tail.then(() => turnQueue.get(enrichmentId) === tail && turnQueue.delete(enrichmentId));
+  return next;
+}
+
+const turnQueue = new Map<number, Promise<void>>();
+
+async function runTurn(db: Db, enrichmentId: number, mentorText: string | undefined, at: Date): Promise<{ message: string; done: boolean }> {
+  const e = await loadEnrichment(db, enrichmentId);
   if (e.status !== "open") throw new Error("This conversation is closed");
   const turns = JSON.parse(e.transcript) as Turn[];
   if ((e.scheduled_for || isCallChannel(e.channel)) && !turns.length) checkCallTime(e.scheduled_for, at);
@@ -160,7 +174,7 @@ export async function enrichTurn(db: Db, enrichmentId: number, mentorText?: stri
   let reply: { message: string; done: boolean } | undefined;
   if (hasKey()) {
     try {
-      const text = await chatTurn(SYSTEM, toMessages(db, e, turns));
+      const text = await chatTurn(SYSTEM, await toMessages(db, e, turns), db);
       reply = { message: text.replace(END, "").trim(), done: text.includes(END) };
     } catch {
       reply = undefined; // any API problem: keep the conversation going with the fixed script
@@ -168,7 +182,7 @@ export async function enrichTurn(db: Db, enrichmentId: number, mentorText?: stri
   }
   reply ??= fixedReply(parseJsonArray(e.missing), turns.filter((t) => t.role === "agent").length);
   turns.push({ role: "agent", text: reply.message });
-  run(db, "UPDATE enrichment SET transcript = ? WHERE id = ?", JSON.stringify(turns), enrichmentId);
+  await run(db, "UPDATE pool_enrichment SET transcript = ? WHERE id = ?", JSON.stringify(turns), enrichmentId);
   return reply;
 }
 
@@ -179,7 +193,7 @@ const EXTRACT_SYSTEM = `Lees la conversación entre un agente y un mentor y rell
 - helpTypes: solo de la lista permitida. topic: una línea. callsPerMonth: 0, 1, 2, 3 o 5. audience: solo de la lista permitida.
 Si el mentor no dijo algo y no lo sabíamos, deja "" (texto), [] (lista) o null (número). No inventes nada.`;
 
-const cardSchema = {
+export const cardSchema = {
   type: "object",
   properties: {
     education: { type: "array", items: { type: "string" } },
@@ -201,7 +215,7 @@ const cardSchema = {
     city: { type: "string" },
     helpTypes: { type: "array", items: { type: "string", enum: [...HELP_TYPES] } },
     topic: { type: "string" },
-    callsPerMonth: { type: ["integer", "null"], enum: [...CALLS_PER_MONTH, null] },
+    callsPerMonth: { anyOf: [{ type: "integer", enum: [...CALLS_PER_MONTH] }, { type: "null" }] }, // the API rejects one enum over a type list
     audience: { type: "array", items: { type: "string", enum: [...AUDIENCES] } },
   },
   required: ["education", "stages", "city", "helpTypes", "topic", "callsPerMonth", "audience"],
@@ -235,32 +249,33 @@ function cleanCard(c: DraftCard): DraftCard {
 /** The conversation as a draft card for the mentor to confirm. Needs a key. */
 export async function finishEnrichment(db: Db, enrichmentId: number): Promise<DraftCard> {
   if (!hasKey()) throw new Error("Turning the conversation into a card needs ANTHROPIC_API_KEY");
-  const e = loadEnrichment(db, enrichmentId);
+  const e = await loadEnrichment(db, enrichmentId);
   const turns = (JSON.parse(e.transcript) as Turn[]).map((t) => ({ role: t.role, text: t.role === "mentor" ? redactContact(t.text) : t.text }));
-  const card = await askJson<DraftCard>("talk", EXTRACT_SYSTEM, { known: known(db, e.person_id), missing: parseJsonArray(e.missing), transcript: turns }, cardSchema);
+  const card = await askJson<DraftCard>("talk", EXTRACT_SYSTEM, { known: await known(db, e.person_id), missing: parseJsonArray(e.missing), transcript: turns }, cardSchema, db);
   return cleanCard(card);
 }
 
 /** Area, sector, company kind and city the pool already knows for a job title, so a confirmed card needs no new call and loses nothing. */
-function knownTags(db: Db, personId: string, title: string): { area?: string; sector?: string; companyKind?: string; city?: string } {
-  const rows = all<{ area: string | null; sector: string | null; company_kind: string | null; city: string | null; title: string; company: string | null }>(
+async function knownTags(db: Db, personId: string, title: string): Promise<{ area?: string; sector?: string; companyKind?: string; city?: string }> {
+  const rows = (await all<{ area: string | null; sector: string | null; company_kind: string | null; city: string | null; title: string; company: string | null }>(
     db,
-    "SELECT title, company, area, sector, company_kind, city FROM stage WHERE person_id = ? ORDER BY area IS NULL, sector IS NULL",
+    "SELECT title, company, area, sector, company_kind, city FROM pool_stage WHERE person_id = ? ORDER BY area IS NULL, sector IS NULL",
     personId,
-  ).filter((r) => [r.title, scrubCompany(r.title, r.company)].some((t) => t.toLowerCase() === title.toLowerCase()));
+  )).filter((r) => [r.title, scrubCompany(r.title, r.company)].some((t) => t.toLowerCase() === title.toLowerCase()));
   const first = (pick: (r: (typeof rows)[number]) => string | null) => rows.map(pick).find(Boolean) ?? undefined;
   return { area: first((r) => r.area), sector: first((r) => r.sector), companyKind: first((r) => r.company_kind), city: first((r) => r.city) };
 }
 
 /** The mentor confirmed (or edited) the card: it becomes their own answers, with consent. */
-export function confirmEnrichment(db: Db, enrichmentId: number, card: DraftCard): void {
-  const e = loadEnrichment(db, enrichmentId);
+export async function confirmEnrichment(db: Db, enrichmentId: number, card: DraftCard): Promise<void> {
+  const e = await loadEnrichment(db, enrichmentId);
   if (e.status !== "open") throw new Error("This conversation is closed");
-  if (personOptedOut(db, e.person_id)) throw new Error("This person has opted out");
+  if (await personOptedOut(db, e.person_id)) throw new Error("This person has opted out");
   const c = cleanCard(card);
-  const stages: ImportStage[] = c.stages.map((s) => {
-    const k = knownTags(db, e.person_id, s.title);
-    return {
+  const stages: ImportStage[] = [];
+  for (const s of c.stages) {
+    const k = await knownTags(db, e.person_id, s.title);
+    stages.push({
       title: s.title,
       area: k.area,
       sector: k.sector,
@@ -268,18 +283,19 @@ export function confirmEnrichment(db: Db, enrichmentId: number, card: DraftCard)
       city: s.city || k.city,
       from: s.from || undefined,
       to: s.to === null ? null : s.to || undefined,
-    };
-  });
+    });
+  }
+  const link = await linkToPerson(db, e.person_id);
   // An empty answer clears the old one only when the agent asked for it; otherwise the old one stays.
   const asked = parseJsonArray(e.missing);
   const answered = <T extends string | string[]>(item: MissingField, value: T): T | undefined => (asked.includes(item) || value.length ? value : undefined);
-  tx(db, () => {
-    importRows(db, [
+  await tx(db, async (db) => {
+    await importRows(db, [
       {
         source: "mentor",
         sourceKey: e.person_id,
         legalBasis: "consent",
-        linkTo: linkToPerson(db, e.person_id),
+        linkTo: link,
         city: c.city || undefined,
         education: c.education.map((degree) => ({ degree })),
         stages,
@@ -292,7 +308,14 @@ export function confirmEnrichment(db: Db, enrichmentId: number, card: DraftCard)
         },
       },
     ]);
-    run(db, "UPDATE enrichment SET status = 'done', finished_at = ? WHERE id = ?", now(), enrichmentId);
-    logEvent(db, "enriched", { personId: e.person_id, data: { enrichmentId, missing: parseJsonArray(e.missing) } });
+    await run(db, "UPDATE pool_enrichment SET status = 'done', finished_at = ? WHERE id = ?", now(), enrichmentId);
+    await logEvent(db, "enriched", { personId: e.person_id, data: { enrichmentId, missing: parseJsonArray(e.missing) } });
   });
+  // New jobs have no area yet, so the person would be "ready" but invisible to matching until the next
+  // ingest. Tag just this person now. A failure here never undoes the confirmation.
+  try {
+    await normalizeStore(db, { useClaude: hasKey(), personId: e.person_id });
+  } catch {
+    /* the next ingest fills it */
+  }
 }

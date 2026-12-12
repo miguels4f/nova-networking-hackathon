@@ -7,7 +7,7 @@ import { completeness } from "../src/completeness";
 import { kitExists, kitRows, KIT_DIR } from "../src/sources/kit";
 import { novaRows, extractItems } from "../src/sources/nova";
 import { toYm } from "../src/sources/dates";
-import { memdb, tmpDir } from "./helpers";
+import { memdb, tmpDir, HAS_DB } from "./helpers";
 
 describe("toYm", () => {
   it("reads YYYY-MM-DD, YYYY-MM, MM/YYYY, {year, month} and a bare year", () => {
@@ -38,13 +38,14 @@ describe("kit", () => {
     expect(rows.filter((x) => x.stages!.filter((s) => s.current).length > 1)).toHaveLength(25); // two jobs at once
   });
 
-  it.skipIf(!kitExists())("imports idempotently and is matchable apart from the people with no current job", () => {
-    const db = memdb();
-    const counts = importRows(db, kitRows());
+  it.skipIf(!kitExists() || !HAS_DB)("imports idempotently and is matchable apart from the people with no current job", async () => {
+    const db = await memdb();
+    const counts = await importRows(db, kitRows());
     expect(counts.imported).toBe(200);
-    expect(importRows(db, kitRows())).toMatchObject({ imported: 0, merged: 200 });
-    expect(get<{ n: number }>(db, "SELECT COUNT(*) AS n FROM person")!.n).toBe(200);
-    const levels = all<{ id: string }>(db, "SELECT id FROM person").map((p) => completeness(db, p.id));
+    expect(await importRows(db, kitRows())).toMatchObject({ imported: 0, merged: 200 });
+    expect((await get<{ n: number }>(db, "SELECT COUNT(*) AS n FROM pool_person"))!.n).toBe(200);
+    const levels = [];
+    for (const p of await all<{ id: string }>(db, "SELECT id FROM pool_person")) levels.push(await completeness(db, p.id));
     expect(levels.filter((c) => c.level === "C").length).toBe(3); // 3 respondents have no current job in the kit
     expect(levels.filter((c) => c.level === "B").length).toBe(197);
   });

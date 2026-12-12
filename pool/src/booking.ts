@@ -87,10 +87,10 @@ type Booking = { when: string; phone: string; channel: CallChannel; now?: Date; 
  * minutes. The phone (see normCallPhone) is stored as a 'mentor' contact with consent: a phone a list
  * already gave for this person becomes that contact. One open booking per person: booking again moves it.
  */
-export function bookCompletionCall(db: Db, personId: string, b: Booking): { enrichmentId: number; scheduledFor: string; rebooked: boolean } {
+export async function bookCompletionCall(db: Db, personId: string, b: Booking): Promise<{ enrichmentId: number; scheduledFor: string; rebooked: boolean }> {
   const at = b.now ?? clock();
-  if (personOptedOut(db, personId)) throw new Error("opted_out");
-  if (completeness(db, personId).level !== "C") throw new Error("not_level_c");
+  if (await personOptedOut(db, personId)) throw new Error("opted_out");
+  if ((await completeness(db, personId)).level !== "C") throw new Error("not_level_c");
   if (!CHANNELS.includes(b.channel)) throw new Error("bad_channel");
   const parsed = parseWhen(b.when);
   if (Number.isNaN(parsed)) throw new Error("bad_time");
@@ -101,28 +101,28 @@ export function bookCompletionCall(db: Db, personId: string, b: Booking): { enri
   const scheduledFor = inMadrid(t).iso;
   const phone = normCallPhone(b.phone);
   if (!phone) throw new Error("bad_phone");
-  const owner = get<{ person_id: string }>(db, "SELECT person_id FROM contact WHERE kind = 'phone' AND value = ?", phone)?.person_id;
+  const owner = (await get<{ person_id: string }>(db, "SELECT person_id FROM pool_contact WHERE kind = 'phone' AND value = ?", phone))?.person_id;
   if (owner && owner !== personId) throw new Error("phone_in_use");
 
-  return tx(db, () => {
-    const open = get<{ id: number; transcript: string }>(db, "SELECT id, transcript FROM enrichment WHERE person_id = ? AND status = 'open' AND scheduled_for IS NOT NULL", personId);
+  return tx(db, async (db) => {
+    const open = await get<{ id: number; transcript: string }>(db, "SELECT id, transcript FROM pool_enrichment WHERE person_id = ? AND status = 'open' AND scheduled_for IS NOT NULL", personId);
     if (open && parseJsonArray(open.transcript).length) throw new Error("already_started");
 
     // The phone the mentor gives now replaces the one they gave before.
-    run(db, "DELETE FROM contact WHERE person_id = ? AND kind = 'phone' AND source = 'mentor'", personId);
+    await run(db, "DELETE FROM pool_contact WHERE person_id = ? AND kind = 'phone' AND source = 'mentor'", personId);
     // raw: the phone is in contact only, not copied into the source record.
-    importRows(db, [{ source: "mentor", sourceKey: personId, legalBasis: "consent", linkTo: linkToPerson(db, personId), phones: [phone], raw: { via: "booking" } }]);
-    // INSERT OR IGNORE kept a phone the same person already had from a list: now the mentor gave it, with consent.
-    run(db, "UPDATE contact SET source = 'mentor' WHERE person_id = ? AND kind = 'phone' AND value = ?", personId, phone);
+    await importRows(db, [{ source: "mentor", sourceKey: personId, legalBasis: "consent", linkTo: await linkToPerson(db, personId), phones: [phone], raw: { via: "booking" } }]);
+    // The contact insert keeps a phone the same person already had from a list: now the mentor gave it, with consent.
+    await run(db, "UPDATE pool_contact SET source = 'mentor' WHERE person_id = ? AND kind = 'phone' AND value = ?", personId, phone);
 
     const bookedAt = at.toISOString();
     if (open) {
-      run(db, "UPDATE enrichment SET scheduled_for = ?, booked_at = ?, channel = ? WHERE id = ?", scheduledFor, bookedAt, b.channel, open.id);
-      logEvent(db, "call_rebooked", { personId, data: { enrichmentId: open.id, scheduledFor } });
+      await run(db, "UPDATE pool_enrichment SET scheduled_for = ?, booked_at = ?, channel = ? WHERE id = ?", scheduledFor, bookedAt, b.channel, open.id);
+      await logEvent(db, "call_rebooked", { personId, data: { enrichmentId: open.id, scheduledFor } });
       return { enrichmentId: open.id, scheduledFor, rebooked: true };
     }
-    const { id } = createEnrichment(db, personId, b.channel, { scheduledFor, bookedAt });
-    logEvent(db, "call_booked", { personId, data: { enrichmentId: id, scheduledFor } });
+    const { id } = await createEnrichment(db, personId, b.channel, { scheduledFor, bookedAt });
+    await logEvent(db, "call_booked", { personId, data: { enrichmentId: id, scheduledFor } });
     return { enrichmentId: id, scheduledFor, rebooked: false };
   });
 }
@@ -142,33 +142,36 @@ type BookedRow = { id: number; person_id: string; channel: CallChannel; schedule
  * Open bookings with no conversation yet, soonest first. Left out: bookings more than 30 minutes
  * past their time (expired: nobody calls late, the mentor rebooks) and mentors who opted out.
  */
-function pendingBookings(db: Db, at: Date): BookedRow[] {
-  return all<BookedRow & { transcript: string }>(
-    db,
-    "SELECT id, person_id, channel, scheduled_for, transcript FROM enrichment WHERE status = 'open' AND scheduled_for IS NOT NULL",
+async function pendingBookings(db: Db, at: Date): Promise<BookedRow[]> {
+  const open = (
+    await all<BookedRow & { transcript: string }>(
+      db,
+      "SELECT id, person_id, channel, scheduled_for, transcript FROM pool_enrichment WHERE status = 'open' AND scheduled_for IS NOT NULL",
+    )
   )
     .filter((r) => !parseJsonArray(r.transcript).length)
-    .filter((r) => Date.parse(r.scheduled_for) >= at.getTime() - CALL_LATE_MS)
-    .filter((r) => !personOptedOut(db, r.person_id))
-    .sort((a, b) => Date.parse(a.scheduled_for) - Date.parse(b.scheduled_for));
+    .filter((r) => Date.parse(r.scheduled_for) >= at.getTime() - CALL_LATE_MS);
+  const rows: BookedRow[] = [];
+  for (const r of open) if (!(await personOptedOut(db, r.person_id))) rows.push(r);
+  return rows.sort((a, b) => Date.parse(a.scheduled_for) - Date.parse(b.scheduled_for));
 }
 
 /** What the dialer should start now: booked for the next 5 minutes or up to 30 minutes ago, no transcript yet, not opted out. */
-export function dueCalls(db: Db, at: Date = clock()): DueCall[] {
-  return pendingBookings(db, at)
-    .filter((r) => Date.parse(r.scheduled_for) <= at.getTime() + DUE_WINDOW_MS)
-    .map((r) => {
-      const phone =
-        r.channel === "phone"
-          ? get<{ value: string }>(db, "SELECT value FROM contact WHERE person_id = ? AND kind = 'phone' AND source = 'mentor' ORDER BY rowid DESC LIMIT 1", r.person_id)?.value
-          : undefined;
-      return { enrichmentId: r.id, personId: r.person_id, channel: r.channel, scheduledFor: r.scheduled_for, ...(phone ? { phone } : {}) };
-    });
+export async function dueCalls(db: Db, at: Date = clock()): Promise<DueCall[]> {
+  const calls: DueCall[] = [];
+  for (const r of (await pendingBookings(db, at)).filter((r) => Date.parse(r.scheduled_for) <= at.getTime() + DUE_WINDOW_MS)) {
+    const phone =
+      r.channel === "phone"
+        ? (await get<{ value: string }>(db, "SELECT value FROM pool_contact WHERE person_id = ? AND kind = 'phone' AND source = 'mentor' ORDER BY seq DESC LIMIT 1", r.person_id))?.value
+        : undefined;
+    calls.push({ enrichmentId: r.id, personId: r.person_id, channel: r.channel, scheduledFor: r.scheduled_for, ...(phone ? { phone } : {}) });
+  }
+  return calls;
 }
 
 /** Counts for `status`: open bookings (not yet called) and how many are due now. */
-export function callCounts(db: Db, at: Date = clock()): { booked: number; due: number } {
-  return { booked: pendingBookings(db, at).length, due: dueCalls(db, at).length };
+export async function callCounts(db: Db, at: Date = clock()): Promise<{ booked: number; due: number }> {
+  return { booked: (await pendingBookings(db, at)).length, due: (await dueCalls(db, at)).length };
 }
 
 /**
@@ -176,19 +179,19 @@ export function callCounts(db: Db, at: Date = clock()): { booked: number; due: n
  * the enrichment has no booked time, 'too_early' more than 10 minutes before it and 'too_late' more than 30 minutes after it.
  */
 export async function startCall(db: Db, enrichmentId: number, at: Date = clock()): Promise<{ message: string; done: boolean }> {
-  const e = loadEnrichment(db, enrichmentId);
+  const e = await loadEnrichment(db, enrichmentId);
   checkCallTime(e.scheduled_for, at);
-  if (personOptedOut(db, e.person_id)) throw new Error("opted_out");
+  if (await personOptedOut(db, e.person_id)) throw new Error("opted_out");
   return enrichTurn(db, enrichmentId, undefined, at);
 }
 
 /** The mentor (or the dialer) cancels a booked call that will not happen. */
-export function cancelCall(db: Db, enrichmentId: number): void {
-  const e = loadEnrichment(db, enrichmentId);
+export async function cancelCall(db: Db, enrichmentId: number): Promise<void> {
+  const e = await loadEnrichment(db, enrichmentId);
   if (e.status === "abandoned") return;
   if (e.status !== "open") throw new Error("This conversation is closed");
-  tx(db, () => {
-    run(db, "UPDATE enrichment SET status = 'abandoned', finished_at = ? WHERE id = ?", clock().toISOString(), enrichmentId);
-    logEvent(db, "call_cancelled", { personId: e.person_id, data: { enrichmentId } });
+  await tx(db, async (db) => {
+    await run(db, "UPDATE pool_enrichment SET status = 'abandoned', finished_at = ? WHERE id = ?", clock().toISOString(), enrichmentId);
+    await logEvent(db, "call_cancelled", { personId: e.person_id, data: { enrichmentId } });
   });
 }

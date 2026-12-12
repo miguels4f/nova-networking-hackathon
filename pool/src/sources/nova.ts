@@ -4,11 +4,11 @@ import { DATA_DIR } from "../db";
 import { toYm } from "./dates";
 import { asSeniority, type CommunityDef, type ImportEducation, type ImportRow, type ImportStage } from "../types";
 
-// PROVISIONAL: the real shape of Nova Recruiter's MCP results is unknown (the MCP needs OAuth, so
-// the app does not call it live; results are saved as JSON in data/nova/). This reader is
-// tolerant on purpose: it accepts an array, {profiles|results|candidates|items: [...]}, or an MCP
-// tool result {content: [{type: "text", text: "<json>"}]}, and several spellings per field. Check
-// it against a real saved result and tighten it.
+// Nova Recruiter's MCP needs OAuth, so the app does not call it live: fetchers save one "nova-bundle-1"
+// file per profile (data/nova/search-<searchId>/<profileId>.json, field names exactly the MCP's; see
+// bundleRow). The older tolerant reader stays for hand-saved results: it accepts an array,
+// {profiles|results|candidates|items: [...]}, or an MCP tool result {content: [{type: "text",
+// text: "<json>"}]}, and several spellings per field.
 
 export const NOVA_DIR = path.join(DATA_DIR, "nova");
 export const NOVA_COMMUNITY: CommunityDef = { id: "nova", kind: "nova", name: "Nova Recruiter", provides: "mentors" };
@@ -28,10 +28,14 @@ function pick(o: Obj, keys: string[]): string {
 
 const firstValue = (o: Obj, keys: string[]): unknown => keys.map((k) => o[k]).find((v) => v != null && v !== "");
 
+export const BUNDLE_FORMAT = "nova-bundle-1";
+const isBundle = (o: Obj): boolean => o.format === BUNDLE_FORMAT;
+
 /** The list of profiles inside whatever wrapper the saved file has. */
 export function extractItems(json: unknown): Obj[] {
   if (Array.isArray(json)) return json.filter(isObj);
   if (!isObj(json)) return [];
+  if (isBundle(json)) return [json];
   if (Array.isArray(json.content)) {
     return json.content.flatMap((c) => {
       if (!isObj(c) || c.type !== "text" || typeof c.text !== "string") return [];
@@ -115,7 +119,7 @@ function contacts(o: Obj, single: string[], many: string[], inner: string): stri
   return out.map((x) => x.trim()).filter(Boolean);
 }
 
-export function novaRow(o: Obj): ImportRow | null {
+function legacyRow(o: Obj): ImportRow | null {
   const id = pick(o, ID_KEYS);
   if (!id) return null;
   const name = pick(o, ["name", "full_name", "fullName"]) || [pick(o, ["first_name", "firstName"]), pick(o, ["last_name", "lastName"])].filter(Boolean).join(" ");
@@ -149,16 +153,116 @@ export function novaRow(o: Obj): ImportRow | null {
   };
 }
 
-/** Every *.json saved in data/nova. A missing folder gives no rows. */
+// ---------------------------------------------------------------------------------------------
+// The real shape: one "nova-bundle-1" file per profile.
+
+const str = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
+/** The part before the first comma ("Madrid, España" -> "Madrid"). */
+const cityOf = (v: unknown): string | undefined => str(v).split(",")[0].trim() || undefined;
+const plain = (v: string): string =>
+  v.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+
+function bundleStage(e: Obj, profileCity: string | undefined): ImportStage | null {
+  const title = str(e.title);
+  if (!title) return null;
+  const to = toYm(e.endDate, "end");
+  const current = !str(e.endDate); // an absent endDate means current; parallel jobs may overlap
+  return {
+    title,
+    company: str(e.company) || undefined,
+    companyKind: "",
+    city: cityOf(e.location) ?? profileCity,
+    from: toYm(e.startDate),
+    to: current ? null : (to ?? undefined),
+    current,
+  };
+}
+
+const SECONDARY = /baccalaureate|bachillerato|high school|secundaria|school and high school/i;
+
+/** Secondary school entries are not a degree: dropped. Both degree and field empty = nothing to keep. */
+const isSecondary = (degreeName: string, fieldOfStudy: string): boolean =>
+  (!degreeName && !fieldOfStudy) || SECONDARY.test(degreeName) || SECONDARY.test(fieldOfStudy);
+
+type Edu = { education: ImportEducation; key: string };
+
+function bundleEducations(list: unknown): ImportEducation[] {
+  const kept = new Map<string, Edu>();
+  for (const e of toArray(list).filter(isObj)) {
+    const degreeName = str(e.degreeName);
+    const field = str(e.fieldOfStudy);
+    if (isSecondary(degreeName, field)) continue;
+    // The field is added only when it says something the degree name does not.
+    const degree = !degreeName ? field : field && !plain(degreeName).includes(plain(field)) ? `${degreeName} (${field})` : degreeName;
+    const school = str(e.school);
+    const end = toYm(e.endDate, "end");
+    const endYear = end ? Number(end.slice(0, 4)) : undefined;
+    const startYear = toYm(e.startDate)?.slice(0, 4) ?? "";
+    // The same degree twice with two spellings of the school: keep the longer school name.
+    const key = [plain(degree), startYear, endYear ?? ""].join("|");
+    const prev = kept.get(key);
+    if (prev && (prev.education.university ?? "").length >= school.length) continue;
+    kept.set(key, { key, education: { degree, university: school || undefined, endYear } });
+  }
+  return [...kept.values()].map((k) => k.education);
+}
+
+/** The bundle without anything the format does not list (descriptions, logos, urls, role...). */
+function bundleRaw(o: Obj): Obj {
+  const only = (e: Obj, keys: string[]): Obj => Object.fromEntries(keys.filter((k) => e[k] !== undefined).map((k) => [k, e[k]]));
+  return {
+    ...only(o, ["format", "searchId", "profileId", "fullName", "location"]),
+    experiences: toArray(o.experiences).filter(isObj).map((e) => only(e, ["title", "company", "location", "startDate", "endDate", "employmentType"])),
+    educations: toArray(o.educations).filter(isObj).map((e) => only(e, ["school", "degreeName", "fieldOfStudy", "startDate", "endDate"])),
+  };
+}
+
+function bundleRow(o: Obj): ImportRow | null {
+  const id = pick(o, ["profileId"]);
+  if (!id) return null;
+  const city = cityOf(o.location);
+  const stages = toArray(o.experiences)
+    .filter(isObj)
+    .map((e) => bundleStage(e, city))
+    .filter((s): s is ImportStage => !!s)
+    .sort((a, b) => (a.from ?? "").localeCompare(b.from ?? "")); // oldest first; stable for equal starts
+  const education = bundleEducations(o.educations);
+  return {
+    source: "nova",
+    sourceKey: id,
+    legalBasis: "legitimate_interest",
+    name: str(o.fullName) || undefined,
+    emails: [], // none without a paid reveal; lists never bring phones
+    city,
+    education: education.length ? education : undefined,
+    stages: stages.length ? stages : undefined,
+    membership: { community: NOVA_COMMUNITY.id, kind: "participant" },
+    raw: bundleRaw(o),
+  };
+}
+
+export function novaRow(o: Obj): ImportRow | null {
+  if (isBundle(o)) return bundleRow(o);
+  return legacyRow(o);
+}
+
+/** Every *.json under dir, recursively, in path order. A missing folder gives no rows. */
+function jsonFiles(dir: string): string[] {
+  return fs
+    .readdirSync(dir, { withFileTypes: true })
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .flatMap((d) => (d.isDirectory() ? jsonFiles(path.join(dir, d.name)) : d.name.endsWith(".json") ? [path.join(dir, d.name)] : []));
+}
+
 export function novaRows(dir: string = NOVA_DIR): ImportRow[] {
   if (!fs.existsSync(dir)) return [];
   const rows: ImportRow[] = [];
-  for (const f of fs.readdirSync(dir).filter((n) => n.endsWith(".json")).sort()) {
+  for (const file of jsonFiles(dir)) {
     let json: unknown;
     try {
-      json = JSON.parse(fs.readFileSync(path.join(dir, f), "utf8"));
+      json = JSON.parse(fs.readFileSync(file, "utf8"));
     } catch {
-      throw new Error(`Nova file ${f} is not valid JSON`);
+      throw new Error(`Nova file ${path.relative(dir, file)} is not valid JSON`);
     }
     for (const item of extractItems(json)) {
       const row = novaRow(item);

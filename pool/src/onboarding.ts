@@ -16,12 +16,12 @@ export type BPage = {
   choices: { HELP_TYPES: readonly string[]; CALLS_PER_MONTH: readonly number[]; AUDIENCES: readonly string[] };
 };
 
-export function bPage(db: Db, personId: string): BPage {
-  const profile = getProfile(db, personId);
-  const stages = chooseStages(db, personId)?.stages ?? [];
+export async function bPage(db: Db, personId: string): Promise<BPage> {
+  const profile = await getProfile(db, personId);
+  const stages = (await chooseStages(db, personId))?.stages ?? [];
   return {
     known: {
-      education: educationList(db, personId),
+      education: await educationList(db, personId),
       stages: stages.map((s) => ({
         title: s.title,
         area: s.area ?? undefined,
@@ -31,7 +31,7 @@ export function bPage(db: Db, personId: string): BPage {
         from: s.from_ym ?? undefined,
         to: s.is_current ? null : (s.to_ym ?? undefined),
       })),
-      city: get<{ city: string | null }>(db, "SELECT city FROM person WHERE id = ?", personId)?.city ?? null,
+      city: (await get<{ city: string | null }>(db, "SELECT city FROM pool_person WHERE id = ?", personId))?.city ?? null,
     },
     prefill: {
       helpTypes: parseJsonArray(profile?.help_types),
@@ -55,17 +55,17 @@ export function validateAnswers(a: BAnswers): void {
 }
 
 /** The mentor confirms the three answers: they are stored as the mentor's own, with consent. */
-export function confirmB(db: Db, personId: string, answers: BAnswers): void {
+export async function confirmB(db: Db, personId: string, answers: BAnswers): Promise<void> {
   validateAnswers(answers);
-  if (personOptedOut(db, personId)) throw new Error("This person has opted out");
-  importRows(db, [
+  if (await personOptedOut(db, personId)) throw new Error("This person has opted out");
+  await importRows(db, [
     {
       source: "mentor",
       sourceKey: personId,
       legalBasis: "consent",
-      linkTo: linkToPerson(db, personId),
+      linkTo: await linkToPerson(db, personId),
       mentor: { ...answers, topic: answers.topic.trim(), confirmed: true },
     },
   ]);
-  logEvent(db, "confirmed", { personId, data: { level: completeness(db, personId).level } });
+  await logEvent(db, "confirmed", { personId, data: { level: (await completeness(db, personId)).level } });
 }

@@ -16,6 +16,7 @@ import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { discover, kitMentors, kitProfile, matchMentors } from "./index";
+import { appMentors, displayName, handleMentor, warmMentors } from "../../pool/src/index";
 import { askGuide, extractProfile, interviewTurn } from "./claude";
 import { explainTerm } from "./glossary";
 import { dynamicVariables, signedUrl, voiceReady } from "./voice";
@@ -30,8 +31,23 @@ if (fs.existsSync(envFile)) process.loadEnvFile(envFile);
 
 const PORT = Number(process.env.PORT ?? 5173);
 const HOST = process.env.HOST ?? (process.env.RAILWAY_ENVIRONMENT ? "0.0.0.0" : "127.0.0.1");
-const pool = kitMentors();
-const sectors = [...new Set(pool.flatMap((m) => m.stages.map((s) => s.area)))].filter(Boolean).sort();
+const kit = kitMentors();
+// The mentor pool: the team's MySQL through pool/ when DATABASE_URL is set, the kit otherwise. The kit is also the
+// fallback when the database is down or the pool is still empty (or POOL_DISABLED=1): the seeker flow never
+// depends on the database. Opted-out people are left out; the list is cached and refreshed in the background.
+const mentorPool = async () => (process.env.DATABASE_URL ? await appMentors(kit) : kit);
+// What a seeker may see as a mentor's first name: a kit id has the survey's fictitious one; pool ids ask the pool.
+const NEUTRAL_NAME = "Alguien que hizo este camino";
+const kitIds = new Set(kit.map((m) => m.id));
+const firstNameOf = async (id: string) => {
+  if (kitIds.has(id)) return kitProfile(id).firstName;
+  try {
+    return (await displayName(id)) ?? NEUTRAL_NAME;
+  } catch {
+    return NEUTRAL_NAME; // the database went away between the list and the name: no first name, but the path still shows
+  }
+};
+const sectors = [...new Set(kit.flatMap((m) => m.stages.map((s) => s.area)))].filter(Boolean).sort();
 const googleClientId = process.env.GOOGLE_CLIENT_ID ?? "";
 const hasKey = !!(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN);
 
@@ -178,8 +194,10 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
 
   "/api/caminos": async ({ intake }: { intake: Intake }) => {
     const seeker = toSeeker(intake);
-    const its = discover(seeker, pool);
-    return its.slice(0, 6).map((it) => ({
+    const pool = await mentorPool();
+    const its = discover(seeker, pool).slice(0, 6);
+    const names = new Map(await Promise.all([...new Set(its.flatMap((it) => it.stories.map((st) => st.mentorId)))].map(async (id) => [id, await firstNameOf(id)] as const)));
+    return its.map((it) => ({
       destination: it.destination,
       count: it.count,
       base: it.base,
@@ -197,7 +215,7 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
           const stages = pool.find((m) => m.id === st.mentorId)!.stages;
           const steps = stages.slice(st.originIndex, stages.indexOf(st.current) + 1).map((x) => x.title);
           return {
-            firstName: kitProfile(st.mentorId).firstName, // invented name from the synthetic kit
+            firstName: names.get(st.mentorId), // invented name from the synthetic kit, or the pool's displayName
             // How their start matches the seeker's: shown as a badge next to the first step.
             start: { role: "mismo puesto que tú", family: `también ${st.originFamily}`, area: "mismo sector, otro puesto", education: "mismos estudios" }[st.originMatch],
             steps: steps.filter((t, i) => i === 0 || t !== steps[i - 1]),
@@ -213,21 +231,22 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
   },
 
   "/api/mentors": async ({ intake, destination, bridge, claude }) => {
-    const ms = await matchMentors(toSeeker(intake), pool, { destination, bridge, useClaude: !!claude && hasKey, limit: 5 });
-    return ms.map((m) => ({
+    const ms = await matchMentors(toSeeker(intake), await mentorPool(), { destination, bridge, useClaude: !!claude && hasKey, limit: 5 });
+    return Promise.all(ms.map(async (m) => ({
       id: m.mentorId,
-      firstName: kitProfile(m.mentorId).firstName, // invented name from the synthetic kit
+      firstName: await firstNameOf(m.mentorId), // invented name from the synthetic kit, or the pool's displayName
       path: [m.story.origin, ...m.story.bridges, m.story.current].map((s) => s.title),
       yearsSinceArrival: years(m.story.monthsSinceArrival),
       reasons: m.reasons,
       rankedBy: m.rankedBy,
-    }));
+    })));
   },
 };
 
 http
   .createServer(async (req, res) => {
     try {
+      if (await handleMentor(req, res)) return; // the mentor pages, /mentor/... (pool/)
       if (req.method === "GET" && (req.url === "/" || req.url === "/index.html")) {
         return send(res, 200, fs.readFileSync(path.resolve(here, "../web/index.html"), "utf8"), "text/html; charset=utf-8");
       }
@@ -256,4 +275,7 @@ http
   })
   // Laptops: localhost only (on the venue wifi anyone could otherwise spend our Claude credits).
   // Railway: all interfaces, so its proxy reaches the server (HOST overrides both).
-  .listen(PORT, HOST, () => console.log(`caminos on http://${HOST}:${PORT} (${hasKey ? "Claude on" : "no API key: fixed script, rules order"}; voz natural ${voiceReady() ? "on" : "off"}; ${googleClientId ? "Google sign-in on" : "no GOOGLE_CLIENT_ID: demo sign-in"})`));
+  .listen(PORT, HOST, () => {
+    if (process.env.DATABASE_URL) void warmMentors(); // the first seeker should not wait for the pool to load
+    console.log(`caminos on http://${HOST}:${PORT} (${hasKey ? "Claude on" : "no API key: fixed script, rules order"}; voz natural ${voiceReady() ? "on" : "off"}; ${googleClientId ? "Google sign-in on" : "no GOOGLE_CLIENT_ID: demo sign-in"})`);
+  });

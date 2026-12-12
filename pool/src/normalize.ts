@@ -80,8 +80,9 @@ type StageTodo = StageKey & { person_id: string; source: string; ord: number; se
 /** The title as Claude may see it: without the employer the source wrote into it. */
 const titleOf = (s: StageKey) => scrubCompany(s.title, s.company);
 
-async function normalizeStages(db: Db): Promise<{ filled: number; failed: number; skipped: number }> {
-  const todo = all<StageTodo>(db, "SELECT person_id, source, ord, title, company, company_kind, area, sector, role_family, seniority FROM stage");
+async function normalizeStages(db: Db, personId?: string): Promise<{ filled: number; failed: number; skipped: number }> {
+  const cols = "SELECT person_id, source, ord, title, company, company_kind, area, sector, role_family, seniority FROM pool_stage";
+  const todo = personId ? await all<StageTodo>(db, `${cols} WHERE person_id = ?`, personId) : await all<StageTodo>(db, cols);
   const allNeeds = todo.filter((s) => !isArea(s.area) || !s.sector || !s.role_family || !s.seniority);
   // One title with an email or a phone number in it would fail its whole batch, every ingest.
   const needs = allNeeds.filter((s) => !looksLikeContact(titleOf(s)) && !looksLikeContact(s.company_kind ?? ""));
@@ -94,23 +95,24 @@ async function normalizeStages(db: Db): Promise<{ filled: number; failed: number
     const items = batch.map((s, id) => ({ id, title: titleOf(s), companyKind: s.company_kind ?? "", ...(isArea(s.area) ? { area: s.area } : {}) }));
     let answers: StageAnswer[];
     try {
-      answers = (await askJson<{ items: StageAnswer[] }>("bulk", STAGE_SYSTEM, { items }, stageSchema)).items;
+      answers = (await askJson<{ items: StageAnswer[] }>("bulk", STAGE_SYSTEM, { items }, stageSchema, db)).items;
     } catch {
       failed += batch.length;
       continue;
     }
     const byKey = new Map(answers.map((a) => [keyOf(batch[a.id] ?? { title: "", company: null, company_kind: null, area: null }), a]));
-    tx(db, () => {
+    await tx(db, async (db) => {
       for (const s of needs) {
         const a = byKey.get(keyOf(s));
         if (!a) continue;
-        run(
+        await run(
           db,
-          "UPDATE stage SET area = ?, sector = ?, role_family = ?, seniority = ? WHERE person_id = ? AND source = ? AND ord = ?",
+          "UPDATE pool_stage SET area = ?, sector = ?, role_family = ?, seniority = ? WHERE person_id = ? AND source = ? AND ord = ?",
           isArea(s.area) ? s.area : a.area,
           s.sector ?? a.sector,
           s.role_family ?? a.roleFamily,
-          s.seniority ?? asSeniority(a.seniority) ?? null,
+          // Unknown is stored as Desconocido (never exported) so the stage is not sent again on every ingest.
+          s.seniority ?? asSeniority(a.seniority) ?? UNKNOWN_SENIORITY,
           s.person_id,
           s.source,
           s.ord,
@@ -122,8 +124,9 @@ async function normalizeStages(db: Db): Promise<{ filled: number; failed: number
   return { filled, failed, skipped };
 }
 
-async function normalizeDegrees(db: Db): Promise<{ filled: number; failed: number; skipped: number }> {
-  const raw = all<{ degree_raw: string }>(db, "SELECT DISTINCT degree_raw FROM education WHERE degree IS NULL");
+async function normalizeDegrees(db: Db, personId?: string): Promise<{ filled: number; failed: number; skipped: number }> {
+  const q = "SELECT DISTINCT degree_raw FROM pool_education WHERE degree IS NULL";
+  const raw = personId ? await all<{ degree_raw: string }>(db, `${q} AND person_id = ?`, personId) : await all<{ degree_raw: string }>(db, q);
   const todo = raw.filter((e) => !looksLikeContact(e.degree_raw));
   const skipped = raw.length - todo.length;
   let filled = 0;
@@ -132,18 +135,18 @@ async function normalizeDegrees(db: Db): Promise<{ filled: number; failed: numbe
     const items = batch.map((e, id) => ({ id, text: e.degree_raw }));
     let answers: EduAnswer[];
     try {
-      answers = (await askJson<{ items: EduAnswer[] }>("bulk", EDU_SYSTEM, { items }, eduSchema)).items;
+      answers = (await askJson<{ items: EduAnswer[] }>("bulk", EDU_SYSTEM, { items }, eduSchema, db)).items;
     } catch {
       failed += batch.length;
       continue;
     }
-    tx(db, () => {
+    await tx(db, async (db) => {
       for (const a of answers) {
         const raw = batch[a.id]?.degree_raw;
         if (!raw || !a.degree.trim()) continue;
-        run(
+        await run(
           db,
-          "UPDATE education SET degree = ?, field = ?, university = COALESCE(university, ?) WHERE degree_raw = ? AND degree IS NULL",
+          "UPDATE pool_education SET degree = ?, field = ?, university = COALESCE(university, ?) WHERE degree_raw = ? AND degree IS NULL",
           a.degree.trim(),
           a.field.trim() || null,
           a.university.trim() || null,
@@ -158,20 +161,21 @@ async function normalizeDegrees(db: Db): Promise<{ filled: number; failed: numbe
 
 export type NormalizeResult = { stages: number; degrees: number; failed: number; skipped: number };
 
-export async function normalizeStore(db: Db, opts: { useClaude: boolean }): Promise<NormalizeResult> {
+/** Fill the derived tags. `personId` limits it to one person (after a mentor confirms their card). */
+export async function normalizeStore(db: Db, opts: { useClaude: boolean; personId?: string }): Promise<NormalizeResult> {
   if (!opts.useClaude) return { stages: 0, degrees: 0, failed: 0, skipped: 0 };
-  const s = await normalizeStages(db);
-  const d = await normalizeDegrees(db);
+  const s = await normalizeStages(db, opts.personId);
+  const d = await normalizeDegrees(db, opts.personId);
   const result = { stages: s.filled, degrees: d.filled, failed: s.failed + d.failed, skipped: s.skipped + d.skipped };
-  logEvent(db, "normalised", { data: result });
+  await logEvent(db, "normalised", { data: result });
   return result;
 }
 
-/** The seeker's degree in the same canonical form ("iMAT" meets "Ingeniería Matemática e IA"). */
-export async function normalizeEducation(text: string): Promise<string> {
+/** The seeker's degree in the same canonical form ("iMAT" meets "Ingeniería Matemática e IA"). Pass `db` to cache the answer. */
+export async function normalizeEducation(text: string, db?: Db): Promise<string> {
   if (!hasKey()) return text;
   try {
-    const out = await askJson<{ items: EduAnswer[] }>("bulk", EDU_SYSTEM, { items: [{ id: 0, text }] }, eduSchema);
+    const out = await askJson<{ items: EduAnswer[] }>("bulk", EDU_SYSTEM, { items: [{ id: 0, text }] }, eduSchema, db);
     return out.items[0]?.degree?.trim() || text;
   } catch {
     return text;

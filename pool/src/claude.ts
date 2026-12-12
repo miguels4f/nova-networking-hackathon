@@ -1,14 +1,13 @@
 import Anthropic from "@anthropic-ai/sdk";
 import crypto from "node:crypto";
-import fs from "node:fs";
-import path from "node:path";
-import { DATA_DIR } from "./db";
+import { get, now, run, type Db } from "./db";
 import { assertNoContact } from "./guard";
 
 // The pool's only Claude module. Model ids live here. Same call shape as caminos/src/claude.ts:
 // beta messages with the server-side fallback, structured output, results cached as JSON files
-// keyed by a sha256 of everything that shaped the request. Nothing here works without a key unless
-// the answer is already cached; callers check hasKey() and keep a fallback.
+// keyed by a sha256 of everything that shaped the request, kept in the pool_cache table (the container
+// loses its files on every deploy). Without a `db` argument nothing is cached. Nothing here works
+// without a key unless the answer is already cached; callers check hasKey() and keep a fallback.
 
 export { assertNoContact, redactContact } from "./guard";
 
@@ -19,22 +18,29 @@ export type ChatMessage = { role: "user" | "assistant"; content: string };
 
 export const hasKey = (): boolean => !!process.env.ANTHROPIC_API_KEY;
 
-const cacheDir = () => process.env.POOL_CACHE ?? path.join(DATA_DIR, "cache", "pool");
 const hash = (x: unknown) => crypto.createHash("sha256").update(JSON.stringify(x)).digest("hex").slice(0, 16);
 
-/** A missing, corrupt or half-written cache file is a miss: the call runs again and rewrites it. */
-export function cached<T>(file: string): T | undefined {
-  if (!fs.existsSync(file)) return undefined;
+/** A missing or corrupt cache row is a miss: the call runs again and rewrites it. */
+export async function cached<T>(db: Db, key: string): Promise<T | undefined> {
+  const row = await get<{ value: string }>(db, "SELECT value FROM pool_cache WHERE cache_key = ?", key);
+  if (!row) return undefined;
   try {
-    return JSON.parse(fs.readFileSync(file, "utf8")) as T;
+    return JSON.parse(row.value) as T;
   } catch {
     return undefined;
   }
 }
 
-function store(file: string, value: unknown): void {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, JSON.stringify(value, null, 2));
+async function store(db: Db, key: string, kind: string, value: unknown): Promise<void> {
+  await run(
+    db,
+    `INSERT INTO pool_cache (cache_key, kind, value, created_at) VALUES (?, ?, ?, ?) AS incoming
+     ON DUPLICATE KEY UPDATE kind = incoming.kind, value = incoming.value, created_at = incoming.created_at`,
+    key,
+    kind,
+    JSON.stringify(value),
+    now(),
+  );
 }
 
 function requireKey(): void {
@@ -57,24 +63,24 @@ async function complete(kind: Kind, system: string, messages: ChatMessage[], sch
   return res.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("");
 }
 
-/** One structured answer. `payload` must hold no name, email, phone or company name. */
-export async function askJson<T>(kind: Kind, system: string, payload: unknown, schema: Record<string, unknown>): Promise<T> {
+/** One structured answer. `payload` must hold no name, email, phone or company name. Pass `db` to cache the answer. */
+export async function askJson<T>(kind: Kind, system: string, payload: unknown, schema: Record<string, unknown>, db?: Db): Promise<T> {
   assertNoContact({ system, payload });
-  const file = path.join(cacheDir(), `${kind}-${hash({ m: MODELS[kind], e: EFFORT[kind], system, payload, schema })}.json`);
-  const hit = cached<T>(file);
+  const key = `${kind}-${hash({ m: MODELS[kind], e: EFFORT[kind], system, payload, schema })}`;
+  const hit = db ? await cached<T>(db, key) : undefined;
   if (hit !== undefined) return hit;
   const out = JSON.parse(await complete(kind, system, [{ role: "user", content: JSON.stringify(payload) }], schema)) as T;
-  store(file, out);
+  if (db) await store(db, key, kind, out);
   return out;
 }
 
 /** The next line of a conversation, on the talk model. Plain text, cached per exact history. */
-export async function chatTurn(system: string, messages: ChatMessage[]): Promise<string> {
+export async function chatTurn(system: string, messages: ChatMessage[], db?: Db): Promise<string> {
   assertNoContact({ system, messages });
-  const file = path.join(cacheDir(), `chat-${hash({ m: MODELS.talk, e: EFFORT.talk, system, messages })}.json`);
-  const hit = cached<{ text: string }>(file);
+  const key = `chat-${hash({ m: MODELS.talk, e: EFFORT.talk, system, messages })}`;
+  const hit = db ? await cached<{ text: string }>(db, key) : undefined;
   if (hit) return hit.text;
   const text = (await complete("talk", system, messages)).trim();
-  store(file, { text });
+  if (db) await store(db, key, "chat", { text });
   return text;
 }

@@ -1,0 +1,43 @@
+import crypto from "node:crypto";
+import { getSecret, type Db } from "./db";
+
+// Signed links for the mentor pages. A token is base64url("<kind>:<id>") + "." + base64url(HMAC-SHA256),
+// signed with a key derived from the pool secret (POOL_SECRET, or the one in pool_meta), so nobody can
+// build a link for another person or request. The id is readable inside the token (it is not a secret);
+// the signature is what makes the link unguessable. Links do not expire: the mentor opens them from an email.
+
+export type TokenKind = "m" | "r"; // m = a mentor's own page, r = answer to one request
+
+const b64 = (x: string | Buffer): string => Buffer.from(x).toString("base64url");
+
+const signature = (secret: string, payload: string): Buffer =>
+  crypto.createHmac("sha256", crypto.createHmac("sha256", secret).update("mentor-links-v1").digest()).update(payload).digest();
+
+export function makeToken(secret: string, kind: TokenKind, id: string): string {
+  const payload = b64(`${kind}:${id}`);
+  return `${payload}.${b64(signature(secret, payload))}`;
+}
+
+/** The kind and id inside a token, or null when it is malformed or its signature is wrong. */
+export function readToken(secret: string, token: string): { kind: TokenKind; id: string } | null {
+  if (typeof token !== "string" || token.length > 400 || !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token)) return null;
+  const [payload, sig] = token.split(".");
+  const given = Buffer.from(sig, "base64url");
+  const want = signature(secret, payload);
+  if (given.length !== want.length || !crypto.timingSafeEqual(given, want)) return null;
+  const m = /^([mr]):(.{1,191})$/s.exec(Buffer.from(payload, "base64url").toString("utf8"));
+  return m ? { kind: m[1] as TokenKind, id: m[2] } : null;
+}
+
+/** The public address of the app (PUBLIC_URL, default http://localhost:5173), without a trailing slash. */
+export const publicUrl = (): string => (process.env.PUBLIC_URL?.trim() || "http://localhost:5173").replace(/\/+$/, "");
+
+/** The link to a mentor's own page: <PUBLIC_URL>/mentor/<token>. For the emails. */
+export async function mentorLink(db: Db, personId: string): Promise<string> {
+  return `${publicUrl()}/mentor/${makeToken(await getSecret(db), "m", personId)}`;
+}
+
+/** The link a request mail carries: <PUBLIC_URL>/mentor/r/<token>?a=accept|decline opens a page that asks (the answer is a POST there). For the emails. */
+export async function requestLink(db: Db, requestId: string, action: "accept" | "decline"): Promise<string> {
+  return `${publicUrl()}/mentor/r/${makeToken(await getSecret(db), "r", requestId)}?a=${action}`;
+}

@@ -5,8 +5,8 @@ Owner: Pablo (Drakit0). Framework-free TypeScript, like `caminos/`. The app impo
 ## What it does
 
 Every source of mentors (the organisers' kit, Nova Recruiter results, a university alumni export, a
-colegio de ingenieros list, a mentor's own answers) lands in one local SQLite store with its
-provenance. The pool normalises it so matching is cheap, says per person what is missing, completes
+colegio de ingenieros list, a mentor's own answers) lands in the team's MySQL database (tables
+prefixed `pool_`) with its provenance. The pool normalises it so matching is cheap, says per person what is missing, completes
 the missing part with the mentor (level B or C below), and hands `caminos` a clean `Mentor[]`.
 
 ```
@@ -39,8 +39,8 @@ same city, same language, career changers, students and recent graduates, anyone
 ## Contract with caminos
 
 `poolMentors()` returns `Mentor[]` exactly as `caminos/src/types.ts` defines it ("The mentor pool
-contract" in `caminos/README.md`). Until caminos is on `main`, `src/contract.ts` holds a copy of
-those types; when it lands, that file becomes a re-export. Mapping:
+contract" in `caminos/README.md`). `src/contract.ts` re-exports `Mentor`, `Stage` and `YearMonth` from `caminos/src/types.ts` and adds
+`PoolStage` and `PoolMentor`. Mapping:
 
 | Mentor field | From |
 |---|---|
@@ -84,9 +84,9 @@ no call without a booked time, and no call to a phone that came from a list.
   (an extension, letters) is `bad_phone`. It is stored as a `mentor` contact with legal basis
   `consent`. Lists never bring phones: the community and Nova importers ignore any phone column
   (`docs/DECISIONS.md`), so the only phone in the pool is the one the mentor gave when booking, and
-  `dueCalls` only returns a phone with source `mentor`. The booking's `source_record.raw` holds no
+  `dueCalls` only returns a phone with source `mentor`. The booking's `pool_source_record.raw` holds no
   phone. It goes on the
-  `enrichment` row as `scheduled_for` and `booked_at`; the status stays `open`. Events
+  `pool_enrichment` row as `scheduled_for` and `booked_at`; the status stays `open`. Events
   (`call_booked`, `call_rebooked`, `call_cancelled`) hold the enrichment id and the time, never the
   phone. One open booking per person: booking again moves it and replaces the phone.
 - **Channel-agnostic**: `phone` (a provider later) or `web_voice` (the browser, for the demo). This
@@ -119,10 +119,49 @@ no call without a booked time, and no call to a phone that came from a list.
 `npx tsx src/cli.ts calls` prints the number of due calls and their ids (no phones); `status` adds
 "calls booked: N, due now: M". `POOL_NOW` pins the clock: a date (midnight UTC) or a full ISO time.
 
+## Mentor pages (`/mentor/`)
+
+Server-rendered Spanish pages, product name "Routes", no accounts: a mentor opens a signed link from an email.
+`handleMentor(req, res)` (`src/web.ts`) serves everything under `/mentor/` and returns `false` for any other URL;
+`caminos/src/server.ts` calls it first. For working on the pages alone: `npm run dev:mentor` (127.0.0.1:5174,
+`POOL_PORT` and `POOL_HOST` override), and `npx tsx src/cli.ts link <personId>` prints a mentor's link (a secret: do
+not paste it anywhere public; set `PUBLIC_URL=http://127.0.0.1:5174` to point it at the dev server).
+
+| URL | What |
+|---|---|
+| `GET /mentor/<token>` | The person's page by state. Opted out: says so. Level B: what we know plus the three questions, prefilled (`POST /confirm` -> `confirmB`). Level C: what is missing, slots from `proposeSlots` (`POOL_CALL_WEEKENDS` honoured), phone and consent (`POST /book` -> `bookCompletionCall`, channel `web_voice`). Booked: the time, change or cancel; when `startCall` allows it, "Empezar llamada". Ready: thanks and a pause option (`POST /calls`) |
+| `POST /mentor/<token>/call/start`, `/call/turn`, `/call/finish`, `/call/confirm` | The browser call: `startCall`, `enrichTurn`, `finishEnrichment` (without a key, or if the API fails, the card is what the pool already knows, to edit by hand), `confirmEnrichment`. Voice is the Web Speech API (SpeechRecognition es-ES, speechSynthesis); the text box always works. The call page never shows the phone and never sends an enrichment id |
+| `GET /mentor/r/<token>?a=accept\|decline` | Asks "accept or decline?" with two buttons and changes nothing (mail scanners open every link in a mail before the person does). An answered request shows its answer, an opted-out mentor sees the opt-out page |
+| `POST /mentor/r/<token>/answer` | `a=accept` or `a=decline`: `setRequestStatus` on a pending request, then a thank-you (an answered request is never flipped by a second answer; an opted-out mentor cannot answer). Declining needs no reason |
+| `POST /mentor/<token>/optout`, `POST /mentor/r/<token>/optout` | `optOut` with origin `stop_link`. Every page has the "No quiero recibir más mensajes" button and one line saying who we are (an AI agent), where the data came from and how to opt out |
+
+Links (`src/links.ts`): `token = base64url("m:<personId>" or "r:<requestId>") + "." + base64url(HMAC-SHA256)`, signed with
+a key derived from the pool secret (`POOL_SECRET`, or the one in `pool_meta`; leave `POOL_SECRET` unset so the app and every
+laptop share the database's secret, or set the same value everywhere, or links and opt-outs stop matching). A wrong signature, a request token on a mentor route (or the reverse) or an unknown id is the same 404.
+They do not expire. For the teammate who sends the emails (both are async because the secret may be in the database):
+
+```ts
+import { mentorLink, requestLink } from "../pool/src/index";
+await mentorLink(db, personId);              // <PUBLIC_URL>/mentor/<token>
+await requestLink(db, requestId, "accept");  // <PUBLIC_URL>/mentor/r/<token>?a=accept   (or "decline")
+```
+
+Pages are escaped everywhere, POST bodies are limited to 64 KB and validated, responses carry a nonce-based CSP and
+`Referrer-Policy: no-referrer` (the token is in the URL). Nothing in a log holds a name, email or phone.
+
+For the app (`src/appApi.ts`): `sharedDb()` (one connection pool on `DATABASE_URL`), `mentorsForApp()` (`poolMentors`
+over it, cached 60 s and served stale while a new list is built in the background; a confirm or an opt-out from the pages
+drops the cache; `warmMentors()` fills it at start), `appMentors(kit)` (what the app matches against: the pool without people who
+opted out, or `kit` when the database is unreachable, the pool is empty or `POOL_DISABLED=1`) and `displayName(id)`: the kit's fictitious
+first name for a kit person, the first name of a mentor who confirmed their own profile, otherwise `null` (people who
+did not sign up appear only as counts).
+
 ## Rules this module enforces
 
-- Real data stays in `data/` (git-ignored): the store `data/pool/pool.sqlite`, community exports
-  `data/communities/`, saved Nova results `data/nova/`, the Claude cache `data/cache/pool/`.
+- Real people data lives in the team's MySQL database and under `data/` (git-ignored): community
+  exports `data/communities/`, saved Nova results `data/nova/`, the kit. Never in the repo. The pool
+  keeps nothing it needs at runtime in files, because the deployed container loses its files on every
+  deploy: the store, the Claude cache (`pool_cache`) and the opt-out secret (`pool_meta`) are tables.
 - Claude gets titles, descriptions, dates, areas, degrees and company kinds. Never a name, email,
   phone or company name of a person.
 - Merge two records only on a hard key: the same normalised email or phone, the same source key, or
@@ -133,7 +172,7 @@ no call without a booked time, and no call to a phone that came from a list.
   (also "... en Indra", "... at Indra"). A title or degree that looks like an email or phone is
   skipped by normalisation (counted as skipped).
 - A mentor's confirmed answers are written as given: an empty help list or topic clears the old value.
-- Opt-out is global: an HMAC of the normalised email (one secret, `POOL_SECRET`), checked at import
+- Opt-out is global: an HMAC of the normalised email (one secret: `POOL_SECRET`, or the one stored in `pool_meta`), checked at import
   (the row is skipped), at export (`optedOut`) and before any send. It survives deleting the person.
 - Every source records its legal basis: `synthetic` (kit and mock files), `consent` (the mentor's
   own answers), `community_agreement` (an export under a data agreement), `legitimate_interest`
@@ -159,44 +198,65 @@ no call without a booked time, and no call to a phone that came from a list.
 
 ```bash
 cd pool && npm install
+npm run db:local  # a local MySQL 9 in Docker (port 3307), for development and tests
 npm run mock     # synthetic community files into data/
 npm run ingest   # import every source found, normalise (Claude only if ANTHROPIC_API_KEY is set)
 npm run status   # counts by source, level and missing field, and booked calls (no names)
-npm run build    # typecheck + tests (no API key needed)
+npm run build    # typecheck + tests (the DB tests need the local MySQL; without one they are skipped, with a notice)
 npx tsx src/cli.ts calls             # booked calls due now: count and ids only, never a phone
 npx tsx src/cli.ts mentors 10        # ids, cities and current jobs of the first exported mentors
+npx tsx src/cli.ts link <personId>   # a mentor's page link (a secret)
+npm run dev:mentor                   # the mentor pages alone, http://127.0.0.1:5174/mentor/<token>
 npx tsx src/cli.ts optout <email>    # add an address to the opt-out list
 ```
 
-Needs Node 22.13 or later (`node:sqlite`). Environment (`.env.local`): `ANTHROPIC_API_KEY`,
-`POOL_SECRET` (any long random string; without it a local one is created in `data/pool/`).
+Needs Node 22.13 or later. Environment (`.env.local`): `DATABASE_URL` (`mysql://user:pass@host:port/db`),
+`ANTHROPIC_API_KEY`, `POOL_SECRET` (any long random string; without it one is generated once and kept in the
+database, so everyone who shares the database shares it). For a local database:
+
+```bash
+npm run db:local                      # docker start pool-mysql, or create it (root / pool-local, port 3307)
+docker exec pool-mysql mysql -uroot -ppool-local -e "CREATE DATABASE pool_dev"
+DATABASE_URL=mysql://root:pool-local@127.0.0.1:3307/pool_dev npm run ingest
+```
+
+The tables are created on the first connection (`src/schema.sql`, MySQL dialect, `CREATE TABLE IF NOT EXISTS`);
+later releases only add columns (`information_schema` check, `ALTER TABLE ... ADD COLUMN`), never drop. The tests
+create a throw-away database per test file on `POOL_TEST_DATABASE_URL` (default
+`mysql://root:pool-local@127.0.0.1:3307`) and drop it afterwards. Every function that touches the database is
+async: `const db = await openDb(); ...; await db.close()`. Inside `tx(db, async (db) => ...)` use the `db` the
+callback receives (a transaction is one connection).
 
 ## Where the data lives and how to share it
 
-Everything the pool reads or writes is under `data/` at the repo root, which git ignores:
+The pool's data is in the team's MySQL database on Railway (MySQL 9, project `nova-networking`), in tables
+prefixed `pool_` so they never collide with a teammate's tables. Files under `data/` (git-ignored) are only
+the inputs that `npm run ingest` reads on a laptop:
 
-| Path | What |
+| Where | What |
 |---|---|
-| `data/pool/pool.sqlite` | The store: people, sources, jobs, degrees, communities, mentor answers, bookings, requests, opt-outs, events |
-| `data/pool/secret` | The opt-out hashing secret, created on first use when `POOL_SECRET` is not set |
+| MySQL `pool_person`, `pool_source_record`, `pool_contact`, `pool_education`, `pool_stage`, `pool_community`, `pool_membership`, `pool_mentor_profile`, `pool_enrichment`, `pool_suppression`, `pool_request`, `pool_event` | The store: people, sources, jobs, degrees, communities, mentor answers, bookings, requests, opt-outs, events |
+| MySQL `pool_cache` | Claude answers, so a second ingest costs nothing |
+| MySQL `pool_meta` (`meta_key` 'secret') | The opt-out hashing secret when `POOL_SECRET` is not set |
 | `data/communities/*.csv` | Community exports (today the synthetic files from `npm run mock`, plus `team.csv`) |
 | `data/kit_hackathon_networking/` | The organisers' kit (unzip `resources/kit_hackathon_networking.zip`) |
-| `data/nova/*.json` | Saved Nova Recruiter results (none yet) |
-| `data/cache/pool/` | Claude answers, so a second ingest costs nothing |
+| `data/nova/*.json` | Saved Nova Recruiter results |
 
-Today the store holds only synthetic people (the kit and the mock files). To give a teammate the
-same pool:
+There is nothing to send a teammate: sharing the pool means connecting to the same database with
+`DATABASE_URL` (`railway variables --service MySQL`, after Mario adds you to the project; laptops use the
+public TCP proxy, the deployed app the private `MYSQL_URL`). TLS is on for every host except `127.0.0.1` and
+`localhost`; `POOL_DB_SSL=off|on|insecure` overrides it (`off` for Railway's private network, `insecure` for a
+proxy whose certificate does not verify). Railway's MySQL image has a self-signed certificate, so `*.railway.internal` hosts
+default to TLS without a certificate check; `POOL_DB_CA` (PEM text or a file path) verifies the chain against the server's CA
+instead (the host name is not checked: the image's certificate names none). To fill the database, one person runs it from a laptop that has the
+input files: unzip the kit into `data/`, then `cd pool && npm install && npm run mock && npm run ingest`. Ingest
+is idempotent and person ids are hashes of the source keys, so running it again changes nothing. With an
+`ANTHROPIC_API_KEY` the first ingest tags jobs and degrees (about 6 minutes, a few cents); the answers are cached
+in `pool_cache`, so nobody pays twice. Each statement is a round trip: against the remote proxy an ingest of a few
+hundred people takes minutes, not seconds.
 
-- **Rebuild it** (preferred, nothing leaves your laptop): pull the branch, unzip the kit into
-  `data/`, then `cd pool && npm install && npm run mock && npm run ingest`. The mock is seeded and
-  person ids are hashes of the source keys, so everyone gets the same people. With an
-  `ANTHROPIC_API_KEY` the first ingest tags jobs and degrees (about 6 minutes, a few cents).
-- **Or copy two things**: `data/pool/pool.sqlite` and `data/cache/pool/` into the same places on
-  their laptop, and use the same `POOL_SECRET` (or copy `data/pool/secret`) so opt-outs still match.
-  Send them privately (USB, a direct message), never through git.
-
-Once Nova profiles are in the store it holds real people's data: share it only inside the team, for
-the hackathon, and delete local copies after the event (`nova-data-rules`).
+Once Nova profiles are in the database it holds real people's data: share access only inside the team, for the
+hackathon, and delete it after the event (`nova-data-rules`).
 
 ## Environment and keys
 
@@ -204,12 +264,21 @@ All in `.env.local` at the repo root (git-ignored; the CLI loads it):
 
 - `ANTHROPIC_API_KEY`: normalisation (Haiku) and the level C conversation (Sonnet). Without it the
   pool works on raw values.
-- `POOL_SECRET`: any long random string for opt-out hashing; the same value on every laptop that
-  shares a store.
-- Optional paths and clock: `POOL_DB` (the store, default `data/pool/pool.sqlite`), `POOL_CACHE`
-  (default `data/cache/pool/`), `KIT_DIR` (default `data/kit_hackathon_networking/json`), `POOL_NOW`
+- `DATABASE_URL`: `mysql://user:pass@host:port/db`, the team's MySQL (Railway variables), or the local one.
+  `POOL_DB_SSL`: `off`, `on` or `insecure` (no certificate check); default on except `127.0.0.1` and `localhost`
+  (and `*.railway.internal` is not verified by default). `POOL_DB_CA`: the server's CA certificate, PEM text or a file path.
+  A connection that does not open in 5 seconds fails, and the app falls back to the kit.
+- `POOL_DISABLED=1`: the app ignores the pool and matches against the kit.
+- `POOL_SECRET`: any long random string for opt-out hashing. Optional, and better left unset: without it one is
+  generated once and stored in `pool_meta`, so every laptop and the deployed app that share the database share it.
+  If set, it must be the same on Railway and on every laptop (a different value on one side makes `cli link`
+  links 404 on the live app, and email opt-outs recorded on one side invisible to the other).
+- `POOL_TEST_DATABASE_URL`: the MySQL server the tests use (no database name; default
+  `mysql://root:pool-local@127.0.0.1:3307`).
+- `PUBLIC_URL`: the address the app is served at (default `http://localhost:5173`); mentor and request links are built on it.
+- Optional paths and clock: `KIT_DIR` (default `data/kit_hackathon_networking/json`), `POOL_NOW`
   (pins the clock for tests and rehearsals), `POOL_CALL_WEEKENDS=1` (weekend call slots, for the
-  Sunday demo).
+  Sunday demo), `POOL_PORT` and `POOL_HOST` (the dev server), `POOL_DEBUG=1` (the mentor pages log the full error message).
 - `FLUX_API_KEY`: Pablo's flux.ai key, available to the team if a feature needs it (ask Pablo for it
   privately). The pool does not use it, and profile data may not be sent to it without the team's
   agreement.

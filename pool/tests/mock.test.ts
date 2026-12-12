@@ -8,14 +8,14 @@ import { poolMentors } from "../src/mentors";
 import { generateMock, TEAM_FILE } from "../src/mock";
 import { kitExists, kitRows, KIT_DIR } from "../src/sources/kit";
 import { availableMappings, readMapping } from "../src/sources/table";
-import { memdb, tmpDir } from "./helpers";
+import { memdb, tmpDir, HAS_DB, dbIt } from "./helpers";
 
-function ingestMock(root: string) {
-  const db = memdb();
-  if (fs.existsSync(path.join(root, "data", "kit_hackathon_networking"))) importRows(db, kitRows(path.join(root, "data", "kit_hackathon_networking", "json")));
+async function ingestMock(root: string) {
+  const db = await memdb();
+  if (fs.existsSync(path.join(root, "data", "kit_hackathon_networking"))) await importRows(db, kitRows(path.join(root, "data", "kit_hackathon_networking", "json")));
   const { available, missing } = availableMappings(root);
   expect(missing).toEqual([]);
-  for (const m of available) importRows(db, readMapping(m, root).rows, [m.community]);
+  for (const m of available) await importRows(db, readMapping(m, root).rows, [m.community]);
   return db;
 }
 
@@ -42,7 +42,7 @@ describe("generateMock", () => {
     expect(read(a, "team.csv")).toContain("Teammate");
   });
 
-  it("the teammate's team.csv can carry a full trajectory, so the mentor shows for title and area origins", () => {
+  dbIt("the teammate's team.csv can carry a full trajectory, so the mentor shows for title and area origins", async () => {
     const root = tmpDir();
     generateMock(root, 42);
     const stages = JSON.stringify([
@@ -53,21 +53,21 @@ describe("generateMock", () => {
       path.join(root, "data", "communities", "team.csv"),
       `id,nombre,email,telefono,ciudad,titulacion,puesto_actual,tipo_empresa,area_actual,desde,trayectoria\nT1,Teammate,t@example.com,,Madrid,Grado en Ingenieria,Ingeniero,Empresa de defensa,Industria y energía,2021-03,"${stages.replaceAll('"', '""')}"\n`,
     );
-    const db = ingestMock(root);
-    const t = poolMentors(db).find((m) => m.stages.some((s) => s.title === "Ingeniero de estructuras"))!;
+    const db = await ingestMock(root);
+    const t = (await poolMentors(db)).find((m) => m.stages.some((s) => s.title === "Ingeniero de estructuras"))!;
     expect(t.stages.map((s) => s.title)).toEqual(["Analista", "Ingeniero de estructuras"]);
   });
 
-  it("writes new alumni (level C), demo-path alumni (complete) and colegiados (level C, no phone column)", () => {
+  dbIt("writes new alumni (level C), demo-path alumni (complete) and colegiados (level C, no phone column)", async () => {
     const root = tmpDir();
     generateMock(root);
-    const db = ingestMock(root);
-    const comps = allCompleteness(db);
+    const db = await ingestMock(root);
+    const comps = await allCompleteness(db);
     expect(comps).toHaveLength(8 + 8 + 10); // no kit in this root: no overlay rows
-    expect(get<{ n: number }>(db, "SELECT COUNT(*) AS n FROM membership WHERE community_id = 'colegio-ejemplo'")!.n).toBe(10);
+    expect((await get<{ n: number }>(db, "SELECT COUNT(*) AS n FROM pool_membership WHERE community_id = 'colegio-ejemplo'"))!.n).toBe(10);
     expect(comps.filter((c) => c.level === "C")).toHaveLength(18);
-    expect(get<{ n: number }>(db, "SELECT COUNT(*) AS n FROM contact WHERE kind = 'phone'")!.n).toBe(0);
-    const mentors = poolMentors(db);
+    expect((await get<{ n: number }>(db, "SELECT COUNT(*) AS n FROM pool_contact WHERE kind = 'phone'"))!.n).toBe(0);
+    const mentors = await poolMentors(db);
     expect(mentors).toHaveLength(8);
     expect(mentors.every((m) => m.stages.every((s) => s.area && s.sector && s.from) && m.stages.at(-1)!.to === null)).toBe(true);
     const fde = mentors.filter((m) => m.stages.at(-1)!.title === "Forward Deployed Engineer");
@@ -76,26 +76,26 @@ describe("generateMock", () => {
     expect(new Set(mentors.flatMap((m) => m.stages.map((s) => s.sector)))).toEqual(
       new Set(["Datos e IA", "Consultoría tecnológica", "Software y producto", "Consultoría estratégica", "Industria manufacturera", "Aeroespacial", "Motorsport", "Defensa", "Automoción"]),
     );
-    const newAlumni = all<{ title: string }>(db, "SELECT title FROM stage WHERE source = 'community:universidad-ejemplo' AND from_ym IS NULL");
+    const newAlumni = await all<{ title: string }>(db, "SELECT title FROM pool_stage WHERE source = 'community:universidad-ejemplo' AND from_ym IS NULL");
     expect(newAlumni.map((s) => s.title)).toContain("Forward Deployed Engineer");
     expect(newAlumni.map((s) => s.title)).toContain("Ingeniera de aerodinámica en una escudería de Fórmula 1");
   });
 
-  it.skipIf(!kitExists())("overlays about 20 kit people with the university, an example.com email and their first degree", () => {
+  it.skipIf(!kitExists() || !HAS_DB)("overlays about 20 kit people with the university, an example.com email and their first degree", async () => {
     const root = tmpDir();
     const kit = path.join(root, "data", "kit_hackathon_networking", "json");
     fs.mkdirSync(kit, { recursive: true });
     for (const f of ["respuestas.json", "historial_laboral.json"]) fs.copyFileSync(path.join(KIT_DIR, f), path.join(kit, f));
     generateMock(root);
-    const db = ingestMock(root);
-    expect(get<{ n: number }>(db, "SELECT COUNT(*) AS n FROM person")!.n).toBe(200 + 8 + 8 + 10);
-    const overlaid = all<{ person_id: string }>(db, "SELECT person_id FROM source_record WHERE source = 'community:universidad-ejemplo' AND person_id IN (SELECT person_id FROM source_record WHERE source = 'kit')");
+    const db = await ingestMock(root);
+    expect((await get<{ n: number }>(db, "SELECT COUNT(*) AS n FROM pool_person"))!.n).toBe(200 + 8 + 8 + 10);
+    const overlaid = await all<{ person_id: string }>(db, "SELECT person_id FROM pool_source_record WHERE source = 'community:universidad-ejemplo' AND person_id IN (SELECT person_id FROM pool_source_record WHERE source = 'kit')");
     expect(overlaid).toHaveLength(20);
     const id = overlaid[0].person_id;
-    expect(get(db, "SELECT university FROM education WHERE person_id = ? AND source = 'community:universidad-ejemplo'", id)).toMatchObject({ university: "Universidad Ejemplo" });
-    expect(get<{ value: string }>(db, "SELECT value FROM contact WHERE person_id = ?", id)!.value).toMatch(/@example\.com$/);
-    const end = get<{ end_year: number }>(db, "SELECT end_year FROM education WHERE person_id = ? AND source = 'community:universidad-ejemplo'", id)!.end_year;
-    const firstJob = get<{ from_ym: string }>(db, "SELECT from_ym FROM stage WHERE person_id = ? AND source = 'kit' AND ord = 1", id)!.from_ym;
+    expect(await get(db, "SELECT university FROM pool_education WHERE person_id = ? AND source = 'community:universidad-ejemplo'", id)).toMatchObject({ university: "Universidad Ejemplo" });
+    expect((await get<{ value: string }>(db, "SELECT value FROM pool_contact WHERE person_id = ?", id))!.value).toMatch(/@example\.com$/);
+    const end = (await get<{ end_year: number }>(db, "SELECT end_year FROM pool_education WHERE person_id = ? AND source = 'community:universidad-ejemplo'", id))!.end_year;
+    const firstJob = (await get<{ from_ym: string }>(db, "SELECT from_ym FROM pool_stage WHERE person_id = ? AND source = 'kit' AND ord = 1", id))!.from_ym;
     expect(end).toBe(Number(firstJob.slice(0, 4)) - 1);
   });
 });
