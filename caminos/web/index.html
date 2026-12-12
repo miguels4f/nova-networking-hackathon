@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="es">
+<html lang="en">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -106,12 +106,12 @@
 <body>
 <div class="entry" id="entry">
   <section class="entry-card" aria-labelledby="entryTitle">
-    <h1 id="entryTitle">Encuentra a quien ya hizo tu camino</h1>
-    <p class="lead">Entra con tu cuenta de Google y cuéntanos adónde quieres llegar.</p>
+    <h1 id="entryTitle">Find someone who has already walked your path</h1>
+    <p class="lead">Sign in with your Google account and tell us where you want to get to.</p>
     <div id="gis" hidden></div>
     <button class="gbtn" id="demoBtn" type="button" hidden>
       <svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.5 5.8c4.4-4.1 7.1-10.1 7.1-17.5z"/><path fill="#FBBC05" d="M10.5 28.7A14.5 14.5 0 0 1 9.5 24c0-1.6.3-3.2.8-4.7l-7.9-6.1A24 24 0 0 0 0 24c0 3.9.9 7.5 2.6 10.8l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.5-5.8c-2.1 1.4-4.9 2.3-8.4 2.3-6.3 0-11.6-4.1-13.5-9.8l-7.9 6.1C6.5 42.6 14.6 48 24 48z"/></svg>
-      <span id="demoBtnText">Continuar con Google (demo)</span>
+      <span id="demoBtnText">Continue with Google (demo)</span>
     </button>
     <p class="demo" id="entryNote" role="status" hidden></p>
   </section>
@@ -120,23 +120,23 @@
   <header class="top">
     <span class="avatar" aria-hidden="true">R</span>
     <div class="title"><b>Routes</b><span class="k" id="whoText"></span></div>
-    <button type="button" id="profileBtn" aria-expanded="false">Lo que sé de ti</button>
-    <button type="button" id="signOut">Salir</button>
+    <button type="button" id="profileBtn" aria-expanded="false">What I know about you</button>
+    <button type="button" id="signOut">Sign out</button>
   </header>
-  <div class="profile" id="profile" hidden><p class="note">Aún nada.</p></div>
+  <div class="profile" id="profile" hidden><p class="note">Nothing yet.</p></div>
   <div class="chat" id="chat" aria-live="polite"></div>
   <div class="composer">
     <div class="actions">
-      <button class="primary" id="start">Empezar</button>
-      <button class="primary" id="voice" hidden title="Conversación por voz con ElevenLabs y Claude">🎙️ Hablar con el agente</button>
-      <button id="routesNow" hidden>Ver mis caminos</button>
-      <button id="end" hidden>Terminar y ver mis caminos</button>
-      <button id="again" hidden>Nueva conversación</button>
+      <button class="primary" id="start">Start</button>
+      <button class="primary" id="voice" hidden title="Voice conversation with ElevenLabs and Claude">🎙️ Talk to the agent</button>
+      <button id="routesNow" hidden>See my routes</button>
+      <button id="end" hidden>Finish and see my routes</button>
+      <button id="again" hidden>New conversation</button>
     </div>
     <div class="bar">
-      <button class="mic" id="mic" disabled title="Hablar">🎤</button>
-      <input type="text" id="text" placeholder="Escribe aquí" disabled maxlength="500" />
-      <button class="primary" id="send" disabled>Enviar</button>
+      <button class="mic" id="mic" disabled title="Speak">🎤</button>
+      <input type="text" id="text" placeholder="Type here" disabled maxlength="500" />
+      <button class="primary" id="send" disabled>Send</button>
     </div>
     <p class="note" id="mode"></p>
   </div>
@@ -162,11 +162,11 @@ async function post(url, data) {
   if (auth) headers.authorization = "Bearer " + auth.token;
   const r = await fetch(url, { method: "POST", headers, body: JSON.stringify(data) });
   const j = await r.json().catch(() => ({}));
-  if (r.status === 401 && !url.startsWith("/api/auth/")) { signOut("Tu sesión ha caducado. Vuelve a entrar."); throw new Error("sesión caducada"); }
+  if (r.status === 401 && !url.startsWith("/api/auth/")) { signOut("Your session has expired. Please sign in again."); throw new Error("session expired"); }
   if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
   return j;
 }
-const fail = (e) => { $("mode").textContent = "Algo ha fallado: " + e.message + ". Vuelve a intentarlo."; };
+const fail = (e) => { $("mode").textContent = "Something went wrong: " + e.message + ". Please try again."; };
 
 // Voice: the browser's Web Speech API (Chrome, Edge, Safari). Text always works as a fallback.
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -175,13 +175,13 @@ function speak(text) {
   if (!("speechSynthesis" in window)) return;
   speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(text);
-  u.lang = "es-ES";
-  const v = speechSynthesis.getVoices().find((x) => x.lang.startsWith("es"));
+  u.lang = "en-US";
+  const v = speechSynthesis.getVoices().find((x) => x.lang.startsWith("en"));
   if (v) u.voice = v;
   speechSynthesis.speak(u);
 }
 // The seeker decides when they have finished: recording keeps going through pauses and hesitations
-// until they press "■ Parar". If the browser ends the session on its own (long silence), it restarts
+// until they press "■ Stop". If the browser ends the session on its own (long silence), it restarts
 // and keeps what was already said.
 let stopRequested = false, sentWhileListening = false;
 // Stop recording and throw away what was heard (the text was already sent, or the chat is busy/over).
@@ -197,7 +197,7 @@ function listen() {
   $("mic").classList.add("on"); $("mic").textContent = "■ Parar";
   const session = () => {
     const r = new SR();
-    r.lang = "es-ES"; r.continuous = true; r.interimResults = true; r.maxAlternatives = 1;
+    r.lang = "en-US"; r.continuous = true; r.interimResults = true; r.maxAlternatives = 1;
     r.onresult = (e) => {
       if (stopRequested && sentWhileListening) return;
       empty = 0;
@@ -210,7 +210,7 @@ function listen() {
       if (++empty > 3) blocked = true;   // silence is fine, but never spin forever
       if (!stopRequested && !blocked) { rec = session(); try { rec.start(); return; } catch {} }
       rec = null; $("mic").classList.remove("on"); $("mic").textContent = "🎤";
-      if (denied) $("mode").textContent = "No puedo usar el micrófono. Revisa el permiso del navegador o escribe tu respuesta.";
+      if (denied) $("mode").textContent = "I cannot use the microphone. Check the browser permission or type your answer.";
       if (sentWhileListening) { sentWhileListening = false; return; }  // already sent with "Enviar"
       answer();   // sends what is in the box: the transcript plus any edits typed while recording
     };
@@ -234,12 +234,12 @@ function addRich(html) {
   return d;
 }
 
-const LABELS = { currentRole: "Hoy", sector: "Sector", education: "Estudios", city: "Ciudad", dislikes: "Lo que no le gusta", motivation: "Qué quiere cambiar",
-  likes: "Le gusta", worries: "Lo que le frena", avoidSectors: "No quiere", constraints: "Limitaciones",
-  destinationHint: "Destino en mente", question: "Su pregunta", insights: "Lo que importa" };
-const DRIVER_LABELS = { personas: "Trato con gente", reto_intelectual: "Reto intelectual", construir: "Construir cosas",
-  ayudar: "Ayudar a personas", creatividad: "Trabajo creativo", organizar: "Organizar", liderar: "Liderar",
-  vender: "Vender y negociar", analizar: "Analizar datos", ensenar: "Enseñar", autonomia: "Autonomía", estabilidad: "Estabilidad" };
+const LABELS = { currentRole: "Today", sector: "Sector", education: "Studies", city: "City", dislikes: "What they dislike", motivation: "What they want to change",
+  likes: "What they like", worries: "What holds them back", avoidSectors: "Does not want", constraints: "Limits",
+  destinationHint: "Destination in mind", question: "Their question", insights: "What matters" };
+const DRIVER_LABELS = { personas: "Dealing with people", reto_intelectual: "Intellectual challenge", construir: "Building things",
+  ayudar: "Helping people", creatividad: "Creative work", organizar: "Organising", liderar: "Leading",
+  vender: "Selling and negotiating", analizar: "Analysing data", ensenar: "Teaching", autonomia: "Autonomy", estabilidad: "Stability" };
 const chips = (items, label) => items
   .sort((a, b) => b.score - a.score)
   .map((r) => `<span class="chip ${r.score > 0 ? "pos" : "neg"}" title="${esc(r.evidence)}">${r.score > 0 ? "+".repeat(r.score) : "−".repeat(-r.score)} ${esc(label(r.key))}</span>`)
@@ -247,11 +247,11 @@ const chips = (items, label) => items
 function showProfile(p) {
   const ws = p.workStyle || { drivers: [], disciplines: [] };
   const style = ws.drivers.length + ws.disciplines.length
-    ? `<div><b>Personalidad laboral (pasa el ratón para ver sus palabras)</b>${chips(ws.drivers, (k) => DRIVER_LABELS[k] || k)}${chips(ws.disciplines, (k) => k)}</div>` : "";
+    ? `<div><b>Work personality (hover to see their words)</b>${chips(ws.drivers, (k) => DRIVER_LABELS[k] || k)}${chips(ws.disciplines, (k) => k)}</div>` : "";
   const rows = Object.entries(LABELS)
     .map(([k, label]) => [label, Array.isArray(p[k]) ? p[k].join(", ") : p[k]])
     .filter(([, v]) => v);
-  $("profile").innerHTML = style + rows.map(([l, v]) => `<div><b>${esc(l)}</b>${esc(v)}</div>`).join("") || '<p class="note">Aún nada.</p>';
+  $("profile").innerHTML = style + rows.map(([l, v]) => `<div><b>${esc(l)}</b>${esc(v)}</div>`).join("") || '<p class="note">Nothing yet.</p>';
 }
 
 let endNow = false;
@@ -263,7 +263,7 @@ async function turn() {
   history.push({ role: "agent", text: r.reply });
   add("agent", r.reply); speak(r.reply);
   intake = r.intake; showProfile(intake);
-  $("mode").textContent = (r.mode === "claude" ? "Conversación con Claude" : "Sin Claude: guion fijo de preguntas") + ` · sesión ${r.session}`;
+  $("mode").textContent = (r.mode === "claude" ? "Conversation with Claude" : "Without Claude: fixed script of questions") + ` · session ${r.session}`;
   setBusy(false);
   $("end").hidden = false; $("routesNow").hidden = true;
   if (r.done) explore();
@@ -273,7 +273,7 @@ async function turn() {
 function explore() {
   phase = "explore"; setBusy(false);
   $("end").hidden = true; $("routesNow").hidden = true; $("start").hidden = true; $("voice").hidden = true; $("again").hidden = false;
-  $("text").placeholder = "Pregúntame lo que quieras: qué es un puesto, cómo se llega…";
+  $("text").placeholder = "Ask me anything: what a job is, how people get there...";
   showCaminos();
 }
 
@@ -294,38 +294,38 @@ function setBusy(busy, finished = false) {
 }
 
 async function showCaminos() {
-  const wait = add("agent", "Déjame buscar a gente que empezó donde estás tú…"); wait.classList.add("typing");
+  const wait = add("agent", "Let me look for people who started where you are..."); wait.classList.add("typing");
   let its;
   try { its = await post("/api/caminos", { intake }); }
-  catch (e) { wait.classList.remove("typing"); wait.textContent = "No he podido buscar tus caminos ahora mismo (" + e.message + "). Pulsa «Ver mis caminos» para reintentarlo."; $("routesNow").hidden = false; return; }
+  catch (e) { wait.classList.remove("typing"); wait.textContent = "I could not look for your routes right now (" + e.message + "). Tap \"See my routes\" to try again."; $("routesNow").hidden = false; return; }
   wait.classList.remove("typing");
   wait.textContent = its.length
-    ? `He encontrado ${its.length === 1 ? "un camino" : its.length + " caminos"} de gente que empezó donde estás tú. Cada persona llegó a su manera. Pulsa un camino y te digo con quién hablar; si un puesto no te suena, pulsa sobre él o pregúntame.`
-    : "Todavía no he encontrado a nadie que saliera de donde estás tú. Cuéntame más o pregúntame lo que quieras.";
+    ? `I found ${its.length === 1 ? "one route" : its.length + " routes"} from people who started where you are. Each person got there in their own way. Tap a route and I will tell you who to talk to; if a job is unfamiliar, tap it or ask me.`
+    : "I have not found anyone yet who left where you are. Tell me more or ask me anything.";
   if (!its.length) return;
   shownRoutes = its;
   const block = addRich(`<div class="cards">${its.map((it, i) => `
     <div class="card" data-i="${i}">
       <div class="route-head">
-        <span class="node from"><small>Desde, como tú</small>${esc(intake.currentRole || "tu puesto")}</span>
+        <span class="node from"><small>From, like you</small>${esc(intake.currentRole || "your job")}</span>
         <span class="arrow">➜</span>
-        <span class="node to" data-ask="${esc(it.destination)}"><small>Destino sugerido</small>${esc(it.destination)}</span>
+        <span class="node to" data-ask="${esc(it.destination)}"><small>Suggested destination</small>${esc(it.destination)}</span>
       </div>
-      <div><b>${it.count} de ${it.base}</b> <span class="k">personas que empezaron donde estás tú acabaron aquí, cada una por su camino</span></div>
-      ${it.fit && it.fit.why.length ? `<div class="fit">Encaja contigo: ${esc(it.fit.why.join(" · "))}</div>` : ""}
+      <div><b>${it.count} of ${it.base}</b> <span class="k">people who started where you are ended up here, each in their own way</span></div>
+      ${it.fit && it.fit.why.length ? `<div class="fit">Fits you: ${esc(it.fit.why.join(" · "))}</div>` : ""}
       <ul class="paths">${(it.paths || []).map((p) => `
         <li>
-          <b>${esc(p.firstName)}</b> <span class="k">${p.yearsToMove < 1 ? "llegó en menos de un año" : `tardó ${p.yearsToMove} años en llegar`} · lleva ${p.yearsSinceArrival < 1 ? "menos de un año" : p.yearsSinceArrival + " años"} allí${p.companyKind ? " · hoy en " + esc(p.companyKind) : ""}</span>
-          ${p.fit > 0 ? '<span class="fits">encaja contigo</span>' : ""}
+          <b>${esc(p.firstName)}</b> <span class="k">${p.yearsToMove < 1 ? "got there in under a year" : `took ${p.yearsToMove} years to get there`} · has been there ${p.yearsSinceArrival < 1 ? "under a year" : p.yearsSinceArrival + " years"}${p.companyKind ? " · today at " + esc(p.companyKind) : ""}</span>
+          ${p.fit > 0 ? '<span class="fits">fits you</span>' : ""}
           <div class="route">
-            <span data-ask="${esc(p.steps[0])}" class="node ${p.start.startsWith("mismo sector") ? "far" : "from"}"><small>${esc(p.start)}</small>${esc(p.steps[0])}</span>
+            <span data-ask="${esc(p.steps[0])}" class="node ${p.start.startsWith("same sector") ? "far" : "from"}"><small>${esc(p.start)}</small>${esc(p.steps[0])}</span>
             ${p.steps.slice(1, -1).map((t) => `<span class="arrow">→</span><span class="mid" data-ask="${esc(t)}">${esc(t)}</span>`).join("")}
-            ${p.steps.length > 1 ? `<span class="arrow">➜</span><span class="node to" data-ask="${esc(p.steps[p.steps.length - 1])}"><small>Hoy</small>${esc(p.steps[p.steps.length - 1])}</span>` : ""}
+            ${p.steps.length > 1 ? `<span class="arrow">➜</span><span class="node to" data-ask="${esc(p.steps[p.steps.length - 1])}"><small>Today</small>${esc(p.steps[p.steps.length - 1])}</span>` : ""}
           </div>
         </li>`).join("")}
       </ul>
-      ${it.count > (it.paths || []).length ? `<div class="k">y ${it.count - it.paths.length} más</div>` : ""}
-      <div class="k" style="margin-top:6px">Mediana: ${it.medianYearsToMove} años de transición · ${it.directJumps} de ${it.count} sin pasos intermedios · ${it.recentCount} en los últimos 3 años. Pulsa para ver con quién hablar.</div>
+      ${it.count > (it.paths || []).length ? `<div class="k">and ${it.count - it.paths.length} more</div>` : ""}
+      <div class="k" style="margin-top:6px">Median: ${it.medianYearsToMove} years of transition · ${it.directJumps} of ${it.count} with no intermediate steps · ${it.recentCount} in the last 3 years. Tap to see who to talk to.</div>
     </div>`).join("")}</div>`);
   block.querySelectorAll(".card").forEach((c) => c.onclick = (e) => {
     if (e.target.closest("[data-ask]")) return; // a job chip is a question to the agent instead
@@ -341,20 +341,20 @@ async function showMentors() {
   try { await mentorsFor(chosen); } finally { pending = false; }
 }
 async function mentorsFor(chosen) {
-  add("seeker", `Me interesa ${chosen.destination}. ¿Con quién puedo hablar?`);
-  const wait = add("agent", "Busco quién te lo puede contar mejor…"); wait.classList.add("typing");
+  add("seeker", `I am interested in ${chosen.destination}. Who can I talk to?`);
+  const wait = add("agent", "I am looking for who can tell you best..."); wait.classList.add("typing");
   let ms;
   try { ms = await post("/api/mentors", { intake, destination: chosen.destination, bridge: chosen.bridge?.title, claude: true }); }
-  catch (e) { wait.classList.remove("typing"); wait.textContent = "No he podido buscar mentores ahora mismo (" + e.message + "). Vuelve a pulsar el camino."; return; }
+  catch (e) { wait.classList.remove("typing"); wait.textContent = "I could not look for mentors right now (" + e.message + "). Tap the route again."; return; }
   wait.classList.remove("typing");
-  wait.textContent = ms.length ? `Para llegar a ${chosen.destination}, estas personas hicieron un camino parecido al que buscas:` : `Ahora mismo no hay nadie disponible para hablar de ${chosen.destination}.`;
+  wait.textContent = ms.length ? `To get to ${chosen.destination}, these people took a path similar to the one you are looking for:` : `Right now nobody is available to talk about ${chosen.destination}.`;
   if (!ms.length) return;
   const block = addRich(ms.map((m, i) => `
     <div class="mentor">
-      <b>${esc(m.firstName)}</b> <span class="k">llegó hace ${m.yearsSinceArrival} años${m.now ? " · hoy en " + esc(m.now) : ""}</span>
+      <b>${esc(m.firstName)}</b> <span class="k">arrived ${m.yearsSinceArrival} years ago${m.now ? " · today at " + esc(m.now) : ""}</span>
       <div class="path">${m.path.map(esc).join(" → ")}</div>
-      <ul class="reasons">${m.reasons.map((r) => `<li title="Dato del perfil: ${esc(r.field)}">${esc(r.text)}</li>`).join("")}</ul>
-      <button type="button" class="ask-intro" data-i="${i}">Pedirle una charla</button>
+      <ul class="reasons">${m.reasons.map((r) => `<li title="Profile data: ${esc(r.field)}">${esc(r.text)}</li>`).join("")}</ul>
+      <button type="button" class="ask-intro" data-i="${i}">Ask for a chat</button>
     </div>`).join(""));
   const dest = chosen;
   block.querySelectorAll(".ask-intro").forEach((b) => b.onclick = async () => {
@@ -367,24 +367,24 @@ async function mentorsFor(chosen) {
 // Step 4 of IDEA.md: the agent writes to the mentor in the seeker's name. Here it is only a draft:
 // nothing is sent. The question box is the seeker's own words, carried as is.
 async function draftFor(m, dest) {
-  add("seeker", `Quiero hablar con ${m.firstName}.`);
-  const wait = add("agent", `Preparo el email para ${m.firstName}…`); wait.classList.add("typing");
+  add("seeker", `I would like to talk to ${m.firstName}.`);
+  const wait = add("agent", `I am preparing the email for ${m.firstName}...`); wait.classList.add("typing");
   let d;
   try { d = await post("/api/draft", { intake, destination: dest.destination, bridge: dest.bridge?.title, mentorId: m.id, reasons: m.reasons }); }
-  catch (e) { wait.classList.remove("typing"); wait.textContent = "No he podido preparar el email ahora mismo (" + e.message + "). Vuelve a pulsar «Pedirle una charla»."; return; }
+  catch (e) { wait.classList.remove("typing"); wait.textContent = "I could not prepare the email right now (" + e.message + "). Tap \"Ask for a chat\" again."; return; }
   wait.classList.remove("typing");
   wait.textContent = d.question
-    ? `Este es el email que le escribiría a ${d.to}. Tu pregunta va tal cual la dijiste; puedes cambiarla aquí.`
-    : `Este es el email que le escribiría a ${d.to}. Falta tu pregunta: escríbela con tus palabras, le llegará tal cual.`;
+    ? `This is the email I would write to ${d.to}. Your question goes exactly as you said it; you can change it here.`
+    : `This is the email I would write to ${d.to}. Your question is missing: write it in your own words and it will arrive exactly as you wrote it.`;
   const card = addRich(`
     <div class="draft">
-      <div class="k">Borrador · no se envía todavía</div>
-      <div class="subject"><span class="k">Asunto:</span> ${esc(d.subject)}</div>
+      <div class="k">Draft · not sent yet</div>
+      <div class="subject"><span class="k">Subject:</span> ${esc(d.subject)}</div>
       <div class="body">${esc(d.top)}</div>
-      <label class="k" for="q-${m.id}">Su pregunta para ti, tal cual la escribió:</label>
-      <textarea id="q-${m.id}" rows="3" maxlength="500" placeholder="¿Qué te gustaría preguntarle?">${esc(d.question)}</textarea>
+      <label class="k" for="q-${m.id}">Your question for them, exactly as you wrote it:</label>
+      <textarea id="q-${m.id}" rows="3" maxlength="500" placeholder="What would you like to ask them?">${esc(d.question)}</textarea>
       <div class="body">${esc(d.bottom)}</div>
-      <button type="button" class="primary" disabled title="En esta demo no se envía nada">Enviar (aún no disponible)</button>
+      <button type="button" class="primary" disabled title="Nothing is sent in this demo">Send (not available yet)</button>
     </div>`);
   card.querySelector("textarea").oninput = (e) => { intake.question = e.target.value; };
 }
@@ -396,7 +396,7 @@ function loadVoiceLib() {
   if (window.ElevenLabsClient) return Promise.resolve();
   return new Promise((ok, ko) => {
     const sc = document.createElement("script"); sc.src = "/vendor/elevenlabs-client.js";
-    sc.onload = ok; sc.onerror = () => ko(new Error("no se pudo cargar el cliente de voz")); document.head.appendChild(sc);
+    sc.onload = ok; sc.onerror = () => ko(new Error("could not load the voice client")); document.head.appendChild(sc);
   });
 }
 // One extraction at a time; if a turn arrives meanwhile, run once more with the latest transcript.
@@ -417,12 +417,12 @@ async function syncVoice(end = false) {
 async function startVoice() {
   $("voice").hidden = true; $("start").hidden = true; $("routesNow").hidden = true; setBusy(true);
   voiceLive = true; finishing = false; endPending = false;
-  $("mode").textContent = "Conectando… (el navegador te pedirá el micrófono)";
+  $("mode").textContent = "Connecting... (the browser will ask for the microphone)";
   try {
     await navigator.mediaDevices.getUserMedia({ audio: true });
     await loadVoiceLib();
     const s = await post("/api/voice/start", {});
-    if (!s.ready) throw new Error("la voz natural no está configurada");
+    if (!s.ready) throw new Error("natural voice is not configured");
     conv = await ElevenLabsClient.Conversation.startSession({
       signedUrl: s.signedUrl,
       dynamicVariables: s.dynamicVariables,
@@ -443,7 +443,7 @@ async function startVoice() {
           }
         }
       },
-      onModeChange: ({ mode }) => { $("mode").textContent = mode === "speaking" ? "El agente habla (puedes interrumpirle)" : "Te escucho…"; },
+      onModeChange: ({ mode }) => { $("mode").textContent = mode === "speaking" ? "The agent is speaking (you can interrupt)" : "I am listening..."; },
       onDisconnect: () => finishVoice(),
       onError: (m) => fail(new Error(String(m))),
     });
@@ -453,10 +453,10 @@ async function startVoice() {
 async function finishVoice() {
   if (!voiceLive || finishing) return;
   finishing = true; voiceLive = false; conv = null; $("end").hidden = true;
-  $("mode").textContent = "Conversación terminada. Preparando tus caminos…";
+  $("mode").textContent = "Conversation finished. Preparing your routes...";
   await syncVoice(true);
   if (history.some((t) => t.role === "seeker")) explore();
-  else $("again").hidden = false, $("mode").textContent = "La llamada se cortó antes de empezar. Pulsa «Nueva conversación» para volver a intentarlo.";
+  else $("again").hidden = false, $("mode").textContent = "The call dropped before it started. Tap \"New conversation\" to try again.";
 }
 $("voice").onclick = startVoice;
 
@@ -473,25 +473,25 @@ async function ask(q) {
     const r = await post("/api/ask", { question: q, history: guideHistory.slice(-20), intake, routes, sessionId });
     ad.textContent = r.answer;
     guideHistory.push({ role: "user", text: q }, { role: "guide", text: r.answer });
-  } catch (e) { ad.textContent = "No he podido responder: " + e.message; }
+  } catch (e) { ad.textContent = "I could not answer: " + e.message; }
   ad.classList.remove("typing"); pending = false; setBusy(false); $("text").focus();
   ad.scrollIntoView({ block: "nearest" });
 }
 document.addEventListener("click", (e) => {
   const el = e.target.closest("[data-ask]");
-  if (el && phase === "explore") { e.preventDefault(); ask(`¿Qué es «${el.dataset.ask}»? ¿Cómo se llega ahí desde donde estoy?`); }
+  if (el && phase === "explore") { e.preventDefault(); ask(`What is «${el.dataset.ask}»? How do I get there from where I am?`); }
 });
 $("profileBtn").onclick = () => {
   const open = $("profile").hidden; $("profile").hidden = !open; $("profileBtn").setAttribute("aria-expanded", String(open));
 };
-$("routesNow").onclick = () => { add("seeker", "Enséñame mis caminos"); explore(); };
+$("routesNow").onclick = () => { add("seeker", "Show me my routes"); explore(); };
 
 $("start").onclick = () => { $("start").hidden = true; turn(); };
 $("end").onclick = () => { if (conv) return conv.endSession(); endNow = true; $("end").hidden = true; turn(); };
 $("again").onclick = () => {
   dropRecording();
   sessionId = crypto.randomUUID(); history = []; endNow = false; chosen = null; phase = "interview"; shownRoutes = []; guideHistory = [];
-  $("chat").innerHTML = ""; $("again").hidden = true; $("text").placeholder = "Escribe aquí";
+  $("chat").innerHTML = ""; $("again").hidden = true; $("text").placeholder = "Type here";
   loadSeeker().then(() => { $("routesNow").hidden = true; if (voiceOn) { $("voice").hidden = false; setBusy(false); } else turn(); });
 };
 let voiceOn = false;
@@ -500,21 +500,21 @@ async function loadSeeker() {
     const f = await post("/api/seeker", {});
     const n = f.sessions.filter((s) => s.turns > 1).length;
     voiceOn = !!f.voice; $("voice").hidden = !voiceOn || history.length > 0;
-    if (n) { showProfile(f.profile); intake = f.profile; $("start").textContent = "Seguir hablando"; $("routesNow").hidden = false; }
+    if (n) { showProfile(f.profile); intake = f.profile; $("start").textContent = "Keep talking"; $("routesNow").hidden = false; }
     if (!$("chat").children.length) add("agent", n
-      ? `Hola de nuevo. Hemos hablado ${n} ${n === 1 ? "vez" : "veces"} y me acuerdo de lo que me contaste. ¿Seguimos hablando, o prefieres ver ya tus caminos?`
-      : "Hola, soy tu agente de Routes. Te haré unas preguntas, sin prisa, para conocerte. Después te enseño los caminos reales de gente que empezó donde estás tú, y con quién hablar. Puedes preguntarme cualquier duda por el camino.");
+      ? `Hi again. We have talked ${n} ${n === 1 ? "time" : "times"} and I remember what you told me. Shall we keep talking, or would you rather see your routes now?`
+      : "Hi, I am your Routes agent. I will ask you a few questions, without hurry, to get to know you. Then I will show you the real paths of people who started where you are, and who to talk to. You can ask me anything along the way.");
   } catch (e) { fail(e); }
 }
 $("send").onclick = answer;
 $("text").onkeydown = (e) => { if (e.key === "Enter") answer(); };
 $("mic").onclick = listen;
-if (!SR) $("mode").textContent = "Este navegador no reconoce voz: escribe las respuestas.";
+if (!SR) $("mode").textContent = "This browser does not recognise speech: type your answers.";
 
 // --- Entry screen: Google Sign In (GIS) when the server has GOOGLE_CLIENT_ID, demo mode otherwise ---
 function enterInterview() {
   const first = (auth.account.name || auth.account.email || "").split(" ")[0];
-  $("whoText").textContent = auth.account.demo ? "Modo demo · sin cuenta de Google" : `${first} · ${auth.account.email}`;
+  $("whoText").textContent = auth.account.demo ? "Demo mode · no Google account" : `${first} · ${auth.account.email}`;
   $("entry").hidden = true; document.querySelector("main").hidden = false;
   loadSeeker();
   $("start").focus();
@@ -527,8 +527,8 @@ async function signIn(url, data) {
     if (r.account.demo) store.set("caminos.demoId", r.account.seekerId);
     enterInterview();
   } catch (e) {
-    entryNote("No se ha podido entrar: " + e.message + ". Vuelve a intentarlo.", true);
-    $("demoBtn").disabled = false; $("demoBtnText").textContent = "Continuar con Google (demo)";
+    entryNote("Could not sign in: " + e.message + ". Please try again.", true);
+    $("demoBtn").disabled = false; $("demoBtnText").textContent = "Continue with Google (demo)";
   }
 }
 // Sign out (or an expired session): forget the token and reload to a clean entry screen.
@@ -544,7 +544,7 @@ function entryNote(text, error = false) {
 }
 function demoMode(note) { $("gis").hidden = true; $("demoBtn").hidden = false; entryNote(note); }
 $("demoBtn").onclick = () => {
-  $("demoBtn").disabled = true; $("demoBtnText").textContent = "Entrando…";
+  $("demoBtn").disabled = true; $("demoBtnText").textContent = "Signing in...";
   signIn("/api/auth/demo", { demoId: store.get("caminos.demoId") });
 };
 $("signOut").onclick = () => signOut();
@@ -556,16 +556,16 @@ async function startEntry() {
   try { msg = sessionStorage.getItem("caminos.msg"); sessionStorage.removeItem("caminos.msg"); } catch {}
   let cfg = { googleClientId: "" };
   try { cfg = await (await fetch("/api/config")).json(); } catch {}
-  if (!cfg.googleClientId) demoMode("Modo demo: no se conecta con Google (falta GOOGLE_CLIENT_ID).");
+  if (!cfg.googleClientId) demoMode("Demo mode: not connected to Google (GOOGLE_CLIENT_ID is missing).");
   else {
     $("gis").hidden = false;
     const s = document.createElement("script");
     s.src = "https://accounts.google.com/gsi/client"; s.async = true;
     s.onload = () => {
       google.accounts.id.initialize({ client_id: cfg.googleClientId, callback: (r) => signIn("/api/auth/google", { credential: r.credential }) });
-      google.accounts.id.renderButton($("gis"), { type: "standard", theme: "outline", size: "large", text: "continue_with", shape: "pill", locale: "es", width: 320 });
+      google.accounts.id.renderButton($("gis"), { type: "standard", theme: "outline", size: "large", text: "continue_with", shape: "pill", locale: "en", width: 320 });
     };
-    s.onerror = () => demoMode("No se ha podido cargar Google. Modo demo.");
+    s.onerror = () => demoMode("Could not load Google. Demo mode.");
     document.head.appendChild(s);
   }
   if (msg) entryNote(msg, true);

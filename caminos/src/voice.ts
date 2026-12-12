@@ -3,13 +3,13 @@ import { voicePrompt } from "./claude";
 import { asidesText, type SeekerFile } from "./interview";
 
 // Natural voice conversation via ElevenLabs Agents. ElevenLabs runs listening, turn-taking,
-// interruptions and the Spanish voice; the brain is Claude with our interviewer prompt
+// interruptions and the voice; the brain is Claude with our interviewer prompt
 // (voicePrompt). The browser talks to ElevenLabs directly with a signed URL from our server, so
 // the API key never reaches the page. The profile is extracted by our server, apart from the
 // conversation (extractProfile in claude.ts).
 //
 // Keys in .env.local: ELEVENLABS_API_KEY, ELEVENLABS_AGENT_ID (written by `npm run voice:setup`),
-// optional ELEVENLABS_VOICE_ID (a Spanish voice from the ElevenLabs voice library) and
+// optional ELEVENLABS_VOICE_ID (an English voice from the ElevenLabs voice library) and
 // ELEVENLABS_LLM (defaults to claude-opus-5-5; claude-sonnet-5-5 answers faster).
 
 const API = "https://api.elevenlabs.io/v1/convai";
@@ -30,10 +30,10 @@ export function agentConfig() {
   const tts: Record<string, string> = { model_id: "eleven_flash_v2_5" };
   if (process.env.ELEVENLABS_VOICE_ID) tts.voice_id = process.env.ELEVENLABS_VOICE_ID;
   return {
-    name: "Routes: entrevista",
+    name: "Routes: interview",
     conversation_config: {
       agent: {
-        language: "es",
+        language: "en",
         first_message: "{{primer_mensaje}}",
         prompt: {
           prompt: voicePrompt(),
@@ -43,7 +43,7 @@ export function agentConfig() {
         dynamic_variables: {
           dynamic_variable_placeholders: {
             primer_mensaje: FIRST_TIME,
-            contexto_previo: "Es su primera conversación.",
+            contexto_previo: "This is their first conversation.",
           },
         },
       },
@@ -53,7 +53,7 @@ export function agentConfig() {
 }
 
 const FIRST_TIME =
-  "Hola, soy un agente que te ayuda a encontrar a gente que ya hizo el cambio que buscas. Para empezar, háblame un poco de ti: quién eres, a qué te dedicas y cómo has llegado hasta aquí.";
+  "Hi, I'm an agent that helps you find people who already made the change you are looking for. To start, tell me a bit about yourself: who you are, what you do and how you got here.";
 
 /** Creates the agent, or updates it when ELEVENLABS_AGENT_ID is set. Returns its id. */
 export async function setupAgent(): Promise<string> {
@@ -68,25 +68,25 @@ export async function setupAgent(): Promise<string> {
 
 // Only what the agent needs to pick up the thread (sent to ElevenLabs as part of the prompt).
 const spoken = (p: SeekerFile["profile"]) => ({
-  hoy: p.currentRole, noLeGusta: p.dislikes, leGusta: p.likes, quiereCambiar: p.motivation, leFrena: p.worries,
-  destinoEnMente: p.destinationHint, ideas: p.insights,
-  motivaciones: (p.workStyle?.drivers ?? []).map((d) => `${d.key} ${d.score > 0 ? "+" : ""}${d.score}`),
-  disciplinas: (p.workStyle?.disciplines ?? []).map((d) => `${d.key} ${d.score > 0 ? "+" : ""}${d.score}`),
+  today: p.currentRole, dislikes: p.dislikes, likes: p.likes, wantsToChange: p.motivation, holdsThemBack: p.worries,
+  destinationInMind: p.destinationHint, ideas: p.insights,
+  motivations: (p.workStyle?.drivers ?? []).map((d) => `${d.key} ${d.score > 0 ? "+" : ""}${d.score}`),
+  disciplines: (p.workStyle?.disciplines ?? []).map((d) => `${d.key} ${d.score > 0 ? "+" : ""}${d.score}`),
 });
 
 /** Per-conversation values: the opening line and what earlier sessions told us. */
 export function dynamicVariables(f: SeekerFile) {
   const past = f.sessions.filter((s) => s.turns.length > 1);
   const asides = asidesText(f, 6);
-  const panel = asides ? ` Dudas que te ha preguntado en el chat:\n${asides}` : "";
-  if (!past.length) return { primer_mensaje: FIRST_TIME, contexto_previo: `Es su primera conversación.${panel}` };
+  const panel = asides ? ` Questions they asked you in the chat:\n${asides}` : "";
+  if (!past.length) return { primer_mensaje: FIRST_TIME, contexto_previo: `This is their first conversation.${panel}` };
   const p = f.profile;
-  const known = [p.currentRole && `trabaja como ${p.currentRole}`, p.dislikes && `no le gusta ${p.dislikes}`, p.motivation && `quiere ${p.motivation}`]
+  const known = [p.currentRole && `you work as ${p.currentRole}`, p.dislikes && `you do not like ${p.dislikes}`, p.motivation && `you want ${p.motivation}`]
     .filter(Boolean)
     .join("; ");
   return {
-    primer_mensaje: `Hola de nuevo. La última vez me contaste que ${known || "estabas pensando en cambiar"}. ¿Qué ha cambiado o qué has pensado desde entonces?`,
-    contexto_previo: `La persona vuelve (sesiones anteriores: ${past.length}, la última el ${past.at(-1)!.startedAt.slice(0, 10)}). Lo que sabemos: ${JSON.stringify(spoken(p))}. No vuelvas a preguntar lo que ya sabes; profundiza o actualiza.${panel}`,
+    primer_mensaje: `Hi again. Last time you told me that ${known || "you were thinking about changing"}. What has changed, or what have you been thinking, since then?`,
+    contexto_previo: `The person is coming back (earlier sessions: ${past.length}, the last one on ${past.at(-1)!.startedAt.slice(0, 10)}). What we know: ${JSON.stringify(spoken(p))}. Do not ask again what you already know; go deeper or update.${panel}`,
   };
 }
 
@@ -97,9 +97,9 @@ export async function signedUrl(): Promise<string> {
 
 /** `npm run voice:setup`: create or update the agent and save its id in .env.local. */
 export async function setupCli(envFile: string) {
-  if (!process.env.ELEVENLABS_API_KEY) throw new Error("Falta ELEVENLABS_API_KEY en .env.local");
+  if (!process.env.ELEVENLABS_API_KEY) throw new Error("ELEVENLABS_API_KEY is missing in .env.local");
   const had = process.env.ELEVENLABS_AGENT_ID;
   const id = await setupAgent();
   if (!had) fs.appendFileSync(envFile, `\nELEVENLABS_AGENT_ID=${id}\n`);
-  console.log(had ? `Agente ${id} actualizado.` : `Agente ${id} creado y guardado en ${envFile}.`);
+  console.log(had ? `Agent ${id} updated.` : `Agent ${id} created and saved in ${envFile}.`);
 }

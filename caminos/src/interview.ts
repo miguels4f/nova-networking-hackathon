@@ -12,7 +12,7 @@ import { emptyWorkStyle, mergeWorkStyle, workStyleFromTalk, type WorkStyle } fro
 // unavailable, and the mapping from profile to Seeker.
 
 export type Intake = {
-  currentRole: string; // job today, or "estudiante de X"
+  currentRole: string; // job today, or "student of X"
   sector: string; // one of the pool's sectors, "" if unknown
   education: string;
   city: string;
@@ -73,7 +73,7 @@ export function recordAside(f: SeekerFile, sessionId: string, q: string, a: stri
 export function asidesText(f: SeekerFile, max = 10): string {
   return (f.asides ?? [])
     .slice(-max)
-    .map((x) => `- Preguntó: «${x.q}». Le respondiste: «${x.a}»`)
+    .map((x) => `- They asked: «${x.q}». You answered: «${x.a}»`)
     .join("\n");
 }
 
@@ -139,37 +139,37 @@ export function mergeProfile(prior: Intake, next: Partial<Intake>): Intake {
 // Fixed script, used only when Claude is unavailable. One question per field.
 
 export const SCRIPT: { field: keyof Intake; ask: string }[] = [
-  { field: "currentRole", ask: "Hola, soy un agente que te ayuda a encontrar a gente que ya hizo el cambio que buscas. Para empezar, háblame un poco de ti: quién eres, a qué te dedicas y cómo has llegado hasta aquí." },
-  { field: "dislikes", ask: "¿Qué es lo que no te gusta de tu situación ahora mismo?" },
-  { field: "motivation", ask: "¿Y qué te gustaría que cambiara?" },
-  { field: "education", ask: "¿Qué estudiaste?" },
-  { field: "city", ask: "¿En qué ciudad vives?" },
-  { field: "likes", ask: "Piensa en tu día a día: ¿qué te da energía? Por ejemplo tratar con gente, resolver problemas difíciles, construir cosas, ayudar a alguien, crear, organizar o analizar números." },
-  { field: "worries", ask: "¿Qué es lo que más te frena o te preocupa del cambio?" },
-  { field: "avoidSectors", ask: "¿Hay algún sector al que no quieras ir?" },
-  { field: "constraints", ask: "¿Tienes alguna limitación? Por ejemplo tiempo para formarte, sueldo mínimo o no mudarte." },
-  { field: "destinationHint", ask: "¿Tienes ya en mente un puesto o un sector? Si no, no pasa nada." },
-  { field: "question", ask: "Última: si pudieras hacerle una pregunta a alguien que ya hizo tu cambio, ¿cuál sería?" },
+  { field: "currentRole", ask: "Hi, I'm an agent that helps you find people who already made the change you are looking for. To start, tell me a bit about yourself: who you are, what you do and how you got here." },
+  { field: "dislikes", ask: "What is it that you do not like about your situation right now?" },
+  { field: "motivation", ask: "And what would you like to change?" },
+  { field: "education", ask: "What did you study?" },
+  { field: "city", ask: "Which city do you live in?" },
+  { field: "likes", ask: "Think about your day to day: what gives you energy? For example dealing with people, solving hard problems, building things, helping someone, creating, organising or analysing numbers." },
+  { field: "worries", ask: "What holds you back or worries you most about the change?" },
+  { field: "avoidSectors", ask: "Is there any sector you do not want to go into?" },
+  { field: "constraints", ask: "Do you have any limits? For example time to train, a minimum salary or not moving." },
+  { field: "destinationHint", ask: "Do you already have a job or a sector in mind? If not, that is fine." },
+  { field: "question", ask: "Last one: if you could ask someone who already made your change one question, what would it be?" },
 ];
-export const SCRIPT_DONE = "Gracias. Ya tengo lo que necesito: te enseño los caminos de gente que salió de donde estás tú.";
+export const SCRIPT_DONE = "Thank you. I have what I need: I will show you the paths of people who left where you are now.";
 
 // Words people say -> the kit's sector names. Only used by the fixed script.
 const SECTOR_WORDS: Record<string, string[]> = {
-  "Finanzas y seguros": ["banca", "banco", "seguros", "finanzas", "inversion", "contable"],
-  "Salud": ["enfermer", "medic", "hospital", "farmac", "sanidad", "clinica", "salud"],
-  "Tecnología": ["software", "tecnolog", "programa", "desarroll", "datos", "informatic", "startup"],
-  "Educación": ["profesor", "maestr", "docente", "colegio", "educacion", "ensenanza"],
-  "Hostelería, turismo y ocio": ["hotel", "restaura", "turismo", "hosteleria", "camarer", "cocin"],
-  "Derecho y consultoría": ["abogad", "derecho", "legal", "consultor", "juridic"],
-  "Marketing y RR. HH.": ["marketing", "recursos humanos", "rrhh", "seleccion", "comunicacion"],
-  "Retail y moda": ["tienda", "retail", "moda", "dependient", "comercio"],
-  "Construcción e inmobiliaria": ["arquitect", "construccion", "obra", "inmobiliari"],
-  "Industria y energía": ["industria", "fabrica", "energia", "ingenier", "planta"],
-  "Sector público y tercer sector": ["funcionari", "ayuntamiento", "ong", "administracion publica", "publico"],
-  "Cultura, medios y diseño": ["disen", "periodis", "cultura", "medios", "audiovisual", "editorial"],
-  "Ciencia e investigación": ["investiga", "laboratorio", "ciencia", "biolog", "quimic"],
-  "Logística": ["logistic", "almacen", "transporte", "reparto"],
-  "Agroalimentación": ["agricult", "aliment", "agro", "campo"],
+  "Finanzas y seguros": ["banking", "bank", "insurance", "finance", "accountant", "banca", "banco", "seguros", "finanzas", "inversion", "contable"],
+  "Salud": ["nurse", "doctor", "medical", "hospital", "pharmac", "health", "enfermer", "medic", "hospital", "farmac", "sanidad", "clinica", "salud"],
+  "Tecnología": ["tech", "developer", "programm", "data", "software", "tecnolog", "programa", "desarroll", "datos", "informatic", "startup"],
+  "Educación": ["teacher", "school", "teaching", "education", "profesor", "maestr", "docente", "colegio", "educacion", "ensenanza"],
+  "Hostelería, turismo y ocio": ["hospitality", "tourism", "waiter", "chef", "restaurant", "hotel", "restaura", "turismo", "hosteleria", "camarer", "cocin"],
+  "Derecho y consultoría": ["lawyer", "consult", "legal", "abogad", "derecho", "legal", "consultor", "juridic"],
+  "Marketing y RR. HH.": ["human resources", "recruit", "communication", "marketing", "recursos humanos", "rrhh", "seleccion", "comunicacion"],
+  "Retail y moda": ["shop", "fashion", "sales assistant", "tienda", "retail", "moda", "dependient", "comercio"],
+  "Construcción e inmobiliaria": ["architect", "construction", "real estate", "arquitect", "construccion", "obra", "inmobiliari"],
+  "Industria y energía": ["manufactur", "factory", "energy", "engineer", "industria", "fabrica", "energia", "ingenier", "planta"],
+  "Sector público y tercer sector": ["civil servant", "public sector", "ngo", "council", "funcionari", "ayuntamiento", "ong", "administracion publica", "publico"],
+  "Cultura, medios y diseño": ["design", "journalis", "media", "culture", "disen", "periodis", "cultura", "medios", "audiovisual", "editorial"],
+  "Ciencia e investigación": ["research", "laboratory", "science", "scientist", "investiga", "laboratorio", "ciencia", "biolog", "quimic"],
+  "Logística": ["logistic", "warehouse", "transport", "logistic", "almacen", "transporte", "reparto"],
+  "Agroalimentación": ["agricultur", "food", "farm", "agricult", "aliment", "agro", "campo"],
 };
 
 /** Sectors named in a free answer, limited to the ones the pool has. */
@@ -195,7 +195,7 @@ export function scriptTurn(
     return Array.isArray(v) ? v.length === 0 : !v;
   });
   // Nothing missing: one open question about what changed, kept as an insight.
-  if (steps.length === 0) steps.push({ field: "insights", ask: "Hola de nuevo. ¿Qué ha cambiado o qué has pensado desde la última vez?" });
+  if (steps.length === 0) steps.push({ field: "insights", ask: "Hi again. What has changed, or what have you been thinking, since last time?" });
   const fresh = emptyIntake();
   const answers = history.filter((t) => t.role === "seeker").map((t) => t.text.trim());
   answers.forEach((a, i) => {
@@ -211,14 +211,14 @@ export function scriptTurn(
   const next = steps[answers.length];
   if (wantsToEnd || !next) return { reply: SCRIPT_DONE, done: true, intake };
   const returning = steps.length < SCRIPT.length && steps[0].field !== "insights";
-  const ask = returning ? next.ask.replace(/^Hola, soy un agente[^.]*\. Para empezar, /, "") : next.ask;
-  return { reply: (answers.length === 0 && returning ? "Hola de nuevo. Me faltan un par de cosas. " : "") + ask, done: false, intake };
+  const ask = returning ? next.ask.replace(/^Hi, I'm an agent[^.]*\. To start, /, "") : next.ask;
+  return { reply: (answers.length === 0 && returning ? "Hi again. I am missing a couple of things. " : "") + ask, done: false, intake };
 }
 
 /** The interview's profile as a Seeker for discover() and matchMentors(). */
 export function toSeeker(partial: Partial<Intake>): Seeker {
   const intake = { ...emptyIntake(), ...partial };
-  const role = intake.currentRole.replace(/^(soy|trabajo (como|de|en)|estudio)\s+/i, "").trim();
+  const role = intake.currentRole.replace(/^(i am|i'm|i work (as|in|at|for)|i study|soy|trabajo (como|de|en)|estudio)\s+(an?\s+)?/i, "").trim();
   return {
     origin: {
       title: role || undefined,
@@ -230,12 +230,12 @@ export function toSeeker(partial: Partial<Intake>): Seeker {
     avoidSectors: intake.avoidSectors,
     question: intake.question || undefined,
     about: [
-      intake.motivation && `Le mueve: ${intake.motivation}`,
-      intake.worries && `Le frena: ${intake.worries}`,
-      intake.likes && `Le gusta: ${intake.likes}`,
-      intake.dislikes && `No le gusta: ${intake.dislikes}`,
-      intake.constraints && `Límites: ${intake.constraints}`,
-      intake.insights?.length && `Lo que importa: ${intake.insights.join("; ")}`,
+      intake.motivation && `What drives them: ${intake.motivation}`,
+      intake.worries && `What holds them back: ${intake.worries}`,
+      intake.likes && `They like: ${intake.likes}`,
+      intake.dislikes && `They dislike: ${intake.dislikes}`,
+      intake.constraints && `Limits: ${intake.constraints}`,
+      intake.insights?.length && `What matters: ${intake.insights.join("; ")}`,
     ].filter(Boolean).join("\n") || undefined,
     workStyle: intake.workStyle,
   };

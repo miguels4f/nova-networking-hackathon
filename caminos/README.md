@@ -2,6 +2,14 @@
 
 Owner: Miguel. Framework-free TypeScript module; the app imports `caminos/src/index.ts`.
 
+## Language
+
+The Routes agent and the standalone page speak English (decided Sat 12 Dec): every prompt in `src/claude.ts`, the fixed script,
+the glossary, the intro email, the UI copy, and the speech recognition and synthesis (`en-US`). The kit data stays in Spanish
+(job titles, sectors, company kinds, free text, mentors' own words): it is never translated, reasons quote it letter by letter
+in its original language, and keyword lists that read it keep their Spanish words next to the English ones. After changing
+the voice prompt, run `npm run voice:setup` to update the ElevenLabs agent (it is not run automatically).
+
 ## What it does
 
 1. **Discover (`discover`)**: from where the seeker is today (job title, sector, or degree), find the
@@ -30,9 +38,9 @@ The page opens on the entry card (prototype v1 "Mínima"). With `GOOGLE_CLIENT_I
 Google's own button (Google Identity Services); the browser sends Google's ID token to `POST /api/auth/google`,
 `src/auth.ts` checks it with Google's tokeninfo endpoint (audience, issuer, expiry, verified email) and the seeker
 id becomes `g-<Google sub>`. Without a client id, or when Google's script does not load, the card shows a demo
-button and says "Modo demo"; the demo id (`demo-<random>`) stays in the browser so a returning demo user keeps
+button and says "Demo mode"; the demo id (`demo-<random>`) stays in the browser so a returning demo user keeps
 their sessions. Both return a session token (HMAC, 7 days; secret `SESSION_SECRET` or random per server start),
-and `/api/seeker` and `/api/turn` take the seeker id only from that token. "Salir" signs out.
+and `/api/seeker` and `/api/turn` take the seeker id only from that token. "Sign out" signs out.
 
 Google client id: Google Cloud console > APIs & Services > Credentials > Create credentials > OAuth client ID >
 Web application; Authorised JavaScript origins: `http://localhost:5173` and `http://localhost`. Put it in the
@@ -77,7 +85,7 @@ With ElevenLabs keys the page shows «🎙️ Hablar con el agente»: a real spo
 turn-taking and interruptions, instead of the browser's push-to-talk.
 
 - **Who does what.** ElevenLabs runs the call: speech recognition, turn-taking, interruptions and
-  the Spanish voice (`eleven_flash_v2_5`). Its brain is Claude (`ELEVENLABS_LLM`, default
+  the voice (`eleven_flash_v2_5`; the agent language is `en`). Its brain is Claude (`ELEVENLABS_LLM`, default
   `claude-opus-5-5`, reasoning effort low), driven by our interviewer prompt (`voicePrompt()` in
   `src/claude.ts`: the same rules as the text interview, without the JSON). That Claude call is
   billed by ElevenLabs, not by our Anthropic key.
@@ -89,7 +97,7 @@ turn-taking and interruptions, instead of the browser's push-to-talk.
   server) and two dynamic variables: `primer_mensaje` (a returning seeker is greeted with what
   they said last time) and `contexto_previo` (their earlier profile, injected into the prompt).
 - **Set-up (once):** put `ELEVENLABS_API_KEY` in `.env.local`, optionally `ELEVENLABS_VOICE_ID` (a
-  Spanish voice from their library), then run `npm run voice:setup`. It creates the agent and writes
+  English voice from their library), then run `npm run voice:setup`. It creates the agent and writes
   `ELEVENLABS_AGENT_ID` to `.env.local`; run it again after changing the prompt.
 - Without those keys nothing changes: the browser-voice interview above is the fallback.
 - Checked: unit tests and the page flow with a mocked ElevenLabs client (transcript, interruption

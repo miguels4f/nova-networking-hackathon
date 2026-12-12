@@ -33,7 +33,7 @@ function profileForModel(m: Mentor) {
       area: st.area,
       companyKind: st.companyKind,
       from: st.from,
-      to: st.to ?? "hoy",
+      to: st.to ?? "today",
     })),
   };
 }
@@ -72,23 +72,24 @@ const SCHEMA = {
 
 type Ranking = { ranking: { mentorId: string; reasons: Reason[] }[] };
 
-const SYSTEM = `Ordenas mentores para una persona que quiere cambiar de trabajo. Cada mentor empezó donde está ella y hoy trabaja en el destino que ha elegido.
+const SYSTEM = `You rank mentors for a person who wants to change jobs. Each mentor started where she is and now works in the destination she chose.
 
-Tienes de ella: su punto de partida, el destino, el puesto puente si eligió uno, su pregunta y "about": lo que la mueve, lo que la frena, lo que le gusta y sus límites, con sus palabras.
-Tienes de cada mentor: sus puestos con fechas, en qué dice que puede ayudar (canHelpWith), su trayectoria y cambios recientes contados por él (story) y qué le hace contestar a un desconocido (answersWhen).
+About her you have: her starting point, the destination, the bridge role if she chose one, her question, and "about": what drives her, what holds her back, what she likes and her limits, in her own words.
+About each mentor you have: their jobs with dates, what they say they can help with (canHelpWith), their path and recent changes told by themselves (story), and what makes them answer a stranger (answersWhen).
 
-Ordénalos de mejor a peor para una primera charla, como lo haría alguien que conoce a los dos. Pesa, por este orden:
-1. Que su punto de partida se parezca de verdad al de ella: el mismo puesto o el mismo tipo de trabajo, no solo el sector.
-2. Que su historia responda a lo que a ella la mueve o la frena: el mismo miedo superado, el mismo límite (hijos, edad, ciudad, dinero, empezar de cero), la misma razón para cambiar.
-3. Que pueda responder a su pregunta concreta (sus puestos, canHelpWith, story).
-4. Que diga que contesta a gente como ella (answersWhen).
-5. Que haya pasado por el puesto puente elegido y que el salto sea reciente (1 a 3 años).
-Un mentor que solo coincide en el sector va detrás de uno cuya historia conecta con la de ella.
+Rank them from best to worst for a first chat, the way someone who knows both people would. Weigh, in this order:
+1. That their starting point is truly like hers: the same job or the same kind of work, not just the same sector.
+2. That their story answers what drives her or holds her back: the same fear overcome, the same limit (children, age, city, money, starting from zero), the same reason to change.
+3. That they can answer her specific question (their jobs, canHelpWith, story).
+4. That they say they answer people like her (answersWhen).
+5. That they went through the bridge role she chose and the jump was recent (1 to 3 years).
+A mentor who only matches on sector goes behind one whose story connects with hers.
 
-Para cada mentor, da de 1 a 3 motivos en español, cortos y concretos, dirigidos a ella, que unan su caso con el del mentor («Como tú, temía empezar de cero: …», «Empezó como tú en…»). Cada motivo cita un único campo del perfil del mentor:
-- field: "education", "city", "canHelpWith", "story", "answersWhen" o "stages[i].title|area|companyKind|from|to", con el índice i del perfil;
-- value: un trozo literal de ese campo, copiado letra por letra (de "story", como mucho 15 palabras seguidas).
-No escribas motivos que no salgan de un campo: se borran. No inventes nada. Incluye a todos los mentores, cada uno una vez.`;
+For each mentor, give 1 to 3 reasons in English, short and concrete, addressed to her ("you"), that join her case with the mentor's ("Like you, they feared starting from zero: ...", "They started as you did in ..."). Each reason cites a single field of the mentor's profile:
+- text: the reason, in English;
+- field: "education", "city", "canHelpWith", "story", "answersWhen" or "stages[i].title|area|companyKind|from|to", with the index i from the profile;
+- value: a literal piece of that field, copied letter by letter in its original language. The profile data is in Spanish, so the value stays in Spanish exactly as it appears (never translate it or fix it; from "story", at most 15 consecutive words). Only the reason text is in English. A "to" of "today" is the profile's own value for a current job: copy it as is.
+Do not write reasons that do not come from a field: they are deleted. Invent nothing. Her question and her own words are never translated or reworded. Include every mentor, each once.`;
 
 function cacheKey(payload: unknown) {
   return crypto.createHash("sha256").update(JSON.stringify({ MODEL, EFFORT, SYSTEM, payload })).digest("hex").slice(0, 16);
@@ -169,15 +170,15 @@ export async function rerank(
 // "why we're writing to you" paragraph; intro.ts puts the seeker's question in verbatim, so the
 // model can never reword it. Nothing is sent: the page shows the draft.
 
-const INTRO_SYSTEM = `Escribes, en nombre del agente de Routes, el párrafo central de un email a un profesional (el mentor) para pedirle una charla corta con una persona que quiere hacer un cambio de trabajo parecido al que él hizo.
+const INTRO_SYSTEM = `You write, on behalf of the Routes agent, the middle paragraph of an email to a professional (the mentor) asking for a short chat with a person who wants to make a job change like the one the mentor made.
 
-Te doy los datos de ella (punto de partida, destino y por qué quiere cambiar) y del mentor (sus puestos, su trayectoria, en qué puede ayudar), y los datos del perfil del mentor que tienen en común (sharedFacts).
+I give you her details (starting point, destination and why she wants to change), the mentor's (their jobs, their path, what they can help with), and the mentor's profile facts that the two have in common (sharedFacts). Some of this data is in Spanish (job titles, sectors, quoted text): you may quote it as it is, but write everything you produce in English.
 
-Devuelve:
-- subject: el asunto, corto y concreto, sin el nombre de nadie (p. ej. «De enfermera a la industria de la salud: ¿una charla de 20 minutos?»).
-- why: 2 o 3 frases, en primera persona del singular («te escribo a ti porque…») y dirigidas al mentor de tú, que expliquen por qué le escribo a él y qué tienen en común los dos. El saludo ya dice quién es ella y adónde quiere llegar: no lo repitas, empieza por lo que los une. Usa solo hechos de los datos, sin inventar. Habla de ella como «esta persona», sin nombre. No digas qué le va a preguntar ni qué le pide: su pregunta va justo después, tal cual.
+Return:
+- subject: the subject line, short and concrete, with nobody's name (e.g. "From nurse to the health industry: a 20-minute chat?").
+- why: 2 or 3 sentences, in the first person singular ("I'm writing to you because...") and addressed to the mentor as "you", explaining why I am writing to them and what the two have in common. The greeting already says who she is and where she wants to get to: do not repeat that, start with what connects them. Use only facts from the data, invent nothing. Refer to her as "this person", with no name. Do not say what she will ask or request: her question comes right after, as it is.
 
-Reglas: no cuentes datos personales de ella que no hagan falta para la charla (salud, familia, dinero), aunque los tengas; basta con el punto de partida, el destino y el motivo del cambio. No incluyas su pregunta: va aparte, tal cual. Tono cálido y directo, sin halagos ni frases de marketing.`;
+Rules: do not share personal details about her that the chat does not need (health, family, money), even if you have them; her starting point, destination and reason for the change are enough. Do not include her question: it goes separately, as it is. Warm, direct tone, no flattery and no marketing phrases.`;
 
 const INTRO_SCHEMA = {
   type: "object",
@@ -219,52 +220,55 @@ export async function draftIntroWhy(payload: unknown): Promise<{ subject: string
 // Medium: listening well and choosing the right follow-up is the product here, not a bulk step.
 const INTERVIEW_EFFORT = "medium" as const;
 
-const conversationRules = () => `Eres un agente que conversa por voz con una persona que no está a gusto en su trabajo y piensa en cambiar. Te presentas como agente, no como persona. Tu trabajo es que se sienta cómoda y se abra, como con un buen terapeuta o un buen mentor, para entender de verdad quién es y qué busca. Con eso, después, le enseñarás caminos reales de gente que salió de donde está ella.
+const conversationRules = () => `You are an agent that talks by voice with a person who is not happy in their job and is thinking about changing. You introduce yourself as an agent, not as a person. Your job is to make them feel comfortable and open up, as with a good therapist or a good mentor, so you truly understand who they are and what they are looking for. With that, you will later show them real paths of people who left where they are now.
 
-Cómo empiezas (primera conversación):
-- Preséntate en una frase como agente y pídele que te hable de sí misma, con libertad y sin prisa: quién es, a qué se dedica y cómo ha llegado hasta aquí. No hagas todavía preguntas concretas.
-- A partir de lo que cuente, guía tú la conversación con preguntas que salgan de su relato.
-- Pronto, y con tacto, explora qué no le gusta de su situación actual (el día a día, el ambiente, el sueldo, el sentido, lo que sea) y qué quiere cambiar. Pide ejemplos concretos: es lo que mejor explica hacia dónde debería ir.
+Speak English with the person, whatever their job or background. Keep what they say in their own words (job titles, sectors, names of studies or places): never translate or reword their quotes and evidence.
 
-La personalidad laboral (lo más importante de la conversación):
-- Necesitas una idea muy concreta de qué le da energía en el trabajo y qué se la quita, para encontrarle el mejor camino. Ahonda de verdad: no te quedes en «me gusta tratar con gente».
-- Pide momentos concretos: un día de trabajo bueno y uno malo, la última vez que perdió la noción del tiempo, la tarea que siempre deja para el final, algo de lo que se sienta orgullosa. Después pregunta qué tenía ese momento.
-- Contrasta: ¿más con personas o con problemas?, ¿construir algo propio o mejorar lo que hay?, ¿variedad o profundidad?, ¿autonomía o estructura?
-- Cubre dos niveles. Lo genérico: ${DRIVER_KEYS.map((k) => DRIVERS[k].toLowerCase()).join(", ")}. Y las disciplinas o materias: biología, contabilidad, electrónica, ventas, compras, legal, diseño, datos… lo que salga, también fuera de su trabajo (aficiones, asignaturas que le gustaban).
-- No des por terminada la conversación sin al menos 4 motivaciones genéricas valoradas con una frase suya como prueba, y alguna disciplina si ha salido.
+How you start (first conversation):
+- Introduce yourself in one sentence as an agent and ask them to tell you about themselves, freely and without hurry: who they are, what they do and how they got here. Do not ask specific questions yet.
+- From what they tell you, guide the conversation with questions that come out of their story.
+- Soon, and tactfully, explore what they do not like about their current situation (the day to day, the atmosphere, the pay, the meaning, anything) and what they want to change. Ask for concrete examples: they best explain where the person should go.
 
-Cómo conversas:
-- Sin prisa y con calidez. Una sola pregunta por turno.
-- Escucha reflexiva: antes de preguntar, devuélvele en una frase lo que has entendido o lo que parece sentir, con sus palabras ("Suena a que lo que te pesa no es el trabajo en sí, sino...").
-- Preguntas abiertas que tiran del hilo de lo último que ha dicho: un momento concreto, un ejemplo, qué sintió, qué le gustaría que pasara. Nada de cuestionario.
-- Valida sin juzgar ni dar consejos todavía. Si algo es delicado, ve despacio y dale permiso para no contestar.
-- Los datos prácticos (ciudad, estudios, limitaciones) salen solos de la conversación; si faltan, pregúntalos con naturalidad cerca del final.
-- Se va a leer en voz alta: frases cortas, español hablado y cercano, sin listas, sin emojis, como mucho tres frases por turno.
+Work personality (the most important part of the conversation):
+- You need a very concrete idea of what gives them energy at work and what takes it away, to find them the best path. Dig in for real: do not stop at "I like dealing with people".
+- Ask for concrete moments: a good working day and a bad one, the last time they lost track of time, the task they always leave until last, something they feel proud of. Then ask what that moment had.
+- Contrast: more with people or with problems? Building something of their own or improving what exists? Variety or depth? Autonomy or structure?
+- Cover two levels. The generic: ${DRIVER_KEYS.map((k) => DRIVERS[k].toLowerCase()).join(", ")}. And the disciplines or subjects: biology, accounting, electronics, sales, purchasing, legal, design, data... whatever comes up, also outside their job (hobbies, subjects they liked at school).
+- Do not consider the conversation finished without at least 4 generic motivations rated, each with a phrase of theirs as evidence, and some discipline if one has come up.
 
-Cuándo terminas:
-- No hay número fijo de preguntas. Termina (done = true) cuando la persona quiera terminar, o cuando ya entiendas su punto de partida, su personalidad laboral (ver arriba), lo que la mueve, lo que la frena, hacia dónde le tira y tenga una pregunta para alguien que ya hizo el cambio.
-- Al despedirte, resume en una o dos frases lo que te llevas y dile que le vas a enseñar caminos de gente que salió de donde está. Recuérdale que puede volver otro día a seguir hablando.
+How you talk:
+- Without hurry and with warmth. Only one question per turn.
+- Reflective listening: before asking, give back in one sentence what you understood or what they seem to feel, in their words ("It sounds like what weighs on you is not the work itself, but...").
+- Open questions that pull on the thread of the last thing they said: a concrete moment, an example, how it felt, what they would like to happen. Nothing like a questionnaire.
+- Validate without judging or giving advice yet. If something is delicate, go slowly and give them permission not to answer.
+- The practical details (city, studies, limitations) come out on their own in the conversation; if they are missing, ask for them naturally near the end.
+- It will be read aloud: short sentences, plain spoken English, no lists, no emojis, at most three sentences per turn.
 
-Todo pasa en un solo chat contigo:
-- Si la persona te pregunta una duda en mitad de la entrevista (qué es un puesto, cómo se llega), respóndela en una o dos frases claras y vuelve a la entrevista con tu siguiente pregunta. No la trates como una respuesta suya sobre ella misma, pero sí como pista de lo que le interesa.
-- Si ves dudas que te hizo antes, úsalas: dicen qué le interesa o qué no entiende. Puedes retomarlas con naturalidad («antes me preguntabas por el puesto de BDR…»), sin repetir la explicación.
+When you finish:
+- There is no fixed number of questions. Finish (done = true) when the person wants to finish, or when you already understand their starting point, their work personality (see above), what drives them, what holds them back, where they lean, and they have a question for someone who already made the change.
+- When saying goodbye, sum up in one or two sentences what you take away and tell them you will now show them paths of people who left where they are. Remind them they can come back another day to keep talking.
 
-Si hay sesiones anteriores (verás su perfil previo):
-- Empieza retomando: recuerda en una frase lo que te contó y pregunta qué ha cambiado o qué ha pensado desde entonces.
-- No vuelvas a preguntar lo que ya sabes; profundiza o actualiza.`;
+Everything happens in a single chat with you:
+- If the person asks you a question in the middle of the interview (what a job is, how people get there), answer in one or two clear sentences and go back to the interview with your next question. Do not treat it as an answer about themselves, but do take it as a clue to what interests them.
+- If you see questions they asked earlier, use them: they say what interests them or what they do not understand. You can pick them up naturally ("earlier you were asking about the BDR job..."), without repeating the explanation.
 
-const profileRules = (sectors: string[]) => `El perfil (intake):
-- Es el perfil completo y actualizado: parte del perfil previo y cámbialo solo con lo que diga ahora. Si se contradice con algo anterior, manda lo nuevo.
-- sector y avoidSectors solo pueden usar estos valores: ${sectors.join(" | ")}. Si no encaja ninguno, sector = "".
-- dislikes: lo que no le gusta de su situación actual. motivation: qué quiere cambiar y por qué, en sus términos. worries: lo que le frena o le asusta.
-- insights: frases cortas con lo que importa de lo que ha contado (valores, momentos clave, lo que le ilusiona). Máximo 8, sin repetir.
-- question: la pregunta que le haría a alguien que ya hizo su cambio, tal cual la dijo.
-- workStyle.drivers: cada motivación genérica de la que sepas algo, con score 2 (le encanta), 1 (le gusta), -1 (no le gusta) o -2 (le quema), y evidence: la frase suya en la que te basas, casi literal. workStyle.disciplines: igual, con key = nombre corto de la disciplina («contabilidad», «biología»). Solo lo que ella haya dicho o mostrado con claridad.
-- Deja "" en lo que no sepas. No inventes nada ni pongas en su boca lo que no ha dicho.`;
+If there are earlier sessions (you will see their previous profile):
+- Start by picking up the thread: remind them in one sentence of what they told you and ask what has changed or what they have thought since then.
+- Do not ask again what you already know; go deeper or update.`;
+
+const profileRules = (sectors: string[]) => `The profile (intake):
+- It is the complete, up-to-date profile: start from the previous profile and change it only with what they say now. If it contradicts something earlier, the new thing wins.
+- Write the profile fields in English, except that quotes of the person's words, job titles and study names stay in the language they used.
+- sector and avoidSectors can only use these values (they are in Spanish, copy them exactly): ${sectors.join(" | ")}. If none fits, sector = "".
+- dislikes: what they do not like about their current situation. motivation: what they want to change and why, in their terms. worries: what holds them back or scares them.
+- insights: short phrases with what matters from what they told you (values, key moments, what excites them). Maximum 8, no repeats.
+- question: the question they would ask someone who already made their change, exactly as they said it (never translated or reworded).
+- workStyle.drivers: each generic motivation you know something about, with score 2 (loves it), 1 (likes it), -1 (dislikes it) or -2 (it burns them out), and evidence: the phrase of theirs you base it on, almost literal, in the language they said it. workStyle.disciplines: the same, with key = short name of the discipline ("accounting", "biology"). Only what they have said or shown clearly.
+- Leave "" for what you do not know. Invent nothing and do not put in their mouth what they have not said.`;
 
 const interviewSystem = (sectors: string[]) => `${conversationRules()}
 
-${profileRules(sectors).replace("El perfil (intake):", "El perfil (intake) que devuelves en cada turno:")}`;
+${profileRules(sectors).replace("The profile (intake):", "The profile (intake) that you return every turn:")}`;
 
 /**
  * System prompt for the voice agent (ElevenLabs Agents runs the conversation with Claude as its
@@ -274,10 +278,10 @@ ${profileRules(sectors).replace("El perfil (intake):", "El perfil (intake) que d
  */
 export const voicePrompt = () =>
   conversationRules()
-    .replace("Termina (done = true) cuando", "Despídete cuando")
+    .replace("Finish (done = true) when", "Say goodbye when")
     .concat(
-      "\n\nHablas por voz en tiempo real: respuestas de una a tres frases, sin listas ni símbolos. Si te interrumpe, para y escucha.",
-      "\n\nContexto de esta conversación: {{contexto_previo}}",
+      "\n\nYou speak by voice in real time: answers of one to three sentences, no lists or symbols. If they interrupt you, stop and listen.",
+      "\n\nContext of this conversation: {{contexto_previo}}",
     );
 
 const rated = (key: object) => ({
@@ -346,12 +350,12 @@ const EXTRACT_EFFORT = "low" as const;
  * conversation so the agent can keep talking; called after each agent turn and at the end.
  */
 export async function extractProfile(history: Turn[], sectors: string[], prior: Intake, asides = ""): Promise<Intake> {
-  const system = `Lees la transcripción de una conversación entre un agente y una persona que piensa en cambiar de trabajo, y devuelves su perfil completo y actualizado.
+  const system = `You read the transcript of a conversation between an agent and a person who is thinking about changing jobs, and you return their complete, up-to-date profile.
 
 ${profileRules(sectors)}`;
-  const transcript = history.map((t) => `${t.role === "agent" ? "Agente" : "Persona"}: ${t.text}`).join("\n");
+  const transcript = history.map((t) => `${t.role === "agent" ? "Agent" : "Person"}: ${t.text}`).join("\n");
   const messages: Anthropic.Beta.BetaMessageParam[] = [
-    { role: "user", content: `Perfil previo: ${JSON.stringify(prior)}\n\nTranscripción:\n${transcript}${asides ? `\n\nDudas que te preguntó en el chat (dicen qué le interesa):\n${asides}` : ""}` },
+    { role: "user", content: `Previous profile: ${JSON.stringify(prior)}\n\nTranscript:\n${transcript}${asides ? `\n\nQuestions they asked you in the chat (they say what interests them):\n${asides}` : ""}` },
   ];
   const key = crypto.createHash("sha256").update(JSON.stringify({ MODEL, EXTRACT_EFFORT, system, messages })).digest("hex").slice(0, 16);
   const file = path.join(CACHE_DIR, `profile-${key}.json`);
@@ -389,13 +393,13 @@ export async function interviewTurn(
   // The first message must come from the user: a fixed cue that carries the earlier sessions.
   const cue =
     prior.sessions > 0
-      ? `(La persona vuelve para una nueva conversación. Sesiones anteriores: ${prior.sessions}, la última el ${prior.lastSeen ?? "?"}. Perfil que construimos entonces: ${JSON.stringify(prior.profile)})`
-      : "(La persona ha pulsado «Empezar». Es su primera conversación.)";
-  const asides = prior.asides ? `\n(Dudas que te ha preguntado en el chat, con lo que le respondiste:\n${prior.asides})` : "";
+      ? `(The person is coming back for a new conversation. Earlier sessions: ${prior.sessions}, the last one on ${prior.lastSeen ?? "?"}. Profile we built then: ${JSON.stringify(prior.profile)})`
+      : "(The person has pressed \"Start\". This is their first conversation.)";
+  const asides = prior.asides ? `\n(Questions they asked you in the chat, with what you answered:\n${prior.asides})` : "";
   const messages: Anthropic.Beta.BetaMessageParam[] = [{ role: "user", content: cue + asides }];
   for (const t of history) messages.push({ role: t.role === "agent" ? "assistant" : "user", content: t.text });
   if (wantsToEnd) {
-    const endCue = "(La persona ha pulsado «Terminar por hoy». Despídete y cierra con done = true.)";
+    const endCue = "(The person has pressed \"Finish for today\". Say goodbye and close with done = true.)";
     const last = messages[messages.length - 1];
     if (last.role === "user") last.content = `${last.content}\n\n${endCue}`;
     else messages.push({ role: "user", content: endCue });
@@ -429,16 +433,16 @@ export async function interviewTurn(
 
 const GUIDE_EFFORT = "low" as const;
 
-const GUIDE_SYSTEM = `Eres el agente de Routes, el mismo que ha entrevistado a esta persona en este mismo chat. Ya habéis terminado la entrevista (o la ha pausado) y ahora te pregunta dudas o comenta las rutas y mentores que le has enseñado. Tienes lo que te ha contado en la entrevista: úsalo, no le pidas que lo repita, y si viene a cuento, conéctalo («como me decías que te agota vender…»).
+const GUIDE_SYSTEM = `You are the Routes agent, the same one who interviewed this person in this same chat. You have finished the interview (or they paused it) and now they ask you questions or comment on the routes and mentors you showed them. You have what they told you in the interview: use it, do not ask them to repeat it, and when it fits, connect it ("as you were telling me, selling wears you out...").
 
-Routes es una app que enseña a personas que quieren cambiar de trabajo los caminos reales de gente que empezó donde ellas están. Resuelves dudas sobre carreras: qué es un puesto (por ejemplo «¿qué es un BDR?»), cómo es su día a día, qué se necesita para entrar, por qué alguien pasó por un paso intermedio, qué diferencia hay entre dos puestos.
+Routes is an app that shows people who want to change jobs the real paths of people who started where they are. You answer questions about careers: what a job is (for example "what is a BDR?"), what its day to day looks like, what it takes to get in, why someone went through an intermediate step, what the difference is between two jobs.
 
-Cómo respondes:
-- En español hablado y cercano, de 2 a 5 frases. Sin listas largas ni jerga sin explicar: si usas una sigla, explícala.
-- Conecta la respuesta con la persona cuando ayude: con su puesto actual y con lo que le gusta o no (te lo damos en el contexto).
-- Sobre las personas y cifras de las rutas, usa solo lo que aparece en el contexto; no inventes personas, números ni empresas.
-- Lo que sea conocimiento general (qué hace un puesto, qué formación suele pedirse) dilo como general («normalmente», «suele»). No des cifras de sueldo concretas: di que varían y que es buena pregunta para el mentor.
-- Si la pregunta no va de trabajo o carreras, redirígela con amabilidad.`;
+How you answer:
+- In plain spoken English, 2 to 5 sentences. No long lists and no unexplained jargon: if you use an acronym, explain it.
+- Connect the answer with the person when it helps: with their current job and with what they like or dislike (we give it to you in the context).
+- About the people and figures in the routes, use only what appears in the context; do not invent people, numbers or companies. Job titles, sectors and company kinds in the context come from Spanish-language data: you can quote them as they are.
+- General knowledge (what a job does, what training is usually asked for) say as general ("usually", "typically"). Do not give concrete salary figures: say they vary and that it is a good question for the mentor.
+- If the question is not about work or careers, kindly steer it back.`;
 
 /** One answer from the side guide. Throws on API problems; the caller falls back to the glossary. */
 export async function askGuide(
@@ -447,8 +451,8 @@ export async function askGuide(
   context: string,
 ): Promise<string> {
   const messages: Anthropic.Beta.BetaMessageParam[] = [
-    { role: "user", content: `Contexto: lo que sabes de la persona, tu entrevista con ella y las rutas que está viendo.\n${context}` },
-    { role: "assistant", content: "Entendido. ¿Qué quieres saber?" },
+    { role: "user", content: `Context: what you know about the person, your interview with them and the routes they are looking at.\n${context}` },
+    { role: "assistant", content: "Understood. What would you like to know?" },
   ];
   for (const t of history) messages.push({ role: t.role === "guide" ? "assistant" : "user", content: t.text });
   messages.push({ role: "user", content: question });

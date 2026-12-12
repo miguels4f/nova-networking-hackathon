@@ -47,15 +47,15 @@ export function groundedReasons(mentor: Mentor, sent: unknown, fallback: Reason[
 /** The "why you" paragraph without Claude: built from the mentor's path only. */
 export function templateWhy(match: Match, destination: string, seekerRole: string): { subject: string; why: string } {
   const st = match.story;
-  const via = st.bridges.length ? `, pasando por «${st.bridges.map((b) => b.title).join("», «")}»` : "";
+  const via = st.bridges.length ? `, going through «${st.bridges.map((b) => b.title).join("», «")}»` : "";
   const y = Math.floor(years(st.monthsSinceArrival));
-  const same = st.originMatch === "role" ? "que es donde está hoy esta persona" : "un trabajo parecido al que tiene hoy esta persona";
+  const same = st.originMatch === "role" ? "which is where this person is today" : "a job similar to the one this person has today";
   return {
-    subject: `De ${lower(seekerRole)} a ${lower(destination)}: ¿una charla de 20 minutos?`,
+    subject: `From ${lower(seekerRole)} to ${lower(destination)}: a 20-minute chat?`,
     why:
-      `Te escribo a ti porque empezaste como «${st.origin.title}», ${same}, ` +
-      `y llegaste a ${destination}${via}. Hoy eres «${st.current.title}»${y >= 1 ? ` y llevas más de ${y === 1 ? "un año" : `${y} años`} allí` : ""}. ` +
-      `Es justo el camino que se está planteando.`,
+      `I am writing to you because you started as «${st.origin.title}», ${same}, ` +
+      `and you got to ${destination}${via}. Today you are «${st.current.title}»${y >= 1 ? ` and you have been there for more than ${y === 1 ? "a year" : `${y} years`}` : ""}. ` +
+      `It is exactly the path they are considering.`,
   };
 }
 
@@ -65,20 +65,20 @@ const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 export const introText = (d: IntroDraft) => [d.top, d.question, d.bottom].filter(Boolean).join("\n\n");
 
 export function composeIntro(to: string, seeker: IntroSeeker, why: { subject: string; why: string }, question: string, by: IntroDraft["by"]): IntroDraft {
-  const who = `una persona que hoy es ${lower(seeker.role)}${seeker.city ? `, en ${seeker.city}` : ""}`;
+  const who = `someone whose job today is «${seeker.role}»${seeker.city ? `, in ${seeker.city}` : ""}`;
   return {
     to,
     subject: why.subject,
     top:
-      `Hola, ${to}:\n\n` +
-      `Soy el agente de Routes, un asistente con IA que pone en contacto a quien quiere cambiar de trabajo con quien ya hizo ese camino. ` +
-      `Te escribo en nombre de ${who}, que quiere llegar a ${lower(seeker.destination)}.\n\n` +
+      `Hello ${to},\n\n` +
+      `I am the Routes agent, an AI assistant that puts people who want to change jobs in touch with people who have already made that move. ` +
+      `I am writing on behalf of ${who}, who wants to get to ${lower(seeker.destination)}.\n\n` +
       why.why.trim(),
     question: question.trim(),
     bottom:
-      `¿Te apetece una charla de 20 minutos? Si aceptas, os pongo en contacto y buscamos un hueco que te venga bien. ` +
-      `Si ahora no puedes, no pasa nada: esta persona no recibe ningún rechazo y no te volveré a escribir por esta solicitud.\n\n` +
-      `Un saludo,\nEl agente de Routes`,
+      `Would you be up for a 20-minute chat? If you accept, I will put you in touch and we will find a time that suits you. ` +
+      `If you cannot right now, that is completely fine: this person will not receive any rejection and I will not write to you again about this request.\n\n` +
+      `Kind regards,\nThe Routes agent`,
     by,
   };
 }

@@ -109,7 +109,7 @@ async function draft({ intake, destination, bridge, mentorId, reasons }: any): P
   const mentor = pool.find((m) => m.id === mentorId)!;
   const match = scoreMentor(seeker, mentor, { destination, bridge });
   if (!match) throw new BadRequest("this mentor does not match this destination");
-  const who = { role: intake.currentRole || seeker.origin.title || seeker.origin.area || "alguien que quiere cambiar", city: intake.city || undefined, destination };
+  const who = { role: intake.currentRole || seeker.origin.title || seeker.origin.area || "someone who wants to change jobs", city: intake.city || undefined, destination };
   const why = groundedReasons(mentor, reasons, match.reasons);
   let text = templateWhy(match, destination, who.role);
   let by: "claude" | "template" = "template";
@@ -180,21 +180,21 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
     const f = await getSeeker(seekerId);
     const prior = f.sessions.find((s) => s.id === sessionId)?.priorProfile ?? f.profile;
     let profile = prior;
-    let mode = "sin perfil (falta la key de Claude)";
+    let mode = "no profile (Claude key missing)";
     if (hasKey && history.some((t) => t.role === "seeker")) {
       try {
         profile = mergeProfile(prior, await extractProfile(history, sectors, prior, asidesText(f)));
         mode = "claude";
       } catch (err) {
         console.warn(`[caminos] profile extraction failed: ${(err as Error).message}`);
-        mode = "error al extraer el perfil";
+        mode = "error extracting the profile";
       }
     }
     await putSeeker(recordTurn(f, sessionId, history, profile, !!end, prior));
     return { intake: profile, mode };
   },
 
-  // Side guide: questions about careers ("¿qué es un BDR?"). Claude with the seeker's profile and
+  // Side guide: questions about careers ("what is a BDR?"). Claude with the seeker's profile and
   // the routes on screen as context; without Claude, a small glossary.
   // Same agent as the interview: with a seekerId it reads the interview so far and earlier
   // side-panel questions from the seeker's file, and saves this exchange there for the interview.
@@ -204,9 +204,9 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
     const talk = f?.sessions.find((x) => x.id === sessionId)?.turns ?? f?.sessions.at(-1)?.turns ?? [];
     if (f) history = (f.asides ?? []).slice(-10).flatMap((x) => [{ role: "user", text: x.q }, { role: "guide", text: x.a }]);
     const context = [
-      `Perfil: ${JSON.stringify({ hoy: p.currentRole, leGusta: p.likes, noLeGusta: p.dislikes, quiereCambiar: p.motivation, leFrena: p.worries, ideas: p.insights })}`,
-      talk.length ? `Vuestra entrevista (últimos turnos):\n${talk.slice(-16).map((t) => `${t.role === "agent" ? "Tú" : "Persona"}: ${t.text}`).join("\n")}` : "Todavía no habéis hecho la entrevista.",
-      ...routes.slice(0, 8).map((r: any) => `Destino ${String(r.destination)}: ${(r.paths ?? []).slice(0, 6).map((x: any) => (x.steps ?? []).map(String).join(" → ")).join(" | ")}`),
+      `Profile: ${JSON.stringify({ today: p.currentRole, likes: p.likes, dislikes: p.dislikes, wantsToChange: p.motivation, holdsThemBack: p.worries, ideas: p.insights })}`,
+      talk.length ? `Your interview (latest turns):\n${talk.slice(-16).map((t) => `${t.role === "agent" ? "You" : "Person"}: ${t.text}`).join("\n")}` : "You have not done the interview yet.",
+      ...routes.slice(0, 8).map((r: any) => `Destination ${String(r.destination)}: ${(r.paths ?? []).slice(0, 6).map((x: any) => (x.steps ?? []).map(String).join(" → ")).join(" | ")}`),
     ].join("\n");
     if (hasKey) {
       try {
@@ -221,8 +221,8 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
     const known = explainTerm(question);
     if (f && known) await putSeeker(recordAside(f, sessionId, question.trim(), known));
     return {
-      answer: known ?? "Ahora mismo solo puedo explicarte los puestos y siglas que salen en las rutas (BDR, SDR, Account executive, Product owner, KYC…). Prueba a pulsar uno.",
-      mode: "glosario",
+      answer: known ?? "Right now I can only explain the jobs and acronyms that appear in the routes (BDR, SDR, Account executive, Product owner, KYC...). Try tapping one.",
+      mode: "glossary",
     };
   },
 
@@ -249,7 +249,7 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
           return {
             firstName: kitProfile(st.mentorId).firstName, // invented name from the synthetic kit
             // How their start matches the seeker's: shown as a badge next to the first step.
-            start: { role: "mismo puesto que tú", family: `también ${st.originFamily}`, area: "mismo sector, otro puesto", education: "mismos estudios" }[st.originMatch],
+            start: { role: "same job as you", family: `also ${st.originFamily}`, area: "same sector, different job", education: "same studies" }[st.originMatch],
             steps: steps.filter((t, i) => i === 0 || t !== steps[i - 1]),
             yearsToMove: years(st.monthsToMove),
             yearsSinceArrival: years(st.monthsSinceArrival),
@@ -338,4 +338,4 @@ http
       return send(res, 500, { error: "server error" });
     }
   })
-  .listen(PORT, HOST, () => console.log(`caminos on http://${HOST}:${PORT} (store: ${storeKind()}; ${hasKey ? "Claude on" : "no API key: fixed script, rules order"}; voz natural ${voiceReady() ? "on" : "off"}; ${googleClientId ? "Google sign-in on" : "no GOOGLE_CLIENT_ID: demo sign-in"})`));
+  .listen(PORT, HOST, () => console.log(`caminos on http://${HOST}:${PORT} (store: ${storeKind()}; ${hasKey ? "Claude on" : "no API key: fixed script, rules order"}; natural voice ${voiceReady() ? "on" : "off"}; ${googleClientId ? "Google sign-in on" : "no GOOGLE_CLIENT_ID: demo sign-in"})`));

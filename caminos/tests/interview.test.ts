@@ -40,7 +40,7 @@ describe("fixed-script interview (used when Claude is unavailable)", () => {
   it("on a second session, only asks what is still missing and keeps the rest", () => {
     const prior = { ...runScript(answers).r.intake, question: "", worries: "" };
     const { r, asked } = runScript(["Me da miedo cobrar menos", "¿Qué harías distinto?"], prior);
-    expect(asked[0]).toMatch(/^Hola de nuevo/);
+    expect(asked[0]).toMatch(/^Hi again/);
     expect(r.done).toBe(true);
     expect(r.intake.worries).toBe("Me da miedo cobrar menos");
     expect(r.intake.city).toBe("Málaga");
@@ -49,7 +49,7 @@ describe("fixed-script interview (used when Claude is unavailable)", () => {
   it("with nothing missing, still asks what changed and keeps the answer", () => {
     const full = runScript(answers).r.intake;
     const { r, asked } = runScript(["Ahora me tira más la formación"], full);
-    expect(asked[0]).toMatch(/Qué ha cambiado/);
+    expect(asked[0]).toMatch(/What has changed/);
     expect(r.done).toBe(true);
     expect(r.intake.insights).toContain("Ahora me tira más la formación");
   });
