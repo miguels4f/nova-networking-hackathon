@@ -153,7 +153,12 @@ describe("nobody gets stuck on a field the agent cannot fill", () => {
 });
 
 describe("toSeeker: a student starts from their studies", () => {
-  it.each(["Estudiante", "estudiante de iMAT", "ESTUDIANTE DE ingeniería", "student", "Student of maths", "I'm a student of iMAT", "soy estudiante de iMAT"])(
+  it.each([
+    "Estudiante", "estudiante de iMAT", "ESTUDIANTE DE ingeniería", "student", "Student of maths", "I'm a student of iMAT", "soy estudiante de iMAT",
+    // Sat 22:40 on the live app, these gave an empty or 1-path screen: the interview may phrase a student any of these ways.
+    "Final-year iMAT student", "iMAT student at Comillas", "PhD student", "4º de iMAT en Comillas", "4o de iMAT", "cuarto de iMAT",
+    "final year of iMAT", "Alumno de iMAT", "alumna de ingeniería", "estudiante en ICAI", "estudiante universitario",
+  ])(
     "a current role of %j gives no title and no area: the origin is education only",
     (currentRole) => {
       const s = toSeeker({ ...emptyIntake(), currentRole, sector: "Tecnología", education: "Grado en ADE" });
@@ -163,6 +168,8 @@ describe("toSeeker: a student starts from their studies", () => {
   it("a role that only mentions students keeps its title", () => {
     expect(toSeeker({ ...emptyIntake(), currentRole: "Student counsellor", sector: "Educación" }).origin).toMatchObject({ title: "Student counsellor", area: "Educación" });
     expect(toSeeker({ ...emptyIntake(), currentRole: "Profesora de estudiantes" }).origin.title).toBe("Profesora de estudiantes");
+    for (const job of ["Primer ingeniero de la startup", "Antiguo alumno de Comillas, ingeniero en Indra", "Student success manager"])
+      expect(toSeeker({ ...emptyIntake(), currentRole: job }).origin.title).toBe(job);
   });
   it("expands an education that names iMAT (any case) to the kit's degree name before matching", () => {
     for (const education of ["iMAT", "imat en Comillas", "Grado en IMAT", "iMAT (2º curso)"])
