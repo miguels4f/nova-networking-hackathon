@@ -175,7 +175,7 @@ Te doy los datos de ella (punto de partida, destino y por qué quiere cambiar) y
 
 Devuelve:
 - subject: el asunto, corto y concreto, sin el nombre de nadie (p. ej. «De enfermera a la industria de la salud: ¿una charla de 20 minutos?»).
-- why: 2 o 3 frases, dirigidas al mentor de tú, que expliquen por qué le escribimos a él y qué tienen en común los dos. Usa solo hechos de los datos, sin inventar. Habla de ella como «esta persona», sin nombre.
+- why: 2 o 3 frases, en primera persona del singular («te escribo a ti porque…») y dirigidas al mentor de tú, que expliquen por qué le escribo a él y qué tienen en común los dos. El saludo ya dice quién es ella y adónde quiere llegar: no lo repitas, empieza por lo que los une. Usa solo hechos de los datos, sin inventar. Habla de ella como «esta persona», sin nombre. No digas qué le va a preguntar ni qué le pide: su pregunta va justo después, tal cual.
 
 Reglas: no cuentes datos personales de ella que no hagan falta para la charla (salud, familia, dinero), aunque los tengas; basta con el punto de partida, el destino y el motivo del cambio. No incluyas su pregunta: va aparte, tal cual. Tono cálido y directo, sin halagos ni frases de marketing.`;
 
