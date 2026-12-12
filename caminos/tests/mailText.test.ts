@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { esc, introEmail, scheduleEmail, whenText, type IntroInput } from "../src/mailText";
+import { esc, introEmail, introReminderEmail, meetingCancelledEmail, meetingReminderEmail, refreshEmail, scheduleEmail, whenText, type IntroInput } from "../src/mailText";
 
 // Invented fixtures: no real person, address or link.
 const PIC = "https://lh3.googleusercontent.com/a/ACg8ocJ_x=s96-c";
@@ -8,7 +8,7 @@ const intro: IntroInput = {
   subject: "Ana, from gestora to producto: a 30-minute chat?",
   intro: "I'm the Routes agent, an AI assistant that connects people who want to change jobs with people who already made that move. Ana would like to talk to you.",
   why: "I'm writing to you because you started as a bank advisor.\n\nIt's exactly the path Ana is considering.",
-  ask: "Could you spare 30 minutes for a chat? If you accept, I'll put you in touch.",
+  ask: "Could you spare 30 minutes to help someone start the path you walked? If you accept, I'll put you in touch.",
   seeker: { firstName: "Ana", picture: PIC, line: "Gestora de banca · Madrid", studies: "Grado en ADE", destination: "Tecnología" },
   cited: [{ text: "Same degree: Grado en ADE" }, { text: "Made the jump 2 years ago" }, { text: "Third" }, { text: "Fourth, not shown" }],
   acceptUrl: "https://routes.test/m/accept?t=AAA&x=1",
@@ -209,5 +209,80 @@ describe("scheduleEmail", () => {
     const mentor = scheduleEmail({ ...base, stopUrl: null });
     expect(mentor.text + mentor.html).not.toContain("/mentor/");
     expect(mentor.html).not.toContain("more messages");
+  });
+});
+
+describe("introReminderEmail", () => {
+  const x = { mentorFirstName: "Lucía", seekerFirstName: "Ana", subject: "Ana, from gestora to producto: a 30-minute chat?", acceptUrl: "https://routes.test/m/accept", declineUrl: "https://routes.test/m/decline",
+    onboardingUrl: null, contactOrigin: "We have your contact from the Nova database.", stopUrl: "https://routes.test/m/stop" };
+  it("is short, names the seeker, offers a no-rejection way out and has the same two buttons and the usual footer", () => {
+    const r = introReminderEmail(x);
+    expect(r.subject).toBe("Reminder: Ana, from gestora to producto: a 30-minute chat?");
+    for (const part of ["Hello Lucía,", "A few days ago I wrote to you on behalf of Ana", "30 minutes to hear how you made your move", "they will never receive a rejection", "Yes, I accept: https://routes.test/m/accept", "No, thanks: https://routes.test/m/decline", "AI agent, not a person", "https://routes.test/m/stop", "Nova database"])
+      expect(r.text).toContain(part);
+    expect(r.text).not.toContain("first time"); // no onboarding line without onboardingUrl
+    expect(r.html).toContain(">Yes, I accept</a>");
+    expect(r.html).toContain(">No, thanks</a>");
+    expect(Math.max(...widths(r.html))).toBeLessThanOrEqual(560);
+  });
+  it("falls back to 'someone' and to the generic subject, adds the onboarding line when given, and caps the subject at 200", () => {
+    const r = introReminderEmail({ ...x, seekerFirstName: null, subject: null, onboardingUrl: "https://routes.test/mentor/CCC" });
+    expect(r.subject).toBe("A quick reminder from Routes");
+    expect(r.text).toContain("on behalf of someone");
+    expect(r.text).toContain("first time we write to you");
+    expect(introReminderEmail({ ...x, subject: "x".repeat(200) }).subject).toHaveLength(200);
+  });
+});
+
+describe("meetingReminderEmail", () => {
+  const x = { toFirstName: "Lucía", otherFirstName: "Ana", whenIso: "2026-12-13T15:00:00Z", meetingUrl: "https://routes.test/reunion/V", cancelUrl: "https://routes.test/mentor/x/X", stopUrl: "https://routes.test/m/stop" };
+  it("says tomorrow, the Madrid time and who, with the join button and a one-click cancel", () => {
+    const r = meetingReminderEmail(x);
+    expect(r.subject).toContain("Tomorrow");
+    for (const part of ["Hello Lucía,", "Tomorrow: your 30-minute chat with Ana at Sunday 13 December, 16:00 (Madrid time).", "https://routes.test/reunion/V", "Can't make it? Cancel in one click and we'll let Ana know kindly.", "https://routes.test/mentor/x/X", "https://routes.test/m/stop"])
+      expect(r.text).toContain(part);
+    expect(r.html).toContain(">Join the chat</a>");
+    expect(r.html).toContain('href="https://routes.test/mentor/x/X"');
+  });
+  it("the copy without a stop link has none, in text or html", () => {
+    const r = meetingReminderEmail({ ...x, stopUrl: null });
+    expect(r.text + r.html).not.toMatch(/stop|more messages/);
+  });
+});
+
+describe("meetingCancelledEmail", () => {
+  it("to the seeker when the mentor cancelled: kind, not about them, where to go on", () => {
+    const r = meetingCancelledEmail({ toFirstName: "Ana", otherFirstName: "Lucía", whenIso: "2026-12-13T15:00:00Z", by: "mentor", stopUrl: null });
+    expect(r.text).toContain("Lucía can't make it to your chat on Sunday 13 December, 16:00");
+    expect(r.text).toContain("These things happen, and it isn't about you.");
+    expect(r.text).toContain("ask for another time or talk to someone else on your route in Routes");
+    expect(r.text + r.html).not.toMatch(/stop|more messages/);
+  });
+  it("to the mentor when the seeker cancelled: thanks them, and carries the stop link", () => {
+    const r = meetingCancelledEmail({ toFirstName: "Lucía", otherFirstName: "Ana", whenIso: "2026-12-13T15:00:00Z", by: "seeker", stopUrl: "https://routes.test/m/stop" });
+    expect(r.text).toContain("Ana can't make it to your chat on Sunday 13 December, 16:00");
+    expect(r.text).toContain("Thank you for offering your time; we'll get in touch if someone else would like to talk.");
+    expect(r.text).toContain("https://routes.test/m/stop");
+  });
+  it("copes with missing names", () => {
+    expect(meetingCancelledEmail({ toFirstName: null, otherFirstName: null, whenIso: "2026-12-13T15:00:00Z", by: "mentor", stopUrl: null }).text).toContain("Your mentor can't make it");
+    expect(meetingCancelledEmail({ toFirstName: null, otherFirstName: null, whenIso: "2026-12-13T15:00:00Z", by: "seeker", stopUrl: null }).text).toContain("The person who asked can't make it");
+  });
+});
+
+describe("refreshEmail", () => {
+  const r = refreshEmail({ mentorFirstName: "Lucía", profileUrl: "https://routes.test/mentor/M/profile", freshUrl: "https://routes.test/mentor/M/fresh", stopUrl: "https://routes.test/mentor/M/optout" });
+  it("asks whether the path is still up to date and offers the two buttons", () => {
+    expect(r.subject).toBe("Is your path still up to date?");
+    expect(r.text).toContain("It's been a few months since you last checked your profile. People choose who to talk to from it, so it's worth keeping current.");
+    expect(r.html).toContain('href="https://routes.test/mentor/M/profile"');
+    expect(r.html).toContain(">Update my profile</a>");
+    expect(r.html).toContain('href="https://routes.test/mentor/M/fresh"');
+    expect(r.html).toContain(">My path is still current</a>");
+  });
+  it("has the AI agent line and the stop link", () => {
+    expect(r.text).toContain("AI agent, not a person");
+    expect(r.text).toContain("https://routes.test/mentor/M/optout");
+    expect(r.html).toContain("stop receiving messages");
   });
 });

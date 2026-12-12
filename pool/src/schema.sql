@@ -120,6 +120,8 @@ CREATE TABLE IF NOT EXISTS pool_mentor_profile (
   inbound_per_month VARCHAR(191),       -- kit P24 bucket
   answers_source VARCHAR(40),           -- 'kit' | 'community' | 'mentor'
   confirmed_at VARCHAR(191),            -- set when the mentor confirms (B page or end of C)
+  refreshed_at VARCHAR(191),            -- UTC ISO: the mentor said "still current" or re-saved the profile (reminders.ts)
+  refresh_asked_at VARCHAR(191),        -- UTC ISO: when the last "is your path still current?" mail was claimed
   PRIMARY KEY (person_id),
   CONSTRAINT mentor_profile_person_fk FOREIGN KEY (person_id) REFERENCES pool_person (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
@@ -168,6 +170,10 @@ CREATE TABLE IF NOT EXISTS pool_request (
   slots TEXT,                           -- JSON array: the slot starts the mentor offered when accepting (Madrid ISO with offset)
   scheduled_for VARCHAR(191),           -- the slot the seeker approved, same format; NULL = not scheduled (requests.ts)
   scheduled_at VARCHAR(191),            -- the UTC instant (full ISO) when the seeker approved it: the seeker cap counts these
+  intro_reminded_at VARCHAR(191),       -- UTC ISO: the one reminder to a mentor who did not answer was claimed (reminders.ts)
+  meeting_reminded_at VARCHAR(191),     -- UTC ISO: the 24 h reminder of the booked call was claimed
+  cancelled_at VARCHAR(191),            -- UTC ISO: the booked call was cancelled from the link in a mail
+  cancelled_by VARCHAR(191),            -- 'mentor' | 'seeker'
   PRIMARY KEY (id),
   KEY request_mentor (mentor_id, created_at),
   KEY request_seeker (seeker_id, created_at),
@@ -199,7 +205,8 @@ CREATE TABLE IF NOT EXISTS pool_event (
                                         -- enriched, confirmed, opted_out, request_sent, accepted,
                                         -- declined, expired, meeting_held, role_switch, call_booked,
                                         -- call_rebooked, call_cancelled (booking.ts), meeting_scheduled (requests.ts),
-                                        -- meeting_booked, feedback (meetings.ts)
+                                        -- meeting_booked, feedback (meetings.ts), meeting_cancelled,
+                                        -- profile_refreshed (reminders.ts)
   person_id VARCHAR(191),
   community_id VARCHAR(191),
   data TEXT,                            -- JSON, never names or contacts

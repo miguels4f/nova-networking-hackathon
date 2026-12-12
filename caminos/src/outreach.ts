@@ -129,11 +129,13 @@ export type UpdateView = {
   proposal: string | null;
   scheduledFor: string | null;
   meetingUrl: string | null;
+  cancelledBy: "mentor" | "seeker" | null;
 };
 
 /**
  * What the seeker's page may show: only what pool's seekerUpdates returns (accepted requests), plus the mentor's first
- * name (never a Nova profile's) and, once scheduled, the meeting link. Nothing about requests that are not accepted.
+ * name (never a Nova profile's) and, once scheduled, the meeting link. Nothing about requests that are not accepted. A call
+ * that was cancelled stays in the list with who cancelled it, and no time and no link: the seeker has to learn of it.
  */
 export async function seekerUpdatesView(db: Db, seekerId: string, deps: Partial<OutreachDeps> = {}): Promise<UpdateView[]> {
   const d = withDeps(deps);
@@ -144,13 +146,15 @@ export async function seekerUpdatesView(db: Db, seekerId: string, deps: Partial<
       const c = await d.mentorContact(db, u.mentorId);
       name = c.novaSource ? null : c.firstName;
     } catch { /* no name: the page says "Someone" */ }
+    const cancelledBy = u.cancelledBy ?? null;
     out.push({
       requestId: u.requestId,
       mentorFirstName: name,
-      slots: u.slots,
-      proposal: u.slots[0] ?? null,
-      scheduledFor: u.scheduledFor,
-      meetingUrl: u.scheduledFor ? await d.meetingLink(db, u.requestId) : null,
+      slots: cancelledBy ? [] : u.slots,
+      proposal: cancelledBy ? null : (u.slots[0] ?? null),
+      scheduledFor: cancelledBy ? null : u.scheduledFor,
+      meetingUrl: u.scheduledFor && !cancelledBy ? await d.meetingLink(db, u.requestId) : null,
+      cancelledBy,
     });
   }
   return out;

@@ -130,17 +130,18 @@ export async function acceptRequest(db: Db, id: string, slots: string[], opts: {
   });
 }
 
-export type SeekerUpdate = { requestId: string; mentorId: string; slots: string[]; scheduledFor: string | null };
+export type SeekerUpdate = { requestId: string; mentorId: string; slots: string[]; scheduledFor: string | null; cancelledBy: "mentor" | "seeker" | null };
 
 /**
  * What the seeker may hear: only the requests a mentor ACCEPTED, with the slots still in the future (ascending)
- * and the slot already approved, if any. Rows in sent, declined or expired are never returned or hinted at: a
+ * and the slot already approved, if any. A call cancelled from a mail link stays in the list (cancelledBy says who), so the
+ * seeker learns of it; scheduledFor is kept. Rows in sent, declined or expired are never returned or hinted at: a
  * decline never reaches the seeker (docs/IDEA.md, Reglas: doble aceptación). Oldest answer first.
  */
 export async function seekerUpdates(db: Db, seekerId: string, at: Date = clock()): Promise<SeekerUpdate[]> {
-  const rows = await all<{ id: string; mentor_id: string; slots: string | null; scheduled_for: string | null }>(
+  const rows = await all<{ id: string; mentor_id: string; slots: string | null; scheduled_for: string | null; cancelled_by: string | null }>(
     db,
-    "SELECT id, mentor_id, slots, scheduled_for FROM pool_request WHERE seeker_id = ? AND status = 'accepted' ORDER BY answered_at, id",
+    "SELECT id, mentor_id, slots, scheduled_for, cancelled_by FROM pool_request WHERE seeker_id = ? AND status = 'accepted' ORDER BY answered_at, id",
     seekerId,
   );
   return rows.map((r) => ({
@@ -150,6 +151,7 @@ export async function seekerUpdates(db: Db, seekerId: string, at: Date = clock()
       .filter((s) => Date.parse(s) > at.getTime())
       .sort((a, b) => Date.parse(a) - Date.parse(b)),
     scheduledFor: r.scheduled_for ?? null,
+    cancelledBy: r.cancelled_by === "mentor" || r.cancelled_by === "seeker" ? r.cancelled_by : null,
   }));
 }
 

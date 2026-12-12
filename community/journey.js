@@ -33,6 +33,10 @@ function rjApply(v, announce = true) {
     for (const r of v.requests)
       if ((r.status === 'accepted' || r.status === 'scheduled') && rjShowMeeting(r.mentorId) && r.status === 'accepted')
         notify(rjCap(r.firstName) + ' accepted to talk with you')
+  // A call that was cancelled stays in the list so the seeker learns of it: its card (already in the log, or new) shows who cancelled.
+  if (announce)
+    for (const r of v.requests)
+      if (r.status === 'cancelled' && rjShowMeeting(r.mentorId)) notify(r.cancelledBy === 'mentor' ? rjCap(r.firstName) + ' can’t make it to your chat' : 'You cancelled this chat')
   if (joinedNow) render()
   else if (page === 'Routes') paintRoutes()
   rjPolling()
@@ -71,7 +75,7 @@ function rjStopPolling() {
 /** After sign-in or reload: pick up the journey where it was. */
 function rjResume() {
   for (const r of rt.requests) {
-    if (r.status === 'accepted' || r.status === 'scheduled') rjShowMeeting(r.mentorId)
+    if (r.status === 'accepted' || r.status === 'scheduled' || r.status === 'cancelled') rjShowMeeting(r.mentorId)
     else if (r.status === 'met' && !r.meeting?.analysis) {
       rtSay('agent', `You had your chat with ${r.firstName}. Shall we go over how it went?`)
       rjShowMeeting(r.mentorId)
@@ -80,7 +84,7 @@ function rjResume() {
 }
 const rjCap = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s) // "your mentor" starts a sentence
 const rjStatusLabel = (r) =>
-  ({ sent: 'Waiting for an answer', accepted: r.via === 'pool' ? 'Pick a time' : 'Booked', scheduled: 'Booked', met: r.meeting?.analysis ? 'Chat done · conclusions ready' : 'Chat done' })[r.status] || 'Waiting for an answer'
+  ({ sent: 'Waiting for an answer', accepted: r.via === 'pool' ? 'Pick a time' : 'Booked', scheduled: 'Booked', cancelled: 'Cancelled', met: r.meeting?.analysis ? 'Chat done · conclusions ready' : 'Chat done' })[r.status] || 'Waiting for an answer'
 
 // --- booking: the mentor offered times, the seeker approves one ----------------------------------------
 const rjMadrid = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Madrid', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false })
@@ -136,6 +140,7 @@ function rjItem(x) {
   if (x.kind === 'meeting') {
     const r = rjReq(x.mentorId)
     if (!r) return ''
+    if (r.status === 'cancelled') return rjCancelledCard(r)
     if (r.status === 'accepted' && r.via === 'pool') return rjProposalCard(r) // a legacy accept already carries its time
     const met = r.status === 'met'
     const when = r.scheduledFor ? rjWhen(r.scheduledFor) + ' (Madrid time)' : r.slot || ''
@@ -157,6 +162,15 @@ function rjItem(x) {
     </div></div>`
   }
   return null
+}
+// A booked call that one side cancelled: no time, no link and no button (nothing leads anywhere). The mentor's cancellation
+// is told kindly and says where to go on; the seeker's own is only confirmed.
+function rjCancelledCard(r) {
+  const byMentor = r.cancelledBy === 'mentor'
+  return `<div class="rtBlock"><div class="panel rtCard">
+    <div class="row">${rtInitials(r.firstName)}<span class="identity"><strong>Chat with ${esc(r.firstName)}</strong><small>Cancelled</small></span><span class="badge">Cancelled</span></div>
+    <p class="fine">${byMentor ? esc(rjCap(r.firstName)) + ' can’t make it to your chat. Ask for another time or talk to someone else on your route.' : 'You cancelled this chat.'}</p>
+  </div></div>`
 }
 // A mentor said yes and offered times: the seeker approves one (that is what shares their name and email).
 function rjProposalCard(r) {

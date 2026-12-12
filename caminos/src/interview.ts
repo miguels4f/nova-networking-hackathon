@@ -85,10 +85,11 @@ export type IntroRequest = {
   slots?: string[]; // pool: the slots the mentor offered (ISO), while the seeker has not approved one
   scheduledFor?: string; // pool: the approved slot (ISO)
   meetingUrl?: string; // pool: the meeting page (/reunion/<token>)
+  cancelledBy?: "mentor" | "seeker"; // pool: who cancelled the booked call (status "cancelled")
 };
-export type RequestStatus = "sent" | "accepted" | "scheduled" | "declined" | "optout" | "met";
-/** What the seeker may see of a request's status: never a decline or an opt-out. */
-export type SeekerStatus = "sent" | "accepted" | "scheduled" | "met";
+export type RequestStatus = "sent" | "accepted" | "scheduled" | "declined" | "optout" | "met" | "cancelled";
+/** What the seeker may see of a request's status: never a decline or an opt-out. A cancelled call is shown (the seeker must learn of it). */
+export type SeekerStatus = "sent" | "accepted" | "scheduled" | "met" | "cancelled";
 export type Meeting = { metAt: string; feedback: Turn[]; feedbackDone?: boolean; transcript?: string; analysis?: MeetingAnalysis };
 export type MeetingAnalysis = {
   targetRole: string; // what the seeker wants to become: names the community

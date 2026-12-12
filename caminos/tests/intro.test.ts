@@ -43,7 +43,7 @@ describe("intro email draft", () => {
     expect(d.subject).toBe("Ana, from gestora de banca to tecnología: a 30-minute chat?");
     expect(d.intro).toBe("I'm the Routes agent, an AI assistant that connects people who want to change jobs with people who already made that move. Ana would like to talk to you.");
     expect(d.why).toBe(why().why.trim());
-    expect(d.ask).toContain("30 minutes");
+    expect(d.ask).toContain("30 minutes to help someone start the path you walked");
     expect(d.ask).toContain("never receive a rejection");
     expect(d.seeker).toEqual({ firstName: "Ana", picture: person.picture, line: "Gestora de banca · Madrid", studies: "Grado en ADE", destination: "Tecnología" });
     expect(d.by).toBe("template");

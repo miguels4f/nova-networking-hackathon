@@ -52,7 +52,7 @@ import { fileURLToPath } from "node:url";
 import { discover, kitMentors, kitProfile, matchMentors } from "./index";
 import {
   appMentors, displayName, feedbackOpen, forgetMentors, getMeeting, handleMeeting, handleMentor, meetingLinks, optOut, readFeedback,
-  recordFeedback as recordMeetingFeedback, savePrep, seekerMeetings, sharedDb, warmMentors,
+  recordFeedback as recordMeetingFeedback, savePrep, seekerMeetings, setOnMeetingCancelled, sharedDb, warmMentors,
 } from "../../pool/src/index";
 import { buildDraft, draftSigParts, validateIntroRequest, type Draft, type DraftDeps } from "./draft";
 import { BadRequest, codeOf, loggable } from "./errors";
@@ -60,6 +60,7 @@ import { analyzeMeeting, askGuide, draftIntroWhy, extractProfile, feedbackTurn, 
 import { prepPayload, templatePrep } from "./prep";
 import { checkDraft, contactOf, demoAccount, issueSession, mentorToken, readMentorToken, readSession, sameContact, signDraft, verifyGoogleToken } from "./auth";
 import { approveSchedule, introDryRun, requestIntro, seekerUpdatesView } from "./outreach";
+import { onMeetingCancelled, runReminders } from "./reminders";
 import { groundedReasons, introText } from "./intro";
 import {
   JourneyError, demoAccept, demoSchedule, addPost, answerRequest, communityFeed, feedbackScriptTurn, joinCommunity, markMet, markSwapped, mentorSlots,
@@ -770,6 +771,40 @@ function journeyView(f: SeekerFile) {
   };
 }
 
+const REMINDER_FIRST_MS = 60_000;
+const REMINDER_EVERY_MS = 15 * 60_000;
+
+/**
+ * Reminder mail (caminos/src/reminders.ts): the callback that tells the other side when a call is cancelled on its page, and
+ * (unless REMINDERS=off) a pass 60 s after start and every 15 minutes, never two at once. The cancel notice is not a reminder:
+ * it stays on with REMINDERS=off, because the other side would otherwise wait for someone who is not coming.
+ */
+function startReminders(): void {
+  setOnMeetingCancelled(async (c) => {
+    await onMeetingCancelled(c, { db: await sharedDb() });
+  });
+  if (process.env.REMINDERS?.trim().toLowerCase() === "off") {
+    console.log("[reminders] off (REMINDERS=off)");
+    return;
+  }
+  let running = false;
+  const pass = async () => {
+    if (running) return;
+    running = true;
+    try {
+      await runReminders(await sharedDb());
+    } catch (err) {
+      console.warn(`[reminders] pass failed: ${codeOf(err)}`);
+    } finally {
+      running = false;
+    }
+  };
+  setTimeout(() => {
+    void pass();
+    setInterval(() => void pass(), REMINDER_EVERY_MS);
+  }, REMINDER_FIRST_MS);
+}
+
 http
   .createServer(async (req, res) => {
     try {
@@ -827,6 +862,9 @@ http
   // Laptops: localhost only (on the venue wifi anyone could otherwise spend our Claude credits).
   // Railway: all interfaces, so its proxy reaches the server (HOST overrides both).
   .listen(PORT, HOST, () => {
-    if (process.env.DATABASE_URL) void warmMentors(); // the first seeker should not wait for the pool to load
+    if (process.env.DATABASE_URL) {
+      void warmMentors(); // the first seeker should not wait for the pool to load
+      startReminders();
+    }
     console.log(`caminos on http://${HOST}:${PORT} (store: ${storeKind()}; ${hasKey ? "Claude on" : "no API key: fixed script, rules order"}; natural voice ${voiceReady() ? "on" : "off"}; ${googleClientId ? "Google sign-in on" : "no GOOGLE_CLIENT_ID: demo sign-in"})`);
   });

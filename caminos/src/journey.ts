@@ -93,7 +93,7 @@ export const pendingSwaps = (_f: SeekerFile): IntroRequest[] => [];
 export const markSwapped = (f: SeekerFile, _mentorId: string): SeekerFile => f;
 
 /** One accepted pool request as the pool reports it to the seeker (outreach.ts seekerUpdatesView). */
-export type PoolUpdate = { requestId: string; slots: string[]; scheduledFor: string | null; meetingUrl: string | null };
+export type PoolUpdate = { requestId: string; slots: string[]; scheduledFor: string | null; meetingUrl: string | null; cancelledBy?: "mentor" | "seeker" | null };
 
 // ---- Demo mode (demo accounts only): walk the whole journey on stage without a real mentor ----
 // A demo account's request never reaches the pool or anyone's inbox (server.ts), so nobody can say yes.
@@ -124,8 +124,9 @@ export function demoSchedule(f: SeekerFile, requestId: string, when: string): { 
 
 /**
  * Copies the pool's state onto the seeker's pool requests: accepted with the mentor's slots, or scheduled with the approved
- * time and the meeting link. The pool only reports accepted requests, so a sent, declined or expired one stays "sent" here
- * (all look the same). A request already "met" keeps its own state. Legacy requests are left alone.
+ * time and the meeting link, or cancelled (by whom: the card tells the seeker, nothing else is kept). The pool only reports
+ * accepted requests, so a sent, declined or expired one stays "sent" here (all look the same). A request already "met" keeps
+ * its own state. Legacy requests are left alone.
  */
 export function syncFromPool(f: SeekerFile, updates: PoolUpdate[]): SeekerFile {
   if (!updates.length || !(f.requests ?? []).some((r) => r.via === "pool")) return f;
@@ -135,6 +136,8 @@ export function syncFromPool(f: SeekerFile, updates: PoolUpdate[]): SeekerFile {
     requests: (f.requests ?? []).map((r) => {
       const u = r.via === "pool" && r.poolRequestId ? byId.get(r.poolRequestId) : undefined;
       if (!u || rawStatus(r) === "met") return r;
+      if (u.cancelledBy)
+        return { ...r, status: "cancelled", cancelledBy: u.cancelledBy, slots: undefined, scheduledFor: undefined, slot: undefined, meetingUrl: undefined };
       if (u.scheduledFor)
         return { ...r, status: "scheduled", slots: undefined, scheduledFor: u.scheduledFor, slot: `${whenText(u.scheduledFor)} (Madrid time)`, meetingUrl: u.meetingUrl ?? undefined };
       return { ...r, status: "accepted", slots: u.slots };
@@ -162,6 +165,7 @@ export function seekerView(f: SeekerFile) {
       slot: status === "sent" ? undefined : r.slot,
       via: r.via === "pool" ? ("pool" as const) : ("legacy" as const),
       requestId: r.via === "pool" ? (r.poolRequestId ?? null) : null,
+      cancelledBy: r.via === "pool" && status === "cancelled" ? (r.cancelledBy ?? null) : null,
       slots: r.via === "pool" && status === "accepted" ? (r.slots ?? []) : [],
       scheduledFor: r.via === "pool" && (status === "scheduled" || status === "met") ? (r.scheduledFor ?? null) : null,
       meetingUrl: r.via === "pool" && (status === "scheduled" || status === "met") ? (r.meetingUrl ?? null) : null,
