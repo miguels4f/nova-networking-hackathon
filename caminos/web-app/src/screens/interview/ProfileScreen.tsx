@@ -2,7 +2,7 @@
 // .profile panel, chips() and showProfile() (web/index.html lines 248-266, 495-497). Now its own screen.
 // Data: intake from the session. After a reload on /perfil the intake is empty, so the screen asks the
 // interview store to load the seeker (the same POST /api/seeker the interview screen makes, done once).
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Shell } from "../../components/Shell";
 import { DRIVER_LABELS, LABELS } from "../../labels";
 import { useNav } from "../../router";
@@ -10,13 +10,14 @@ import { useSession } from "../../session";
 import type { Intake, Rated } from "../../types";
 import { bind, ensureLoaded, useInterview } from "./interviewStore";
 
-function Chips({ items, label }: { items: Rated[]; label: (key: string) => string }) {
+/** Work-style chips. A tap shows the seeker's own words under the chips (a hover title does not work on a phone). */
+function Chips({ items, label, onPick }: { items: Rated[]; label: (key: string) => string; onPick: (evidence: string) => void }) {
   return (
     <>
       {[...items].sort((a, b) => b.score - a.score).map((r) => (
-        <span key={r.key} className={`chip ${r.score > 0 ? "pos" : "neg"}`} title={r.evidence}>
+        <button type="button" key={r.key} className={`chip ${r.score > 0 ? "pos" : "neg"}`} title={r.evidence} onClick={() => onPick(r.evidence)}>
           {r.score > 0 ? "+".repeat(r.score) : "−".repeat(-r.score)} {label(r.key)}
-        </span>
+        </button>
       ))}
     </>
   );
@@ -35,6 +36,7 @@ export function ProfileScreen() {
   const session = useSession();
   const { back } = useNav();
   const st = useInterview();
+  const [quote, setQuote] = useState("");
   bind(session);
   useEffect(() => { if (!session.intake) ensureLoaded(session.sessionId); }, [session.intake, session.sessionId]);
 
@@ -49,9 +51,10 @@ export function ProfileScreen() {
       <div className="profile" style={{ flex: 1, maxHeight: "none", borderBottom: 0 }}>
         {hasStyle && (
           <div>
-            <b>Personalidad laboral (pasa el ratón para ver sus palabras)</b>
-            <Chips items={ws.drivers} label={(k) => DRIVER_LABELS[k] || k} />
-            <Chips items={ws.disciplines} label={(k) => k} />
+            <b>Personalidad laboral</b>
+            <Chips items={ws.drivers} label={(k) => DRIVER_LABELS[k] || k} onPick={setQuote} />
+            <Chips items={ws.disciplines} label={(k) => k} onPick={setQuote} />
+            {quote && <p className="chip-quote">«{quote}»</p>}
           </div>
         )}
         {list.map(([l, v]) => <div key={l}><b>{l}</b>{v}</div>)}

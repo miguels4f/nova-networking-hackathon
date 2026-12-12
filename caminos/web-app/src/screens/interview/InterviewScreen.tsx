@@ -10,7 +10,7 @@ import { whenText } from "../../labels";
 import { useNav } from "../../router";
 import { useSession } from "../../session";
 import type { Meeting } from "../../types";
-import { again, answer, bind, end, ensureLoaded, mountInterview, routesNow, start, startVoice, useInterview } from "./interviewStore";
+import { again, answer, bind, end, ensureLoaded, mountInterview, routesNow, startVoice, useInterview } from "./interviewStore";
 
 /** The call to show: the soonest booked call without feedback, else one still without a time, else the latest call. */
 function pickMeeting(ms: Meeting[] | null): Meeting | null {
@@ -29,17 +29,17 @@ export function InterviewScreen() {
 
   const ready = st.sessionId === session.sessionId;
   const meeting = pickMeeting(session.meetings);
-  const showStart = ready && st.loaded && !st.started && !st.finished;
+  // Style A (decision 670): no «Empezar» (the text box works as soon as the greeting is there), no mode line,
+  // «Nueva conversación» in the top-bar menu (still here after a finished interview, as the way back).
   const showVoice = ready && session.voice && !st.started && !st.finished && !st.voiceLive;
-  const disabled = !ready || !st.started || st.busy || st.finished || st.voiceLive;
+  const disabled = !ready || !st.loaded || st.busy || st.finished || st.voiceLive;
 
   const actions = (
     <>
-      {showStart && <button type="button" className="primary" onClick={start}>{st.returning ? "Seguir hablando" : "Empezar"}</button>}
-      {showVoice && <button type="button" className="primary" title="Conversación por voz con ElevenLabs y Claude" onClick={() => void startVoice()}>🎙️ Hablar con el agente</button>}
+      {showVoice && <button type="button" className="primary" title="Conversación por voz con ElevenLabs y Claude" onClick={() => void startVoice()}>Hablar con el agente</button>}
       {(st.showRoutesNow || st.finished) && <button type="button" onClick={routesNow}>Ver mis caminos</button>}
-      {st.showEnd && !st.finished && <button type="button" onClick={end}>Terminar y ver mis caminos</button>}
-      {st.showAgain && !st.voiceLive && <button type="button" onClick={again}>Nueva conversación</button>}
+      {st.showEnd && !st.finished && <button type="button" className="quiet" onClick={end}>Terminar y ver mis caminos</button>}
+      {st.showAgain && st.finished && !st.voiceLive && <button type="button" onClick={again}>Nueva conversación</button>}
     </>
   );
 
@@ -47,8 +47,8 @@ export function InterviewScreen() {
     <Shell>
       <div className="chat" aria-live="polite">
         {meeting && (
-          <div className="controls" style={{ marginTop: 0 }}>
-            <button type="button" className="primary" style={{ flex: 1 }} onClick={() => router.go({ name: "call", requestId: meeting.requestId })}>
+          <div className="btns">
+            <button type="button" className="primary" onClick={() => router.go({ name: "call", requestId: meeting.requestId })}>
               Tu charla con {meeting.mentorName} · {meeting.call ? whenText(meeting.call.when) : "está eligiendo la hora"}
             </button>
           </div>

@@ -20,7 +20,7 @@ export type InterviewState = {
   returning: number;
   /** The first agent bubble (not part of the transcript sent to the server). */
   greeting: string | null;
-  /** «Empezar» / «Seguir hablando» pressed, or the voice call started. */
+  /** The first agent turn was asked, the seeker typed, or the voice call started. */
   started: boolean;
   busy: boolean;
   /** The grey line under the box: mode, voice status, errors. */
@@ -84,11 +84,13 @@ export function ensureLoaded(sessionId: string) {
 }
 
 async function loadSeeker(sid: string) {
+  let voice = false;
   try {
     const f = await api.seeker();
     if (st.sessionId !== sid) return;
     const n = f.sessions.filter((s) => s.turns > 1).length;
-    ses?.setVoice(!!f.voice);
+    voice = !!f.voice;
+    ses?.setVoice(voice);
     if (n) ses?.setIntake(f.profile);
     set({
       returning: n,
@@ -101,6 +103,9 @@ async function loadSeeker(sid: string) {
     if (st.sessionId === sid) set({ note: failText(e) });
   }
   if (st.sessionId === sid) set({ loading: false, loaded: true });
+  // No «Empezar» button (style A, decision 670): a new seeker without natural voice gets the first question
+  // at once. With voice the seeker picks: «Hablar con el agente» or type. A returning seeker answers the greeting.
+  if (st.sessionId === sid && !st.returning && !st.note && !voice) start();
 }
 
 /** The interview is over: show the routes (old explore()). The routes are searched again for the new profile. */
@@ -121,14 +126,12 @@ async function turn() {
   setHist([...hist, { role: "agent", text: r.reply }]);
   speak(r.reply);
   ses?.setIntake(r.intake);
-  set({
-    busy: false, showEnd: true, showRoutesNow: false,
-    note: (r.mode === "claude" ? "Conversación con Claude" : "Sin Claude: guion fijo de preguntas") + ` · sesión ${r.session}`,
-  });
+  // No mode line («Conversación con Claude · sesión N»): only errors and voice status show under the box.
+  set({ busy: false, showEnd: true, showRoutesNow: false, note: "" });
   if (r.done) finish();
 }
 
-/** «Empezar» / «Seguir hablando». */
+/** Ask the agent's first turn (automatic for a new seeker without voice). */
 export function start() {
   if (st.started || st.busy) return;
   set({ started: true });
@@ -139,6 +142,7 @@ export function start() {
 export function answer(text: string) {
   const t = text.trim();
   if (!t || st.busy || st.finished || st.voiceLive) return;
+  if (!st.started) set({ started: true }); // the first text starts the interview (no «Empezar»)
   setHist([...hist, { role: "seeker", text: t }]);
   void turn();
 }
