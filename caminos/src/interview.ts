@@ -317,12 +317,16 @@ const expandEducation = (e: string) => (/\bimat\b/i.test(e) ? IMAT_DEGREE : e);
 export function toSeeker(partial: Partial<Intake>): Seeker {
   const intake = { ...emptyIntake(), ...partial };
   const role = intake.currentRole.replace(/^(i am|i'm|i work (as|in|at|for)|i study|soy|trabajo (como|de|en)|estudio)\s+(an?\s+)?/i, "").trim();
+  // "Consultant at Indra" or "Analyst @ BBVA": the employer is not part of the job, and it would keep the title from
+  // matching the same job elsewhere. Only the English " at " and "@" are cut: Spanish " en " is often part of the job
+  // ("Ingeniero en telecomunicaciones").
+  const jobOnly = role.replace(/\s+(?:at|@)\s+.+$/i, "").replace(/^@\s*/, "").trim() || role;
   // A student has no job to start from: the origin is their studies alone (no title, no area).
-  const student = STUDENT.test(role);
+  const student = STUDENT.test(jobOnly);
   const education = expandEducation(intake.education.trim());
   return {
     origin: {
-      title: (!student && role) || undefined,
+      title: (!student && jobOnly) || undefined,
       area: (!student && intake.sector) || undefined,
       education: education || undefined,
     },

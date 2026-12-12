@@ -167,3 +167,13 @@ describe("toSeeker: a student starts from their studies", () => {
     expect(s.origin).toEqual({ title: undefined, area: undefined, education: IMAT_DEGREE });
   });
 });
+
+describe("toSeeker: the employer is not part of the job", () => {
+  it('drops a trailing " at Company" or "@ Company" from the role, keeps Spanish " en ..."', () => {
+    expect(toSeeker({ currentRole: "Consultant at Indra" }).origin.title).toBe("Consultant");
+    expect(toSeeker({ currentRole: "I work as a consultant at Indra" }).origin.title).toBe("consultant");
+    expect(toSeeker({ currentRole: "Data analyst @ BBVA" }).origin.title).toBe("Data analyst");
+    expect(toSeeker({ currentRole: "Ingeniero en telecomunicaciones" }).origin.title).toBe("Ingeniero en telecomunicaciones");
+    expect(toSeeker({ currentRole: "Consultant" }).origin.title).toBe("Consultant");
+  });
+});
