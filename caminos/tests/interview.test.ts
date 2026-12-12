@@ -117,3 +117,28 @@ describe("intro requests", () => {
     expect(recordRequest(f, r("R001", "again")).requests).toHaveLength(MAX_REQUESTS);
   });
 });
+
+describe("the profile the agent needs before anything else opens", () => {
+  it("lists what is still missing and asks for the first of it", async () => {
+    const { missingFields, askForMissing, REQUIRED } = await import("../src/interview");
+    const i = emptyIntake();
+    expect(missingFields(i)).toEqual(REQUIRED);
+    expect(askForMissing(i)).toMatch(/^tell me a bit about yourself/);
+    for (const k of REQUIRED) (i[k] as string) = "x";
+    expect(missingFields(i)).toEqual([]);
+    expect(askForMissing(i)).toBeNull();
+  });
+});
+
+describe("nobody gets stuck on a field the agent cannot fill", () => {
+  it("lets a field through as (no answer) after the gate asked for it twice", async () => {
+    const { settleAskedTwice, questionFor, REQUIRED } = await import("../src/interview");
+    const i = emptyIntake();
+    for (const k of REQUIRED) (i[k] as string) = "x";
+    i.constraints = "";
+    const q = questionFor("constraints")!;
+    const once: Turn[] = [{ role: "agent", text: "One more thing. " + q }, { role: "seeker", text: "I don't know" }];
+    expect(settleAskedTwice(i, once).constraints).toBe("");
+    expect(settleAskedTwice(i, [...once, ...once]).constraints).toBe("(no answer)");
+  });
+});

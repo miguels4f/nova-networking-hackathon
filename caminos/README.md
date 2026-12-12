@@ -125,7 +125,13 @@ It has text and the browser's microphone; the ElevenLabs natural voice is only o
 At `/comunidad/` a career changer first sees only the agent (the bottom bar is hidden) until they
 join a community:
 
-1. **Interview → routes → mentors → request**, as above. After "Request intro" the chat shows a demo
+1. **Interview → routes → mentors → request**, as above. Nothing opens before the agent has the whole
+   profile (`REQUIRED` in `src/interview.ts`: current job, what they dislike, what they want to change,
+   studies, city, what gives them energy, worries, limits, their question; where they lean and sectors
+   to avoid may stay empty). There is no "finish" button in the chat; the model is told what is still
+   missing, a goodbye before that becomes the next missing question (a field asked twice with no answer
+   passes as "(no answer)", so nobody gets stuck), `/api/turn` and `/api/seeker`
+   return `complete`, and `/api/request` refuses an incomplete profile. After "Request intro" the chat shows a demo
    link to the mentor's page (in the product, the intro email carries it).
 2. **The mentor answers** at `/mentor?t=<token>` (`web/mentor.html`, no account; the token is an HMAC
    of seeker + mentor, `auth.ts`): yes with one of three times, "Not now", or "Don't send me more

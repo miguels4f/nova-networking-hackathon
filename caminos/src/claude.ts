@@ -388,7 +388,7 @@ ${profileRules(sectors)}`;
 export async function interviewTurn(
   history: Turn[],
   sectors: string[],
-  prior: { profile: Intake; sessions: number; lastSeen?: string; asides?: string },
+  prior: { profile: Intake; sessions: number; lastSeen?: string; asides?: string; missing?: string[] },
   wantsToEnd = false,
 ): Promise<{ reply: string; done: boolean; intake: Intake }> {
   const system = interviewSystem(sectors);
@@ -400,6 +400,12 @@ export async function interviewTurn(
   const asides = prior.asides ? `\n(Questions they asked you in the chat, with what you answered:\n${prior.asides})` : "";
   const messages: Anthropic.MessageParam[] = [{ role: "user", content: cue + asides }];
   for (const t of history) messages.push({ role: t.role === "agent" ? "assistant" : "user", content: t.text });
+  if (!wantsToEnd && prior.missing?.length && history.length) {
+    // Not a rule change: the app will not open anything else until these are known.
+    const cue = `(Not known yet: ${prior.missing.join(", ")}. Do not finish (done = true) before you know them; ask for them naturally, one per turn.)`;
+    const last = messages[messages.length - 1];
+    if (last.role === "user") last.content = `${last.content}\n\n${cue}`;
+  }
   if (wantsToEnd) {
     const endCue = "(The person has pressed \"Finish for today\". Say goodbye and close with done = true.)";
     const last = messages[messages.length - 1];

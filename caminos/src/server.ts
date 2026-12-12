@@ -41,7 +41,7 @@ import {
 } from "./journey";
 import { explainTerm } from "./glossary";
 import { dynamicVariables, signedUrl, voiceReady } from "./voice";
-import { asidesText, mergeProfile, recordAside, recordRequest, recordTurn, scriptTurn, statusOf, toSeeker, validId, type Intake, type SeekerFile, type Turn } from "./interview";
+import { askForMissing, asidesText, missingFields, mergeProfile, settleAskedTwice, recordAside, recordRequest, recordTurn, scriptTurn, statusOf, toSeeker, validId, type Intake, type SeekerFile, type Turn } from "./interview";
 import { communityMembers, getSeeker, mentorLoad, putSeeker, storeKind } from "./store";
 import { years } from "./text";
 import { jobFit } from "./workstyle";
@@ -188,7 +188,7 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
   // Earlier sessions and the profile they built, so the page can greet a returning seeker.
   "/api/seeker": async ({ seekerId }: { seekerId: string }) => {
     const f = await getSeeker(seekerId);
-    return { voice: voiceReady(), profile: f.profile, ...journeyView(f), sessions: f.sessions.map((s) => ({ id: s.id, startedAt: s.startedAt, turns: s.turns.length, done: s.done })) };
+    return { voice: voiceReady(), profile: f.profile, complete: missingFields(f.profile).length === 0, ...journeyView(f), sessions: f.sessions.map((s) => ({ id: s.id, startedAt: s.startedAt, turns: s.turns.length, done: s.done })) };
   },
 
   // One interview turn. The session is saved after every turn, so nothing is lost if the tab closes.
@@ -202,7 +202,9 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
     let mode = "script";
     if (hasKey) {
       try {
-        r = await interviewTurn(history, sectors, { profile: prior, sessions: earlier.length, lastSeen: earlier.at(-1)?.updatedAt.slice(0, 10), asides: asidesText(f) }, !!end);
+        // What the agent still has to find out (the model sees it so it does not finish early).
+        const soFar = f.sessions.some((s) => s.id === sessionId) ? f.profile : prior; // saved after the previous turn
+        r = await interviewTurn(history, sectors, { profile: prior, sessions: earlier.length, lastSeen: earlier.at(-1)?.updatedAt.slice(0, 10), asides: asidesText(f), missing: missingFields(soFar) }, !!end);
         mode = "claude";
       } catch (err) {
         console.warn(`[caminos] interview via Claude failed, using the script: ${(err as Error).message}`);
@@ -211,10 +213,16 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
     r ??= scriptTurn(history, sectors, prior, !!end);
     const turns: Turn[] = [...history, { role: "agent", text: r.reply }];
     // Merge over the profile from before this session, so a field the model leaves empty keeps its value.
-    const profile = mergeProfile(prior, r.intake);
+    const profile = settleAskedTwice(mergeProfile(prior, r.intake), history);
+    // Nothing else opens until the agent has the whole profile: a goodbye before that becomes the next question.
+    const missing = missingFields(profile);
+    if (r.done && missing.length && !end) {
+      r = { ...r, done: false, reply: "Before I look for people for you, one more thing. " + askForMissing(profile) };
+      turns[turns.length - 1] = { role: "agent", text: r.reply };
+    }
     await putSeeker(recordTurn(f, sessionId, turns, profile, r.done, prior));
     r = { ...r, intake: profile };
-    return { ...r, mode, session: earlier.length + 1 };
+    return { ...r, mode, session: earlier.length + 1, complete: missing.length === 0 };
   },
 
   // Natural voice (ElevenLabs Agents + Claude). Without ELEVENLABS_* keys the page keeps the
@@ -331,12 +339,13 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
   // The seeker confirms the draft: the request is saved on their record (one per mentor, capped).
   // Nothing is sent in this MVP.
   "/api/request": async (b) => {
+    let f = await getSeeker(b.seekerId);
+    if (missingFields(f.profile).length) throw new BadRequest("finish your conversation with the agent first");
     const live = (await livePool()).find((m) => m.id === b.mentorId)!;
-    const mine = (await getSeeker(b.seekerId)).requests?.some((r) => r.mentorId === b.mentorId);
+    const mine = f.requests?.some((r) => r.mentorId === b.mentorId);
     if (!mine && (live.optedOut || (live.requestsThisMonth ?? 0) >= (live.capPerMonth ?? MENTOR_OPEN_CAP)))
       throw new BadRequest("this person can't take more requests right now; ask someone else");
     const d = await draft({ ...b, intake: { ...b.intake, question: b.question } });
-    let f = await getSeeker(b.seekerId);
     try {
       const reasons = groundedReasons(pool.find((m) => m.id === b.mentorId)!, b.reasons, []).map((r) => r.text);
       f = recordRequest(f, { mentorId: b.mentorId, firstName: d.to, destination: b.destination, bridge: b.bridge || undefined, question: d.question, subject: d.subject, email: introText(d), reasons });

@@ -192,6 +192,27 @@ export const SCRIPT: { field: keyof Intake; ask: string }[] = [
   { field: "destinationHint", ask: "Do you already have a job or a sector in mind? If not, that is fine." },
   { field: "question", ask: "Last one: if you could ask someone who already made your change one question, what would it be?" },
 ];
+/** What the agent must know before the person can do anything else (see routes, ask a mentor).
+ *  Where they lean and sectors to avoid may stay empty: "if not, that is fine". */
+export const REQUIRED: (keyof Intake)[] = ["currentRole", "dislikes", "motivation", "education", "city", "likes", "worries", "constraints", "question"];
+export const missingFields = (i: Intake): (keyof Intake)[] => REQUIRED.filter((k) => !String(i[k] ?? "").trim());
+/** The fixed script's question for one field. */
+export function questionFor(field: keyof Intake): string | null {
+  const step = SCRIPT.find((s) => s.field === field);
+  return step ? step.ask.replace(/^Hi, I'm an agent[^.]*\. To start, /, "") : null;
+}
+/** The next question for the first missing field. */
+export const askForMissing = (i: Intake): string | null => (missingFields(i).length ? questionFor(missingFields(i)[0]) : null);
+/** A field the gate already asked for twice in this conversation is let through as "(no answer)",
+ *  so nobody gets stuck when the model cannot fill it ("I don't know"). */
+export function settleAskedTwice(i: Intake, history: Turn[]): Intake {
+  const out = { ...i };
+  for (const k of missingFields(i)) {
+    const q = questionFor(k);
+    if (q && history.filter((t) => t.role === "agent" && t.text.includes(q)).length >= 2) (out[k] as string) = "(no answer)";
+  }
+  return out;
+}
 export const SCRIPT_DONE = "Thank you. I have what I need: I will show you the paths of people who left where you are now.";
 
 // Words people say -> the kit's sector names. Only used by the fixed script.

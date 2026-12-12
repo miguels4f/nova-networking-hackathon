@@ -53,6 +53,7 @@ const rt = {
   ending: false,
   started: false,
   sessions: 0,
+  complete: false, // the agent has the whole profile: only then routes, mentors and the rest open
   text: '',
   listening: null,
   spoke: false,
@@ -164,12 +165,15 @@ function rtButtons() {
   if (rt.phase === 'feedback') return rjButtons()
   if (rt.phase !== 'interview' && rt.phase !== 'explore') return ''
   const b = []
+  // No way around the conversation: routes open only once the agent has the whole profile.
   if (rt.phase === 'interview' && !rt.started) {
     b.push(action('rStart', rt.sessions ? 'Keep talking' : 'Start', 'arrow-right'))
-    if (rt.sessions) b.push(action('rRoutes', 'See my routes', 'route', 'secondary'))
+    if (rt.complete) b.push(action('rRoutes', 'See my routes', 'route', 'secondary'))
   } else if (rt.phase === 'interview') {
-    b.push(action('rEnd', 'Finish and see my routes', 'route', 'secondary'))
-  } else b.push(action('rAgain', 'New conversation', 'plus', 'secondary'))
+    if (!rt.complete) return ''
+    b.push(action('rRoutes', 'See my routes', 'route', 'secondary'))
+  }
+  else b.push(action('rAgain', 'New conversation', 'plus', 'secondary'))
   return `<div class="rtActions">${b.join('')}</div>`
 }
 function rtComposer() {
@@ -267,7 +271,7 @@ function rtSignOut(note = '') {
   if (window.google?.accounts?.id) google.accounts.id.disableAutoSelect()
   rtStore.set('caminos.auth', null)
   rjStopPolling()
-  Object.assign(rt, { auth: null, phase: 'signin', loaded: false, note, log: [], history: [], guide: [], routes: [], requests: [], asked: [], swaps: [], known: {}, community: null, posts: [], feed: null, fb: null, analyses: {}, started: false, busy: false, ending: false, text: '', sessionId: rtUuid() })
+  Object.assign(rt, { auth: null, phase: 'signin', loaded: false, note, log: [], history: [], guide: [], routes: [], requests: [], asked: [], swaps: [], known: {}, community: null, posts: [], feed: null, fb: null, analyses: {}, complete: false, sessions: 0, intake: {}, started: false, busy: false, ending: false, text: '', sessionId: rtUuid() })
   render() // locks the app again: only the agent until the next person joins a community
 }
 async function rtEnter() {
@@ -276,13 +280,16 @@ async function rtEnter() {
   try {
     const f = await rtPost('/api/seeker', {})
     rt.sessions = f.sessions.filter((s) => s.turns > 1).length
+    rt.complete = !!f.complete
     if (rt.sessions) rt.intake = f.profile
     rjApply(f, false)
     if (!rt.log.length)
       rtSay(
         'agent',
-        rt.sessions
+        rt.sessions && rt.complete
           ? `Welcome back. We’ve talked ${rt.sessions === 1 ? 'once' : rt.sessions + ' times'} and I remember what you told me. Shall we keep talking, or would you like to see your routes now?`
+          : rt.sessions
+          ? 'Welcome back. I remember what you told me, but I still need a few things before I can look for people for you. Shall we carry on?'
           : 'Hi, I’m your Routes agent. I’ll ask you a few questions, no rush, to get to know you. Then I’ll show you real routes of people who started where you are, and who to talk to. Ask me anything along the way.',
       )
     else paintRoutes()
@@ -307,10 +314,11 @@ async function rtTurn() {
   }
   rt.history.push({ role: 'agent', text: r.reply })
   rt.intake = r.intake
+  rt.complete = !!r.complete
   rt.busy = false
   rtUpdate(wait, r.reply)
   rtSpeak(r.reply)
-  if (r.done) rtExplore()
+  if (r.done && rt.complete) rtExplore()
 }
 function rtExplore() {
   rt.phase = 'explore'
@@ -514,11 +522,8 @@ function routesAction(act, id) {
       rt.started = true
       rtTurn()
       return true
-    case 'rEnd':
-      rt.ending = true
-      rtTurn()
-      return true
     case 'rRoutes':
+      if (!rt.complete) return true
       rtSay('seeker', 'Show me my routes')
       rtExplore()
       return true
