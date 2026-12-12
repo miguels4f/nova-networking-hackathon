@@ -212,6 +212,51 @@ export function pageRequest(ctx: Ctx, outcome: "accepted" | "declined" | "expire
   return layout(ctx, "Routes: gracias por tu respuesta", `<h1>${esc(outcome === "expired" ? "Solicitud caducada" : "Gracias")}</h1><section><p>${esc(text)}</p>${outcome === "accepted" ? `<p><a href="${esc(profileLink)}">Revisa o completa tu perfil de mentor</a></p>` : ""}</section>`);
 }
 
+export type AcceptedView = {
+  already: boolean;
+  profileLink: string;
+  /** Slots to pick from, when no call is booked yet. */
+  slots: string[];
+  meeting: { when: string; jitsi: string; calendar: string; feedbackOpen: boolean; feedbackGiven: boolean } | null;
+};
+
+const dayLabel = (iso: string) => whenLabel(iso).replace(/, \d{2}:\d{2}$/, "");
+const timeLabel = (iso: string) => whenLabel(iso).slice(-5);
+
+/** After "Sí, acepto": pick a slot (M1), then the booked call with its links (M2), then the short feedback (M3). */
+export function pageAccepted(ctx: Ctx, v: AcceptedView): string {
+  const intro = v.already ? "Ya habías aceptado esta solicitud. Gracias." : "Gracias por aceptar.";
+  let body: string;
+  if (!v.meeting) {
+    let day = "";
+    const buttons = v.slots
+      .map((s) => {
+        const d = dayLabel(s);
+        const head = d !== day ? `<p class="hint">${esc((day = d))}</p>` : "";
+        return `${head}<button type="submit" name="when" value="${esc(s)}" class="secondary">${esc(timeLabel(s))}</button> `;
+      })
+      .join("");
+    body = `<h1>Elige una hora</h1><section><p>${esc(intro)} La charla dura 30 minutos, por videollamada. Hora de Madrid.</p>
+<form method="post" action="${esc(ctx.base)}/book">${buttons}</form>
+<p class="hint">¿Ninguna te va bien? Vuelve a este enlace más tarde: verás horas nuevas.</p></section>`;
+  } else {
+    const m = v.meeting;
+    const feedback = m.feedbackGiven
+      ? `<section><p>Gracias por contarnos qué tal fue la charla.</p></section>`
+      : m.feedbackOpen
+        ? `<form method="post" action="${esc(ctx.base)}/feedback"><fieldset><legend>Después de la charla</legend>
+<p>¿Cómo fue? (1 = mal, 5 = muy bien)</p><p>${[1, 2, 3, 4, 5].map((n) => `<label class="inline"><input type="radio" name="rating" value="${n}" required> ${n}</label>`).join("")}</p>
+<label>¿Qué te llevas? (una línea, opcional)<input type="text" name="learned" maxlength="200"></label>
+<p>¿Os veríais otra vez?</p><p><label class="inline"><input type="radio" name="secondTalk" value="yes" required> Sí</label><label class="inline"><input type="radio" name="secondTalk" value="no"> No</label></p>
+<p><button type="submit">Enviar</button></p></fieldset></form>`
+        : `<p class="hint">Después de la charla, vuelve a este enlace para contarnos qué tal. Son tres preguntas.</p>`;
+    body = `<h1>Charla reservada</h1><section><p><strong>${esc(whenLabel(m.when))}</strong> (hora de Madrid, 30 minutos)</p>
+<p><a href="${esc(m.jitsi)}" target="_blank" rel="noopener">Entrar a la llamada</a> · <a href="${esc(m.calendar)}" target="_blank" rel="noopener">Añadir a Google Calendar</a></p>
+<p class="hint">La llamada es en Jitsi: sin cuenta y sin instalar nada.</p></section>${feedback}`;
+  }
+  return layout(ctx, "Routes: gracias por tu respuesta", `${body}<p><a href="${esc(v.profileLink)}">Revisa o completa tu perfil de mentor</a></p>`);
+}
+
 /** The page a request link opens: it asks, and the buttons post the answer (a link that answered on GET could be "clicked" by a mail scanner). */
 export function pageRequestAsk(ctx: Ctx, suggested: "accept" | "decline"): string {
   const button = (value: "accept" | "decline", label: string) => `<button type="submit" name="a" value="${value}"${suggested === value ? "" : ' class="secondary"'}>${label}</button>`;

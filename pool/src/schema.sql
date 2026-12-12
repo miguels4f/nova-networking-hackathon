@@ -171,13 +171,31 @@ CREATE TABLE IF NOT EXISTS pool_request (
   CONSTRAINT request_status CHECK (status IN ('sent','accepted','declined','expired'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
 
+-- The call a mentor booked after accepting a request (meetings.ts). One per request. The feedback of each
+-- side is a JSON object {rating 1-5, learned, secondTalk, at}: kept only as a metric.
+CREATE TABLE IF NOT EXISTS pool_meeting (
+  request_id VARCHAR(191) NOT NULL,
+  seeker_id VARCHAR(191) NOT NULL,
+  mentor_id VARCHAR(191) NOT NULL,
+  scheduled_for VARCHAR(191) NOT NULL,  -- ISO 8601 with the Madrid offset, 30 minutes
+  room VARCHAR(191) NOT NULL,           -- the Jitsi room name (meet.jit.si/<room>)
+  prep TEXT,                            -- JSON: the seeker's brief {about, questions, by}, written once
+  seeker_feedback TEXT,
+  mentor_feedback TEXT,
+  booked_at VARCHAR(191) NOT NULL,
+  PRIMARY KEY (request_id),
+  KEY meeting_seeker (seeker_id),
+  CONSTRAINT meeting_request_fk FOREIGN KEY (request_id) REFERENCES pool_request (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
 -- Append-only log; per-community counts for the university report come from here (no names).
 CREATE TABLE IF NOT EXISTS pool_event (
   id BIGINT NOT NULL AUTO_INCREMENT,
   type VARCHAR(64) NOT NULL,            -- imported, skipped_opted_out, normalised, enrichment_started,
                                         -- enriched, confirmed, opted_out, request_sent, accepted,
                                         -- declined, expired, meeting_held, role_switch, call_booked,
-                                        -- call_rebooked, call_cancelled (booking.ts)
+                                        -- call_rebooked, call_cancelled (booking.ts), meeting_booked,
+                                        -- feedback (meetings.ts)
   person_id VARCHAR(191),
   community_id VARCHAR(191),
   data TEXT,                            -- JSON, never names or contacts

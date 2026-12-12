@@ -78,6 +78,21 @@ function parseWhen(when: string): number {
   return Date.parse(when);
 }
 
+/**
+ * A time someone picked from proposeSlots, checked the same way as a completion call: ISO 8601 with an
+ * offset, in the future, within 60 days, inside the calling window. Returns the Madrid ISO in whole minutes.
+ * Throws bad_time, time_in_past, too_far or outside_window. Used by the seeker-mentor meetings (meetings.ts).
+ */
+export function checkSlot(when: string, at: Date = clock(), weekends?: boolean): string {
+  const parsed = parseWhen(when);
+  if (Number.isNaN(parsed)) throw new Error("bad_time");
+  const t = Math.floor(parsed / MIN) * MIN;
+  if (t <= at.getTime()) throw new Error("time_in_past");
+  if (t - at.getTime() > HORIZON_MS) throw new Error("too_far");
+  if (!inWindow(t, weekendsAllowed(weekends))) throw new Error("outside_window");
+  return inMadrid(t).iso;
+}
+
 type Booking = { when: string; phone: string; channel: CallChannel; now?: Date; weekends?: boolean };
 
 /**

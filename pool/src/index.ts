@@ -16,6 +16,7 @@ export * from "./onboarding";
 export * from "./enrich";
 export * from "./booking";
 export * from "./requests";
+export * from "./meetings";
 export * from "./report";
 export * from "./mock";
 export * from "./links";

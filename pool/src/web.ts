@@ -9,6 +9,7 @@ import { makeToken, readToken } from "./links";
 import { bPage, confirmB } from "./onboarding";
 import { educationEntries } from "./mentors";
 import * as pages from "./pages";
+import { bookMeeting, feedbackOpen, getMeeting, meetingLinks, readFeedback, recordFeedback } from "./meetings";
 import { setRequestStatus } from "./requests";
 import { optOut, personOptedOut } from "./suppression";
 import { CALLS_PER_MONTH, type DraftCard } from "./types";
@@ -27,6 +28,8 @@ import { CALLS_PER_MONTH, type DraftCard } from "./types";
 //   POST /mentor/<token>/call/confirm    { card } -> saved (confirmEnrichment)
 //   GET  /mentor/r/<token>?a=accept|decline   the question page (changes nothing: mail scanners open links)
 //   POST /mentor/r/<token>/answer        { a: accept|decline } -> answer a request (setRequestStatus)
+//   POST /mentor/r/<token>/book          { when } -> book the call of an accepted request (bookMeeting), back to the page
+//   POST /mentor/r/<token>/feedback      { rating, learned, secondTalk } -> the mentor's feedback after the call (recordFeedback)
 //   POST /mentor/r/<token>/optout        opt out from a request email
 
 const PREFIX = "/mentor/";
@@ -53,6 +56,8 @@ const FLASH: Record<string, Flash> = {
   phone_in_use: { kind: "error", text: "Ese teléfono no se puede usar. Prueba con otro." },
   consent: { kind: "error", text: "Necesitamos que aceptes que usemos tu teléfono para la llamada que agendas." },
   unavailable: { kind: "error", text: "Eso no está disponible ahora." },
+  feedback_saved: { kind: "ok", text: "Gracias. Hemos guardado tu respuesta." },
+  feedback_invalid: { kind: "error", text: "Elige una nota del 1 al 5 y si os veríais otra vez. Lo que te llevas cabe en una línea." },
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -350,6 +355,38 @@ async function requestRoute(req: Req, res: Res, db: Db, url: URL, secret: string
   const profile = `${PREFIX}${makeToken(secret, "m", row.mentor_id)}`;
   const answered = row.status === "accepted" || row.status === "declined";
   const outcome = (): "accepted" | "declined" | "expired" => (answered ? (row.status as "accepted" | "declined") : "expired");
+  const toPage = (code: string) => redirect(res, `${base}?a=accept${code ? `&m=${code}` : ""}`);
+
+  // After accepting: book the call (M1 -> M2) and the mentor's feedback after it (M3).
+  if (segs.length === 3 && (segs[2] === "book" || segs[2] === "feedback")) {
+    if (req.method !== "POST") throw new HttpError(405, "method not allowed");
+    if (await personOptedOut(db, row.mentor_id)) return html(res, 200, pages.pageOptedOut(ctx), nonce);
+    if (row.status !== "accepted") return toPage("unavailable");
+    const body = await readBody(req);
+    try {
+      if (segs[2] === "book") await bookMeeting(db, t.id, str(body.when, 40));
+      else await recordFeedback(db, t.id, "mentor", readFeedback(body));
+    } catch (err) {
+      const code = (err as Error).message;
+      if (code === "bad_feedback") return toPage("feedback_invalid");
+      if (code === "already_booked" || code === "already_given") return toPage("");
+      return toPage(segs[2] === "book" ? "bad_slot" : "unavailable");
+    }
+    return toPage(segs[2] === "book" ? "booked" : "feedback_saved");
+  }
+  const showAccepted = async (already: boolean): Promise<void> => {
+    if (await personOptedOut(db, row.mentor_id)) return html(res, 200, pages.pageOptedOut(ctx), nonce);
+    const m = await getMeeting(db, t.id);
+    const code = url.searchParams.get("m");
+    if (code && Object.hasOwn(FLASH, code)) ctx.flash = FLASH[code];
+    const view: pages.AcceptedView = {
+      already,
+      profileLink: profile,
+      slots: m ? [] : proposeSlots(clock(), 6),
+      meeting: m && { when: m.scheduledFor, ...meetingLinks(m), feedbackOpen: feedbackOpen(m), feedbackGiven: !!m.mentorFeedback },
+    };
+    return html(res, 200, pages.pageAccepted(ctx, view), nonce);
+  };
 
   // Opening a link only asks. Mail scanners and previewers fetch every GET link before the person clicks, so
   // the answer is a POST (a button), never a GET: otherwise a scanner could accept for the mentor.
@@ -357,7 +394,8 @@ async function requestRoute(req: Req, res: Res, db: Db, url: URL, secret: string
     if (req.method !== "GET") throw new HttpError(405, "method not allowed");
     const a = url.searchParams.get("a");
     if (a !== "accept" && a !== "decline") throw new HttpError(400, "bad link");
-    if (row.status !== "sent") return html(res, 200, pages.pageRequest(ctx, outcome(), answered, profile), nonce);
+    if (row.status === "accepted") return showAccepted(true);
+  if (row.status !== "sent") return html(res, 200, pages.pageRequest(ctx, outcome(), answered, profile), nonce);
     if (await personOptedOut(db, row.mentor_id)) return html(res, 200, pages.pageOptedOut(ctx), nonce);
     return html(res, 200, pages.pageRequestAsk(ctx, a), nonce);
   }
@@ -366,11 +404,13 @@ async function requestRoute(req: Req, res: Res, db: Db, url: URL, secret: string
   const a = String((await readBody(req)).a ?? "");
   if (a !== "accept" && a !== "decline") throw new HttpError(400, "bad answer");
   // Only a pending request changes; a second answer never flips one already given.
+  if (row.status === "accepted") return showAccepted(true);
   if (row.status !== "sent") return html(res, 200, pages.pageRequest(ctx, outcome(), answered, profile), nonce);
   // Someone who opted out answers nothing (no contact after "no more messages"): the request stays open and expires.
   if (await personOptedOut(db, row.mentor_id)) return html(res, 200, pages.pageOptedOut(ctx), nonce);
   await setRequestStatus(db, t.id, a === "accept" ? "accepted" : "declined");
-  return html(res, 200, pages.pageRequest(ctx, a === "accept" ? "accepted" : "declined", false, profile), nonce);
+  if (a === "accept") return showAccepted(false);
+  return html(res, 200, pages.pageRequest(ctx, "declined", false, profile), nonce);
 }
 
 // ---------------------------------------------------------------------------------------------
