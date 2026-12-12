@@ -360,3 +360,50 @@ export async function interviewTurn(
   fs.writeFileSync(file, JSON.stringify(out, null, 2));
   return out;
 }
+
+// ---- Side guide: answers questions about careers and the routes on screen -----------------
+
+const GUIDE_EFFORT = "low" as const;
+
+const GUIDE_SYSTEM = `Eres la guía de Routes, una app que enseña a personas que quieren cambiar de trabajo los caminos reales de gente que empezó donde ellas están. Resuelves dudas sobre carreras: qué es un puesto (por ejemplo «¿qué es un BDR?»), cómo es su día a día, qué se necesita para entrar, por qué alguien pasó por un paso intermedio, qué diferencia hay entre dos puestos.
+
+Cómo respondes:
+- En español hablado y cercano, de 2 a 5 frases. Sin listas largas ni jerga sin explicar: si usas una sigla, explícala.
+- Conecta la respuesta con la persona cuando ayude: con su puesto actual y con lo que le gusta o no (te lo damos en el contexto).
+- Sobre las personas y cifras de las rutas, usa solo lo que aparece en el contexto; no inventes personas, números ni empresas.
+- Lo que sea conocimiento general (qué hace un puesto, qué formación suele pedirse) dilo como general («normalmente», «suele»). No des cifras de sueldo concretas: di que varían y que es buena pregunta para el mentor.
+- Si la pregunta no va de trabajo o carreras, redirígela con amabilidad.`;
+
+/** One answer from the side guide. Throws on API problems; the caller falls back to the glossary. */
+export async function askGuide(
+  question: string,
+  history: { role: "user" | "guide"; text: string }[],
+  context: string,
+): Promise<string> {
+  const messages: Anthropic.Beta.BetaMessageParam[] = [
+    { role: "user", content: `Contexto de la persona y de las rutas que está viendo:\n${context}` },
+    { role: "assistant", content: "Entendido. ¿Qué quieres saber?" },
+  ];
+  for (const t of history) messages.push({ role: t.role === "guide" ? "assistant" : "user", content: t.text });
+  messages.push({ role: "user", content: question });
+
+  const key = crypto.createHash("sha256").update(JSON.stringify({ MODEL, GUIDE_EFFORT, GUIDE_SYSTEM, messages })).digest("hex").slice(0, 16);
+  const file = path.join(CACHE_DIR, `guide-${key}.json`);
+  if (fs.existsSync(file)) return JSON.parse(fs.readFileSync(file, "utf8")).answer;
+
+  const client = new Anthropic();
+  const res = await client.beta.messages.create({
+    model: MODEL,
+    max_tokens: 2000,
+    betas: ["server-side-fallback-2026-07-01"],
+    fallbacks: "default",
+    output_config: { effort: GUIDE_EFFORT },
+    system: GUIDE_SYSTEM,
+    messages,
+  });
+  if (res.stop_reason !== "end_turn") throw new Error(`Claude stopped with ${res.stop_reason}`);
+  const answer = res.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("").trim();
+  fs.mkdirSync(CACHE_DIR, { recursive: true });
+  fs.writeFileSync(file, JSON.stringify({ question, answer }, null, 2));
+  return answer;
+}

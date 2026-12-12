@@ -4,6 +4,7 @@
 //   POST /api/turn     { seekerId, sessionId, history, end? }    -> next line + revised profile (saved)
 //   POST /api/caminos  { intake: Intake }                         -> destinations (itineraries)
 //   POST /api/mentors  { intake, destination, bridge?, claude? }  -> mentors with grounded reasons
+//   POST /api/ask      { question, history?, intake?, routes? }  -> side guide answer about careers
 //   POST /api/voice/start { seekerId }                           -> signed URL for an ElevenLabs voice call
 //   POST /api/voice/turns { seekerId, sessionId, history, end? } -> transcript saved + profile extracted
 import fs from "node:fs";
@@ -11,7 +12,8 @@ import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { discover, kitMentors, kitProfile, matchMentors } from "./index";
-import { extractProfile, interviewTurn } from "./claude";
+import { askGuide, extractProfile, interviewTurn } from "./claude";
+import { explainTerm } from "./glossary";
 import { dynamicVariables, signedUrl, voiceReady } from "./voice";
 import { loadSeeker, mergeProfile, recordTurn, saveSeeker, scriptTurn, toSeeker, validId, type Intake, type Turn } from "./interview";
 import { years } from "./text";
@@ -33,6 +35,14 @@ function check(b: any, path: string) {
     if (!validId(b?.seekerId)) throw new BadRequest("seekerId is required");
   }
   if (path === "/api/seeker" || path === "/api/voice/start") return;
+  if (path === "/api/ask") {
+    if (typeof b?.question !== "string" || !b.question.trim() || b.question.length > 500) throw new BadRequest("question (1-500 chars) is required");
+    const h = b.history ?? [];
+    if (!Array.isArray(h) || h.length > 20 || !h.every((t: any) => (t?.role === "user" || t?.role === "guide") && typeof t.text === "string" && t.text.length <= 3000))
+      throw new BadRequest("history must be up to 20 {role, text} turns");
+    if (b.routes !== undefined && (!Array.isArray(b.routes) || JSON.stringify(b.routes).length > 20000)) throw new BadRequest("routes too large");
+    return;
+  }
   if (path === "/api/turn" || path === "/api/voice/turns") {
     if (!validId(b?.sessionId)) throw new BadRequest("sessionId is required");
     const h = b?.history;
@@ -117,6 +127,27 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
     }
     saveSeeker(recordTurn(f, sessionId, history, profile, !!end, prior));
     return { intake: profile, mode };
+  },
+
+  // Side guide: questions about careers ("¿qué es un BDR?"). Claude with the seeker's profile and
+  // the routes on screen as context; without Claude, a small glossary.
+  "/api/ask": async ({ question, history = [], intake, routes = [] }) => {
+    const p: Partial<Intake> = intake ?? {};
+    const context = [
+      `Su puesto hoy: ${p.currentRole || "no lo sabemos"}. Le gusta: ${p.likes || "-"}. No le gusta: ${p.dislikes || "-"}.`,
+      ...routes.slice(0, 8).map((r: any) => `Destino ${String(r.destination)}: ${(r.paths ?? []).slice(0, 6).map((x: any) => (x.steps ?? []).map(String).join(" → ")).join(" | ")}`),
+    ].join("\n");
+    if (hasKey) {
+      try {
+        return { answer: await askGuide(question.trim(), history, context), mode: "claude" };
+      } catch (err) {
+        console.warn(`[caminos] guide via Claude failed, using the glossary: ${(err as Error).message}`);
+      }
+    }
+    return {
+      answer: explainTerm(question) ?? "Ahora mismo solo puedo explicarte los puestos y siglas que salen en las rutas (BDR, SDR, Account executive, Product owner, KYC…). Prueba a pulsar uno.",
+      mode: "glosario",
+    };
   },
 
   "/api/caminos": async ({ intake }: { intake: Intake }) => {
