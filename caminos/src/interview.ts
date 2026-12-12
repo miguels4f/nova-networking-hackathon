@@ -99,7 +99,7 @@ export function mergeProfile(prior: Intake, next: Partial<Intake>): Intake {
 // Fixed script, used only when Claude is unavailable. One question per field.
 
 export const SCRIPT: { field: keyof Intake; ask: string }[] = [
-  { field: "currentRole", ask: "Hola, soy un agente que te ayuda a encontrar a gente que ya hizo el cambio que buscas. Para empezar, ¿a qué te dedicas hoy?" },
+  { field: "currentRole", ask: "Hola, soy un agente que te ayuda a encontrar a gente que ya hizo el cambio que buscas. Para empezar, háblame un poco de ti: quién eres, a qué te dedicas y cómo has llegado hasta aquí." },
   { field: "motivation", ask: "¿Qué es lo que hace que quieras cambiar?" },
   { field: "education", ask: "¿Qué estudiaste?" },
   { field: "city", ask: "¿En qué ciudad vives?" },
