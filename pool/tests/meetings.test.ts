@@ -161,18 +161,28 @@ dbDescribe("mentor pages: book and feedback", () => {
 
     const page = await hit(db, "GET", `${base}?a=accept&m=booked`);
     expect(page.body).toContain("Charla reservada");
-    expect(page.body).toContain("Llamada reservada."); // the flash
-    expect(page.body).toContain("https://meet.jit.si/Routes-");
-    expect(page.body).toContain("https://calendar.google.com/calendar/render?action=TEMPLATE");
-    expect(page.body).not.toContain(`action="${base}/feedback"`); // before the call
+    expect(page.body).not.toContain("Llamada reservada."); // no banner: the title says it
+    expect(page.body).toMatch(/<a class="button" href="https:\/\/meet\.jit\.si\/Routes-/);
+    expect(page.body).toContain(`<a class="button secondary" href="https://calendar.google.com/calendar/render?action=TEMPLATE`);
+    expect(page.body).not.toContain("Ya hemos hablado"); // before the call
+    expect((await hit(db, "GET", `${base}/feedback`)).headers.location).toBe(`${base}?a=accept`);
 
     vi.stubEnv("POOL_FEEDBACK_EARLY", "1");
-    expect((await hit(db, "GET", link.pathname + link.search)).body).toContain(`action="${base}/feedback"`);
-    expect((await hit(db, "POST", `${base}/feedback`, "rating=9&secondTalk=yes")).headers.location).toBe(`${base}?a=accept&m=feedback_invalid`);
-    expect((await hit(db, "POST", `${base}/feedback`, "rating=4&learned=Bien&secondTalk=no")).headers.location).toBe(`${base}?a=accept&m=feedback_saved`);
-    const done = await hit(db, "GET", `${base}?a=accept&m=feedback_saved`);
+    const open = (await hit(db, "GET", link.pathname + link.search)).body;
+    expect(open).toContain(`href="${base}/feedback">Ya hemos hablado</a>`);
+    expect(open).not.toContain(`action="${base}/feedback"`); // the form is never under the booking
+    const form = await hit(db, "GET", `${base}/feedback`);
+    expect(form.body).toContain(`action="${base}/feedback"`);
+    expect(form.body).not.toContain("Charla reservada");
+    expect((await hit(db, "POST", `${base}/feedback`, "rating=9&secondTalk=yes")).headers.location).toBe(`${base}/feedback?m=feedback_invalid`);
+    expect((await hit(db, "GET", `${base}/feedback?m=feedback_invalid`)).body).toContain("Elige una nota del 1 al 5");
+    expect((await hit(db, "POST", `${base}/feedback`, "rating=4&learned=Bien&secondTalk=no")).headers.location).toBe(`${base}/feedback`);
+    const done = await hit(db, "GET", `${base}/feedback`);
     expect(done.body).toContain("Gracias por contarnos");
     expect(done.body).not.toContain(`action="${base}/feedback"`);
+    const after = (await hit(db, "GET", link.pathname + link.search)).body;
+    expect(after).toContain("Gracias por contarnos");
+    expect(after).not.toContain("Ya hemos hablado");
     expect((await getMeeting(db, requestId))!.mentorFeedback).toMatchObject({ rating: 4, learned: "Bien", secondTalk: false });
   });
 
@@ -183,6 +193,7 @@ dbDescribe("mentor pages: book and feedback", () => {
     const base = new URL(await requestLink(db, r, "accept")).pathname;
     await setRequestStatus(db, r, "declined");
     expect((await hit(db, "POST", `${base}/book`, `when=${encodeURIComponent(MON_9)}`)).headers.location).toBe(`${base}?a=accept&m=unavailable`);
+    expect((await hit(db, "GET", `${base}/feedback`)).headers.location).toBe(`${base}?a=accept&m=unavailable`);
     await setRequestStatus(db, r, "accepted");
     await optOut(db, { personId: mentorId }, "manual");
     expect((await hit(db, "POST", `${base}/book`, `when=${encodeURIComponent(MON_9)}`)).body).toContain("No te escribiremos más");

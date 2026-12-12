@@ -29,6 +29,7 @@ import { CALLS_PER_MONTH, type DraftCard } from "./types";
 //   GET  /mentor/r/<token>?a=accept|decline   the question page (changes nothing: mail scanners open links)
 //   POST /mentor/r/<token>/answer        { a: accept|decline } -> answer a request (setRequestStatus)
 //   POST /mentor/r/<token>/book          { when } -> book the call of an accepted request (bookMeeting), back to the page
+//   GET  /mentor/r/<token>/feedback      the after-call feedback page (M3), from the "Ya hemos hablado" button
 //   POST /mentor/r/<token>/feedback      { rating, learned, secondTalk } -> the mentor's feedback after the call (recordFeedback)
 //   POST /mentor/r/<token>/optout        opt out from a request email
 
@@ -56,7 +57,6 @@ const FLASH: Record<string, Flash> = {
   phone_in_use: { kind: "error", text: "Ese teléfono no se puede usar. Prueba con otro." },
   consent: { kind: "error", text: "Necesitamos que aceptes que usemos tu teléfono para la llamada que agendas." },
   unavailable: { kind: "error", text: "Eso no está disponible ahora." },
-  feedback_saved: { kind: "ok", text: "Gracias. Hemos guardado tu respuesta." },
   feedback_invalid: { kind: "error", text: "Elige una nota del 1 al 5 y si os veríais otra vez. Lo que te llevas cabe en una línea." },
 };
 
@@ -356,8 +356,20 @@ async function requestRoute(req: Req, res: Res, db: Db, url: URL, secret: string
   const answered = row.status === "accepted" || row.status === "declined";
   const outcome = (): "accepted" | "declined" | "expired" => (answered ? (row.status as "accepted" | "declined") : "expired");
   const toPage = (code: string) => redirect(res, `${base}?a=accept${code ? `&m=${code}` : ""}`);
+  const toFeedback = (code: string) => redirect(res, `${base}/feedback${code ? `?m=${code}` : ""}`);
 
-  // After accepting: book the call (M1 -> M2) and the mentor's feedback after it (M3).
+  // M3, the mentor's feedback after the call, is its own page: GET shows the form (or the thanks), POST saves it.
+  if (segs.length === 3 && segs[2] === "feedback" && req.method === "GET") {
+    if (await personOptedOut(db, row.mentor_id)) return html(res, 200, pages.pageOptedOut(ctx), nonce);
+    const m = row.status === "accepted" ? await getMeeting(db, t.id) : null;
+    if (!m) return toPage(row.status === "accepted" ? "" : "unavailable");
+    if (!m.mentorFeedback && !feedbackOpen(m)) return toPage("");
+    const code = url.searchParams.get("m");
+    if (code === "feedback_invalid") ctx.flash = FLASH[code];
+    return html(res, 200, pages.pageFeedback(ctx, `${base}?a=accept`, !!m.mentorFeedback), nonce);
+  }
+
+  // After accepting: book the call (M1 -> M2) and save the mentor's feedback after it (M3).
   if (segs.length === 3 && (segs[2] === "book" || segs[2] === "feedback")) {
     if (req.method !== "POST") throw new HttpError(405, "method not allowed");
     if (await personOptedOut(db, row.mentor_id)) return html(res, 200, pages.pageOptedOut(ctx), nonce);
@@ -368,17 +380,19 @@ async function requestRoute(req: Req, res: Res, db: Db, url: URL, secret: string
       else await recordFeedback(db, t.id, "mentor", readFeedback(body));
     } catch (err) {
       const code = (err as Error).message;
-      if (code === "bad_feedback") return toPage("feedback_invalid");
-      if (code === "already_booked" || code === "already_given") return toPage("");
+      if (code === "bad_feedback") return toFeedback("feedback_invalid");
+      if (code === "already_given") return toFeedback("");
+      if (code === "already_booked") return toPage("");
       return toPage(segs[2] === "book" ? "bad_slot" : "unavailable");
     }
-    return toPage(segs[2] === "book" ? "booked" : "feedback_saved");
+    return segs[2] === "book" ? toPage("booked") : toFeedback("");
   }
   const showAccepted = async (already: boolean): Promise<void> => {
     if (await personOptedOut(db, row.mentor_id)) return html(res, 200, pages.pageOptedOut(ctx), nonce);
     const m = await getMeeting(db, t.id);
     const code = url.searchParams.get("m");
-    if (code && Object.hasOwn(FLASH, code)) ctx.flash = FLASH[code];
+    // No banner for "booked": the page title "Charla reservada" already says it (Mario's review, M2).
+    if (code && code !== "booked" && Object.hasOwn(FLASH, code)) ctx.flash = FLASH[code];
     const view: pages.AcceptedView = {
       already,
       profileLink: profile,

@@ -31,6 +31,7 @@ label{display:block;margin:.3rem 0}label.inline{display:inline-block;margin-righ
 input[type=text],input[type=tel],textarea{width:100%;font:inherit;padding:.5rem;border:1px solid #b8bfcc;border-radius:6px}
 button{font:inherit;padding:.55rem 1rem;border-radius:6px;border:1px solid #2b5fd9;background:#2b5fd9;color:#fff;cursor:pointer}
 button.secondary{background:#fff;color:#2b5fd9}button.stop{background:#fff;color:#a32020;border-color:#a32020}
+a.button{display:inline-block;margin:.2rem .4rem .2rem 0;padding:.55rem 1rem;border-radius:6px;border:1px solid #2b5fd9;background:#2b5fd9;color:#fff;text-decoration:none}a.button.secondary{background:#fff;color:#2b5fd9}
 .flash{padding:.6rem .8rem;border-radius:6px;margin:0 0 1rem}.flash.ok{background:#e5f4e8;border:1px solid #9fcfaa}.flash.error{background:#fdeaea;border:1px solid #e3a3a3}
 .hint{color:#5b6475;font-size:.92rem}ul.plain{padding-left:1.1rem;margin:.3rem 0}
 #log p{margin:.35rem 0;padding:.4rem .6rem;border-radius:6px}#log p.agent{background:#eef3ff}#log p.mentor{background:#f1f1f1}
@@ -223,7 +224,7 @@ export type AcceptedView = {
 const dayLabel = (iso: string) => whenLabel(iso).replace(/, \d{2}:\d{2}$/, "");
 const timeLabel = (iso: string) => whenLabel(iso).slice(-5);
 
-/** After "Sí, acepto": pick a slot (M1), then the booked call with its links (M2), then the short feedback (M3). */
+/** After "Sí, acepto": pick a slot (M1), then the booked call with its links (M2). The feedback (M3) is its own page (pageFeedback). */
 export function pageAccepted(ctx: Ctx, v: AcceptedView): string {
   const intro = v.already ? "Ya habías aceptado esta solicitud. Gracias." : "Gracias por aceptar.";
   let body: string;
@@ -241,20 +242,29 @@ export function pageAccepted(ctx: Ctx, v: AcceptedView): string {
 <p class="hint">¿Ninguna te va bien? Vuelve a este enlace más tarde: verás horas nuevas.</p></section>`;
   } else {
     const m = v.meeting;
-    const feedback = m.feedbackGiven
-      ? `<section><p>Gracias por contarnos qué tal fue la charla.</p></section>`
+    // Only a button here: the form itself is on its own page (M3), never under the booking.
+    const after = m.feedbackGiven
+      ? `<p class="hint">Gracias por contarnos qué tal fue la charla.</p>`
       : m.feedbackOpen
-        ? `<form method="post" action="${esc(ctx.base)}/feedback"><fieldset><legend>Después de la charla</legend>
+        ? `<p><a class="button secondary" href="${esc(ctx.base)}/feedback">Ya hemos hablado</a></p>`
+        : `<p class="hint">Después de la charla, vuelve a este enlace para contarnos qué tal. Son tres preguntas.</p>`;
+    body = `<h1>Charla reservada</h1><section><p><strong>${esc(whenLabel(m.when))}</strong> (hora de Madrid, 30 minutos)</p>
+<p><a class="button" href="${esc(m.jitsi)}" target="_blank" rel="noopener">Entrar a la llamada</a><a class="button secondary" href="${esc(m.calendar)}" target="_blank" rel="noopener">Añadir a Google Calendar</a></p>
+<p class="hint">La llamada es en Jitsi: sin cuenta y sin instalar nada.</p>${after}</section>`;
+  }
+  return layout(ctx, "Routes: gracias por tu respuesta", `${body}<p><a href="${esc(v.profileLink)}">Revisa o completa tu perfil de mentor</a></p>`);
+}
+
+/** M3: the mentor's short feedback after the call, on its own page. `back` is the booked call's page (M2). */
+export function pageFeedback(ctx: Ctx, back: string, given: boolean): string {
+  const body = given
+    ? `<h1>Gracias</h1><section><p>Gracias por contarnos qué tal fue la charla.</p></section>`
+    : `<h1>¿Qué tal fue la charla?</h1><form method="post" action="${esc(ctx.base)}/feedback"><fieldset><legend>Tres preguntas</legend>
 <p>¿Cómo fue? (1 = mal, 5 = muy bien)</p><p>${[1, 2, 3, 4, 5].map((n) => `<label class="inline"><input type="radio" name="rating" value="${n}" required> ${n}</label>`).join("")}</p>
 <label>¿Qué te llevas? (una línea, opcional)<input type="text" name="learned" maxlength="200"></label>
 <p>¿Os veríais otra vez?</p><p><label class="inline"><input type="radio" name="secondTalk" value="yes" required> Sí</label><label class="inline"><input type="radio" name="secondTalk" value="no"> No</label></p>
-<p><button type="submit">Enviar</button></p></fieldset></form>`
-        : `<p class="hint">Después de la charla, vuelve a este enlace para contarnos qué tal. Son tres preguntas.</p>`;
-    body = `<h1>Charla reservada</h1><section><p><strong>${esc(whenLabel(m.when))}</strong> (hora de Madrid, 30 minutos)</p>
-<p><a href="${esc(m.jitsi)}" target="_blank" rel="noopener">Entrar a la llamada</a> · <a href="${esc(m.calendar)}" target="_blank" rel="noopener">Añadir a Google Calendar</a></p>
-<p class="hint">La llamada es en Jitsi: sin cuenta y sin instalar nada.</p></section>${feedback}`;
-  }
-  return layout(ctx, "Routes: gracias por tu respuesta", `${body}<p><a href="${esc(v.profileLink)}">Revisa o completa tu perfil de mentor</a></p>`);
+<p><button type="submit">Enviar</button></p></fieldset></form>`;
+  return layout(ctx, "Routes: después de la charla", `${body}<p><a class="button secondary" href="${esc(back)}">Volver a la charla</a></p>`);
 }
 
 /** The page a request link opens: it asks, and the buttons post the answer (a link that answered on GET could be "clicked" by a mail scanner). */
