@@ -22,7 +22,7 @@ function runScript(answers: string[], prior = emptyIntake()) {
 }
 
 describe("fixed-script interview (used when Claude is unavailable)", () => {
-  const answers = ["Soy gestora de banca personal", "Me aburro y no aprendo", "Filología inglesa", "Málaga",
+  const answers = ["Soy gestora de banca personal", "La presión comercial", "Me aburro y no aprendo", "Filología inglesa", "Málaga",
     "Tratar con gente", "Empezar de cero a los 40", "Nada de hostelería", "No mudarme", "Tecnología", "¿Cómo diste el salto?"];
 
   it("asks every question once, then ends with a filled profile", () => {

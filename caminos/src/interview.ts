@@ -16,6 +16,7 @@ export type Intake = {
   education: string;
   city: string;
   likes: string; // what they enjoy or want more of
+  dislikes: string; // what they don't like about their situation today
   motivation: string; // why they want to change, in their terms
   worries: string; // what holds them back or scares them about the move
   avoidSectors: string[]; // sectors from the pool they don't want
@@ -40,7 +41,7 @@ export type Session = {
 export type SeekerFile = { id: string; profile: Intake; sessions: Session[] };
 
 export const emptyIntake = (): Intake => ({
-  currentRole: "", sector: "", education: "", city: "", likes: "", motivation: "", worries: "",
+  currentRole: "", sector: "", education: "", city: "", likes: "", dislikes: "", motivation: "", worries: "",
   avoidSectors: [], constraints: "", destinationHint: "", question: "", insights: [],
 });
 
@@ -100,7 +101,8 @@ export function mergeProfile(prior: Intake, next: Partial<Intake>): Intake {
 
 export const SCRIPT: { field: keyof Intake; ask: string }[] = [
   { field: "currentRole", ask: "Hola, soy un agente que te ayuda a encontrar a gente que ya hizo el cambio que buscas. Para empezar, háblame un poco de ti: quién eres, a qué te dedicas y cómo has llegado hasta aquí." },
-  { field: "motivation", ask: "¿Qué es lo que hace que quieras cambiar?" },
+  { field: "dislikes", ask: "¿Qué es lo que no te gusta de tu situación ahora mismo?" },
+  { field: "motivation", ask: "¿Y qué te gustaría que cambiara?" },
   { field: "education", ask: "¿Qué estudiaste?" },
   { field: "city", ask: "¿En qué ciudad vives?" },
   { field: "likes", ask: "¿Qué parte de tu trabajo te gusta, y qué te gustaría hacer más?" },

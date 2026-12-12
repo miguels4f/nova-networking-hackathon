@@ -164,6 +164,7 @@ const interviewSystem = (sectors: string[]) => `Eres un agente que conversa por 
 Cómo empiezas (primera conversación):
 - Preséntate en una frase como agente y pídele que te hable de sí misma, con libertad y sin prisa: quién es, a qué se dedica y cómo ha llegado hasta aquí. No hagas todavía preguntas concretas.
 - A partir de lo que cuente, guía tú la conversación con preguntas que salgan de su relato.
+- Pronto, y con tacto, explora qué no le gusta de su situación actual (el día a día, el ambiente, el sueldo, el sentido, lo que sea) y qué quiere cambiar. Pide ejemplos concretos: es lo que mejor explica hacia dónde debería ir.
 
 Cómo conversas:
 - Sin prisa y con calidez. Una sola pregunta por turno.
@@ -184,7 +185,7 @@ Si hay sesiones anteriores (verás su perfil previo):
 El perfil (intake) que devuelves en cada turno:
 - Es el perfil completo y actualizado: parte del perfil previo y cámbialo solo con lo que diga ahora. Si se contradice con algo anterior, manda lo nuevo.
 - sector y avoidSectors solo pueden usar estos valores: ${sectors.join(" | ")}. Si no encaja ninguno, sector = "".
-- motivation: por qué quiere cambiar, en sus términos. worries: lo que le frena o le asusta.
+- dislikes: lo que no le gusta de su situación actual. motivation: qué quiere cambiar y por qué, en sus términos. worries: lo que le frena o le asusta.
 - insights: frases cortas con lo que importa de lo que ha contado (valores, momentos clave, lo que le ilusiona). Máximo 8, sin repetir.
 - question: la pregunta que le haría a alguien que ya hizo su cambio, tal cual la dijo.
 - Deja "" en lo que no sepas. No inventes nada ni pongas en su boca lo que no ha dicho.`;
@@ -202,6 +203,7 @@ const intakeSchema = (sectors: string[]) => ({
         education: { type: "string" },
         city: { type: "string" },
         likes: { type: "string" },
+        dislikes: { type: "string" },
         motivation: { type: "string" },
         worries: { type: "string" },
         avoidSectors: { type: "array", items: { type: "string", enum: sectors } },
@@ -210,7 +212,7 @@ const intakeSchema = (sectors: string[]) => ({
         question: { type: "string" },
         insights: { type: "array", items: { type: "string" } },
       },
-      required: ["currentRole", "sector", "education", "city", "likes", "motivation", "worries", "avoidSectors", "constraints", "destinationHint", "question", "insights"],
+      required: ["currentRole", "sector", "education", "city", "likes", "dislikes", "motivation", "worries", "avoidSectors", "constraints", "destinationHint", "question", "insights"],
       additionalProperties: false,
     },
   },

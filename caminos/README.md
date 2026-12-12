@@ -35,7 +35,7 @@ the seeker by voice (the browser's Web Speech API, es-ES; Chrome, Edge or Safari
   naturally near the end. No fixed number of questions: it ends when the person presses «Terminar
   por hoy» or when it understands where they start, what moves them, what holds them back, where
   they lean, and has their question for someone who made the move.
-- **Profile** (`Intake`): current role, sector, degree, city, likes, motivation, worries, sectors
+- **Profile** (`Intake`): current role, sector, degree, city, likes, dislikes, motivation, worries, sectors
   to avoid, limits, destination in mind, their question (verbatim), and up to 8 short insights.
 - **Many sessions**: every turn is saved to `data/interviews/<seekerId>.json` (git-ignored: these
   are personal answers). A returning seeker gets their profile back; the next session opens by
