@@ -8,13 +8,13 @@ import * as claude from "../src/claude";
 import { completeness } from "../src/completeness";
 import { getSecret, get, all, run, type Db } from "../src/db";
 import { importRows } from "../src/import";
-import { makeToken, mentorLink, requestLink } from "../src/links";
+import { makeToken, meetingLink, mentorLink, readMeetingToken, requestLink, stopLink } from "../src/links";
 import { poolMentors } from "../src/mentors";
 import { callScriptSource } from "../src/pages";
-import { recordRequest } from "../src/requests";
+import { acceptRequest, recordRequest, scheduleRequest } from "../src/requests";
 import { optOut, personOptedOut } from "../src/suppression";
 import type { DraftCard } from "../src/types";
-import { handleMentor } from "../src/web";
+import { handleMeeting, handleMentor } from "../src/web";
 import { forgetMentors, mentorsForApp, setSharedDb } from "../src/appApi";
 import { dbDescribe, memdb, mentorRow } from "./helpers";
 
@@ -37,7 +37,7 @@ const MON_9 = "2026-12-14T09:00:00+01:00";
 type Reply = { handled: boolean; status: number; headers: Record<string, string>; body: string };
 
 /** A fake request and response, like node:http gives them. `body` is a form string or a JSON object. */
-async function hit(db: Db, method: string, url: string, body?: string | object): Promise<Reply> {
+async function hit(db: Db, method: string, url: string, body?: string | object, handler: typeof handleMentor = handleMentor): Promise<Reply> {
   const raw = body === undefined ? "" : typeof body === "string" ? body : JSON.stringify(body);
   const req = Object.assign(Readable.from(raw ? [Buffer.from(raw)] : []), {
     method,
@@ -56,7 +56,7 @@ async function hit(db: Db, method: string, url: string, body?: string | object):
       out.body = b ?? "";
     },
   };
-  out.handled = await handleMentor(req, res as unknown as http.ServerResponse, db);
+  out.handled = await handler(req, res as unknown as http.ServerResponse, db);
   return out;
 }
 
@@ -381,7 +381,7 @@ dbDescribe("request links and opt-out", () => {
     const id = await levelB(db);
     const r1 = await recordRequest(db, { seekerId: "s1", mentorId: id });
     const accept = await requestLink(db, r1, "accept");
-    const ok = await hit(db, "POST", answerPath(accept), "a=accept");
+    const ok = await hit(db, "POST", answerPath(accept), form({ a: "accept", slot: MON_9 }));
     expect(ok.status).toBe(200);
     expect(title(ok)).toBe("Routes: gracias por tu respuesta");
     expect(ok.body).toContain("Gracias por aceptar");
@@ -470,5 +470,203 @@ dbDescribe("request links and opt-out", () => {
     expect(out.status).toBe(200);
     expect(title(out)).toBe("Routes: no te escribiremos más");
     expect(await personOptedOut(db, id)).toBe(true);
+  });
+});
+
+dbDescribe("request answer: slots, stop page and meeting page", () => {
+  const MON_9_30 = "2026-12-14T09:30:00+01:00";
+  const MON_10 = "2026-12-14T10:00:00+01:00";
+  const answerPath = (link: string) => `${pathOf(link).split("?")[0]}/answer`;
+  const statusOf = async (db: Db, id: string) => (await get<{ status: string }>(db, "SELECT status FROM pool_request WHERE id = ?", id))!.status;
+
+  async function pending(db: Db) {
+    const id = await levelB(db);
+    const r = await recordRequest(db, { seekerId: "s1", mentorId: id });
+    return { id, r, accept: await requestLink(db, r, "accept") };
+  }
+
+  it("the ask page has two forms: accept with the slots and the data-sharing line, decline with one button", async () => {
+    const db = await memdb();
+    const { accept } = await pending(db);
+    const page = await hit(db, "GET", pathOf(accept));
+    expect(page.status).toBe(200);
+    expect(page.body.match(/<form /g)).toHaveLength(3); // accept, decline, and the footer's stop button
+    expect(page.body).toContain("Si aceptas, compartiremos tu nombre y tu email con esta persona y os enviaremos a los dos un email con la hora y el enlace de la charla.");
+    expect(page.body).toContain("¿Cuándo te viene bien? Marca uno o varios huecos (hora de Madrid). La charla dura 20 minutos.");
+    expect(page.body.match(/name="slot"/g)).toHaveLength(24);
+    expect(page.body).toContain(`name="slot" value="${MON_9}"`);
+    expect(page.body).toMatch(/<button type="submit" name="a" value="accept">Sí, acepto<\/button>/);
+    expect(page.body).toMatch(/<button type="submit" name="a" value="decline" class="secondary">No, gracias<\/button>/);
+    const decline = await hit(db, "GET", pathOf(await requestLink(db, (await get<{ id: string }>(db, "SELECT id FROM pool_request"))!.id, "decline")));
+    expect(decline.body).toMatch(/<button type="submit" name="a" value="decline">No, gracias<\/button>/); // the suggested one is the filled button
+    expect(decline.body).toMatch(/value="accept" class="secondary"/);
+  });
+
+  it("accepting stores the slots and shows the new thank-you text; the status becomes accepted", async () => {
+    const db = await memdb();
+    const { r, accept } = await pending(db);
+    const ok = await hit(db, "POST", answerPath(accept), form({ a: "accept", slot: [MON_10, MON_9] }));
+    expect(ok.status).toBe(200);
+    expect(ok.body).toContain("Gracias por aceptar. Cuando esta persona elija uno de tus huecos, os llegará a los dos un email con la hora y el enlace de la charla.");
+    expect(await get(db, "SELECT status, slots FROM pool_request WHERE id = ?", r)).toMatchObject({ status: "accepted", slots: JSON.stringify([MON_9, MON_10]) });
+  });
+
+  it("accepting with no slot, too many slots or a bad slot keeps the request pending and shows the error", async () => {
+    const db = await memdb();
+    const { r, accept } = await pending(db);
+    const none = await hit(db, "POST", answerPath(accept), form({ a: "accept" }));
+    expect(none.status).toBe(200);
+    expect(none.body).toContain("Marca al menos un hueco.");
+    expect(none.body).toContain('name="slot"'); // the ask page again
+    expect(none.body).not.toContain("Gracias por aceptar");
+    expect(await statusOf(db, r)).toBe("sent");
+    const many = await hit(db, "POST", answerPath(accept), form({ a: "accept", slot: [MON_9, MON_9_30, MON_10, "2026-12-14T10:30:00+01:00", "2026-12-14T11:00:00+01:00", "2026-12-14T11:30:00+01:00", "2026-12-14T12:00:00+01:00"] }));
+    expect(many.body).toContain("Elige como mucho 6 huecos.");
+    const bad = await hit(db, "POST", answerPath(accept), form({ a: "accept", slot: [MON_9, "2026-12-14T09:10:00+01:00"] }));
+    expect(bad.body).toContain("Alguno de los huecos ya no vale; elige otro.");
+    expect(await get(db, "SELECT status, slots, answered_at FROM pool_request WHERE id = ?", r)).toMatchObject({ status: "sent", slots: null, answered_at: null });
+    expect(await all(db, "SELECT type FROM pool_event WHERE type = 'accepted'")).toHaveLength(0);
+  });
+
+  it("an answered request stays answered, and a decline needs no slot", async () => {
+    const db = await memdb();
+    const { r, accept } = await pending(db);
+    await hit(db, "POST", answerPath(accept), form({ a: "decline" }));
+    expect(await statusOf(db, r)).toBe("declined");
+    const again = await hit(db, "POST", answerPath(accept), form({ a: "accept", slot: MON_9 }));
+    expect(again.body).toContain("Ya habías respondido que no");
+    expect(await get(db, "SELECT status, slots FROM pool_request WHERE id = ?", r)).toMatchObject({ status: "declined", slots: null });
+  });
+
+  it("the profile link (the m token) shows only right after the mentor's own first answer, never when an answered request is opened again", async () => {
+    const db = await memdb();
+    const { r, accept } = await pending(db);
+    const profileLink = /href="\/mentor\/[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+"/;
+    const first = await hit(db, "POST", answerPath(accept), form({ a: "accept", slot: MON_9 }));
+    expect(first.body).toContain("Revisa o completa tu perfil de mentor");
+    expect(first.body).toMatch(profileLink);
+    for (const again of [await hit(db, "POST", answerPath(accept), form({ a: "accept", slot: MON_9 })), await hit(db, "GET", pathOf(accept)), await hit(db, "POST", answerPath(accept), "a=decline")]) {
+      expect(again.body).toContain("Ya habías aceptado");
+      expect(again.body).not.toContain("Revisa o completa tu perfil de mentor");
+      expect(again.body).not.toMatch(profileLink);
+    }
+    expect(await statusOf(db, r)).toBe("accepted");
+  });
+
+  it("a decline after an accept leaves the request accepted and logs no declined event", async () => {
+    const db = await memdb();
+    const { r, accept } = await pending(db);
+    await hit(db, "POST", answerPath(accept), form({ a: "accept", slot: MON_9 }));
+    const late = await hit(db, "POST", answerPath(await requestLink(db, r, "decline")), "a=decline");
+    expect(late.body).toContain("Ya habías aceptado");
+    expect(await statusOf(db, r)).toBe("accepted");
+    expect(await all(db, "SELECT 1 FROM pool_event WHERE type = 'declined'")).toHaveLength(0);
+  });
+
+  it("slots that passed while the page was open are dropped; with none left the page asks again and the request stays sent", async () => {
+    const db = await memdb();
+    const { r, accept } = await pending(db);
+    const PAST = "2026-12-11T09:00:00+01:00"; // POOL_NOW is Saturday 12 Dec, 00:00 UTC
+    const onlyPast = await hit(db, "POST", answerPath(accept), form({ a: "accept", slot: [PAST, "2026-12-10T10:00:00+01:00"] }));
+    expect(onlyPast.status).toBe(200);
+    expect(onlyPast.body).toContain("Los huecos que marcaste ya han pasado; elige otros.");
+    expect(onlyPast.body).toContain('name="slot"'); // the ask page again
+    expect(onlyPast.body.match(/name="slot"/g)).toHaveLength(24);
+    expect(onlyPast.body).not.toContain("Gracias por aceptar");
+    expect(await get(db, "SELECT status, slots, answered_at FROM pool_request WHERE id = ?", r)).toMatchObject({ status: "sent", slots: null, answered_at: null });
+    // A mix: the past one is dropped, the rest is stored.
+    const mixed = await hit(db, "POST", answerPath(accept), form({ a: "accept", slot: [PAST, MON_10, MON_9] }));
+    expect(mixed.body).toContain("Gracias por aceptar");
+    expect(await get(db, "SELECT status, slots FROM pool_request WHERE id = ?", r)).toMatchObject({ status: "accepted", slots: JSON.stringify([MON_9, MON_10]) });
+  });
+
+  it("an opted-out mentor accepts nothing even with valid slots", async () => {
+    const db = await memdb();
+    const { id, r, accept } = await pending(db);
+    await optOut(db, { personId: id }, "manual");
+    const refused = await hit(db, "POST", answerPath(accept), form({ a: "accept", slot: MON_9 }));
+    expect(title(refused)).toBe("Routes: no te escribiremos más");
+    expect(await statusOf(db, r)).toBe("sent");
+  });
+
+  it("GET on a stop link shows one confirmation button and opts nobody out; only the POST does", async () => {
+    const db = await memdb();
+    const { id, r } = await pending(db);
+    const stops = [pathOf(await stopLink(db, r)), `${pathOf(await mentorLink(db, id))}/optout`];
+    for (const stop of stops) {
+      const page = await hit(db, "GET", stop);
+      expect(page.status).toBe(200);
+      expect(page.body).toContain("¿No quieres recibir más mensajes de Routes?");
+      expect(page.body.match(/<form /g)).toHaveLength(1);
+      expect(page.body).toContain(`<form method="post" action="${stop}">`);
+      expect(page.body).toContain('<button type="submit" class="stop">No quiero recibir más mensajes</button>');
+      expect(await personOptedOut(db, id)).toBe(false);
+      expect(await all(db, "SELECT 1 FROM pool_suppression")).toHaveLength(0);
+    }
+    expect((await hit(db, "PUT", stops[0])).status).toBe(405);
+    expect(await personOptedOut(db, id)).toBe(false);
+    expect(title(await hit(db, "POST", stops[0], ""))).toBe("Routes: no te escribiremos más");
+    expect(await personOptedOut(db, id)).toBe(true);
+    const other = await levelB(db, "Beto Gil");
+    expect((await hit(db, "POST", `${pathOf(await mentorLink(db, other))}/optout`, "")).status).toBe(303);
+    expect(await personOptedOut(db, other)).toBe(true);
+    // A bad token is the same 404 on GET.
+    expect((await hit(db, "GET", `/mentor/r/${makeToken("another-secret", "r", r)}/optout`)).status).toBe(404);
+  });
+
+  it("token kinds: a v token is a 404 on every /mentor/ route, an r or m token a 404 on /reunion/", async () => {
+    const db = await memdb();
+    const { id, r } = await pending(db);
+    const secret = await getSecret(db);
+    const v = makeToken(secret, "v", r);
+    for (const url of [`/mentor/${v}`, `/mentor/${v}/optout`, `/mentor/r/${v}?a=accept`, `/mentor/r/${v}/optout`, `/mentor/r/${v}/answer`]) {
+      for (const method of ["GET", "POST"]) expect((await hit(db, method, url, method === "POST" ? "a=decline" : undefined)).status, `${method} ${url}`).toBe(404);
+    }
+    expect(await statusOf(db, r)).toBe("sent");
+    expect(await personOptedOut(db, id)).toBe(false);
+    await acceptRequest(db, r, [MON_9]);
+    for (const wrong of [makeToken(secret, "r", r), makeToken(secret, "m", id), makeToken(secret, "m", r), makeToken("another-secret", "v", r), `${v.slice(0, -2)}AA`, "x", `${"A".repeat(500)}.${"B".repeat(500)}`]) {
+      const reply = await hit(db, "GET", `/reunion/${wrong}`, undefined, handleMeeting);
+      expect(reply.handled).toBe(true);
+      expect(reply.status, wrong).toBe(404);
+    }
+    expect(await readMeetingToken(db, v)).toBe(r);
+    expect(await readMeetingToken(db, makeToken(secret, "r", r))).toBeNull();
+    expect(await readMeetingToken(db, makeToken(secret, "m", id))).toBeNull();
+    expect(await readMeetingToken(db, "garbage")).toBeNull();
+    expect((await hit(db, "GET", pathOf(await meetingLink(db, r)), undefined, handleMentor)).handled).toBe(false); // /reunion/ is not a /mentor/ URL
+  });
+
+  it("links: meetingLink and stopLink build the documented URLs", async () => {
+    const db = await memdb();
+    const { r } = await pending(db);
+    expect(await meetingLink(db, r)).toMatch(/^http:\/\/example\.test\/reunion\/[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/);
+    expect(await stopLink(db, r)).toMatch(/^http:\/\/example\.test\/mentor\/r\/[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\/optout$/);
+  });
+
+  it("the meeting page shows the time or 'no hora yet', with no names or contacts, and 404s for a request that is not accepted", async () => {
+    const db = await memdb();
+    const { r } = await pending(db);
+    const path = pathOf(await meetingLink(db, r));
+    expect((await hit(db, "GET", path, undefined, handleMeeting)).status).toBe(404); // still pending: nothing to show
+    await acceptRequest(db, r, [MON_9, MON_10]);
+    const open = await hit(db, "GET", path, undefined, handleMeeting);
+    expect(open.status).toBe(200);
+    expect(title(open)).toBe("Routes: Vuestra charla");
+    expect(open.body).toContain("Todavía no hay hora.");
+    expect(open.body).toContain("La sala se abre aquí a la hora de la charla.");
+    await scheduleRequest(db, { requestId: r, seekerId: "s1", when: MON_10 });
+    const set = await hit(db, "GET", path, undefined, handleMeeting);
+    expect(set.body).toContain("lunes, 14 de diciembre, 10:00");
+    expect(set.body).toContain("hora de Madrid");
+    expect(set.body).not.toContain("Todavía no hay hora.");
+    expect(set.body).not.toContain("No quiero recibir más mensajes"); // footer off
+    for (const secret of ["Ana", "Perez", "example.com", "s1"]) expect(set.body).not.toContain(secret);
+    expect((await hit(db, "POST", path, "", handleMeeting)).status).toBe(405);
+    expect((await hit(db, "GET", `${path}/extra`, undefined, handleMeeting)).status).toBe(404);
+    expect((await hit(db, "GET", "/other", undefined, handleMeeting)).handled).toBe(false);
+    // A declined request answers like a missing one.
+    await run(db, "INSERT INTO pool_request (id, seeker_id, mentor_id, status, created_at) SELECT 'r_dec', 's2', mentor_id, 'declined', created_at FROM pool_request WHERE id = ?", r);
+    expect((await hit(db, "GET", pathOf(await meetingLink(db, "r_dec")), undefined, handleMeeting)).status).toBe(404);
   });
 });

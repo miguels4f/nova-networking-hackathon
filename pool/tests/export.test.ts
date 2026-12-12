@@ -140,8 +140,8 @@ dbDescribe("poolMentors", () => {
     const a = await idOf(db, "Person A");
     await run(db, "INSERT INTO pool_request (id, seeker_id, mentor_id, status, created_at) VALUES ('old', 's', ?, 'sent', '2026-10-01')", a);
     expect((await poolMentors(db))[0]).toMatchObject({ requestsThisMonth: 0, capPerMonth: 1 });
-    expect(await recordRequest(db, { seekerId: "s", mentorId: a })).toBeTruthy();
-    await expect(recordRequest(db, { seekerId: "s", mentorId: a })).rejects.toThrow(/at_cap/);
+    expect(await recordRequest(db, { seekerId: "s2", mentorId: a })).toBeTruthy();
+    await expect(recordRequest(db, { seekerId: "s3", mentorId: a })).rejects.toThrow(/at_cap/);
   });
 
   it("mentorCard gives name and contacts for the UI only", async () => {

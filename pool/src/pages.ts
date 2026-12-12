@@ -203,25 +203,53 @@ export function pageRequest(ctx: Ctx, outcome: "accepted" | "declined" | "expire
     outcome === "accepted"
       ? already
         ? "Ya habías aceptado esta solicitud. Gracias."
-        : "Gracias por aceptar. Os ponemos en contacto y reservamos la llamada."
+        : "Gracias por aceptar. Cuando esta persona elija uno de tus huecos, os llegará a los dos un email con la hora y el enlace de la charla."
       : outcome === "declined"
         ? already
           ? "Ya habías respondido que no a esta solicitud. No hace falta nada más."
           : "Gracias por responder. No pasa nada y no hace falta ningún motivo."
         : "Esta solicitud ya caducó. No tienes que hacer nada.";
-  return layout(ctx, "Routes: gracias por tu respuesta", `<h1>${esc(outcome === "expired" ? "Solicitud caducada" : "Gracias")}</h1><section><p>${esc(text)}</p>${outcome === "accepted" ? `<p><a href="${esc(profileLink)}">Revisa o completa tu perfil de mentor</a></p>` : ""}</section>`);
+  return layout(ctx, "Routes: gracias por tu respuesta", `<h1>${esc(outcome === "expired" ? "Solicitud caducada" : "Gracias")}</h1><section><p>${esc(text)}</p>${outcome === "accepted" && !already ? `<p><a href="${esc(profileLink)}">Revisa o completa tu perfil de mentor</a></p>` : ""}</section>`);
 }
 
-/** The page a request link opens: it asks, and the buttons post the answer (a link that answered on GET could be "clicked" by a mail scanner). */
-export function pageRequestAsk(ctx: Ctx, suggested: "accept" | "decline"): string {
+/**
+ * The page a request link opens: it asks, and the buttons post the answer (a link that answered on GET could be "clicked" by a mail scanner).
+ * Two forms: accepting also offers the slots the mentor can talk (checkboxes), declining is one button.
+ */
+export function pageRequestAsk(ctx: Ctx, suggested: "accept" | "decline", slots: string[]): string {
   const button = (value: "accept" | "decline", label: string) => `<button type="submit" name="a" value="${value}"${suggested === value ? "" : ' class="secondary"'}>${label}</button>`;
   return layout(
     ctx,
     "Routes: ¿quieres hablar con esta persona?",
     `<h1>Una persona quiere hablar contigo</h1><section><p>Alguien que está pensando en dar el paso que tú diste ha pedido una charla contigo. No pasa nada si dices que no, y no hace falta ningún motivo.</p>
-<form method="post" action="${esc(ctx.base)}/answer"><p>${button("accept", "Sí, acepto")} ${button("decline", "No, gracias")}</p></form></section>`,
+<form method="post" action="${esc(ctx.base)}/answer"><p>Si aceptas, compartiremos tu nombre y tu email con esta persona y os enviaremos a los dos un email con la hora y el enlace de la charla.</p>
+<fieldset><legend>¿Cuándo te viene bien? Marca uno o varios huecos (hora de Madrid). La charla dura 20 minutos.</legend>
+${slots.map((s) => `<label><input type="checkbox" name="slot" value="${esc(s)}"> ${esc(whenLabel(s))}</label>`).join("")}
+</fieldset>
+<p>${button("accept", "Sí, acepto")}</p></form>
+<form method="post" action="${esc(ctx.base)}/answer"><p>${button("decline", "No, gracias")}</p></form></section>`,
   );
 }
+
+/** What a GET on a stop link shows: one button that POSTs to the same URL. A GET never opts anyone out (mail scanners open every link). */
+export const pageOptOutConfirm = (ctx: Ctx): string =>
+  layout(
+    ctx,
+    "Routes: ¿no quieres recibir más mensajes?",
+    `<h1>¿No quieres recibir más mensajes de Routes?</h1><section><p>Si lo confirmas, no te escribiremos más ni te llamaremos.</p>
+<form method="post" action="${esc(ctx.base)}/optout"><p><button type="submit" class="stop">No quiero recibir más mensajes</button></p></form></section>`,
+    { footer: false },
+  );
+
+/** The page of a meeting link (/reunion/<token>). A placeholder until the meeting room replaces it. No names or contacts. */
+export const pageMeeting = (ctx: Ctx, scheduledFor: string | null): string =>
+  layout(
+    ctx,
+    "Routes: Vuestra charla",
+    `<h1>Vuestra charla</h1><section><p>${scheduledFor ? `<strong>${esc(whenLabel(scheduledFor))}</strong> (hora de Madrid)` : "Todavía no hay hora."}</p>
+<p>La sala se abre aquí a la hora de la charla.</p></section>`,
+    { footer: false },
+  );
 
 export function pageMessage(ctx: Ctx, title: string, text: string): string {
   return layout(ctx, `Routes: ${title}`, `<h1>${esc(title)}</h1><section><p>${esc(text)}</p></section>`, { footer: false });

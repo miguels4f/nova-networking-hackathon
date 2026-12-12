@@ -6,7 +6,7 @@ import { getSecret, type Db } from "./db";
 // build a link for another person or request. The id is readable inside the token (it is not a secret);
 // the signature is what makes the link unguessable. Links do not expire: the mentor opens them from an email.
 
-export type TokenKind = "m" | "r"; // m = a mentor's own page, r = answer to one request
+export type TokenKind = "m" | "r" | "v"; // m = a mentor's own page, r = answer to one request, v = the meeting of one request (/reunion/)
 
 const b64 = (x: string | Buffer): string => Buffer.from(x).toString("base64url");
 
@@ -25,7 +25,7 @@ export function readToken(secret: string, token: string): { kind: TokenKind; id:
   const given = Buffer.from(sig, "base64url");
   const want = signature(secret, payload);
   if (given.length !== want.length || !crypto.timingSafeEqual(given, want)) return null;
-  const m = /^([mr]):(.{1,191})$/s.exec(Buffer.from(payload, "base64url").toString("utf8"));
+  const m = /^([mrv]):(.{1,191})$/s.exec(Buffer.from(payload, "base64url").toString("utf8"));
   return m ? { kind: m[1] as TokenKind, id: m[2] } : null;
 }
 
@@ -40,4 +40,20 @@ export async function mentorLink(db: Db, personId: string): Promise<string> {
 /** The link a request mail carries: <PUBLIC_URL>/mentor/r/<token>?a=accept|decline opens a page that asks (the answer is a POST there). For the emails. */
 export async function requestLink(db: Db, requestId: string, action: "accept" | "decline"): Promise<string> {
   return `${publicUrl()}/mentor/r/${makeToken(await getSecret(db), "r", requestId)}?a=${action}`;
+}
+
+/** The link both people get for an accepted, scheduled request: <PUBLIC_URL>/reunion/<token>. A v token opens nothing under /mentor/. For the emails. */
+export async function meetingLink(db: Db, requestId: string): Promise<string> {
+  return `${publicUrl()}/reunion/${makeToken(await getSecret(db), "v", requestId)}`;
+}
+
+/** The request id inside a meeting token, or null when it is malformed, wrongly signed or another kind of token. */
+export async function readMeetingToken(db: Db, token: string): Promise<string | null> {
+  const t = readToken(await getSecret(db), token);
+  return t?.kind === "v" ? t.id : null;
+}
+
+/** The "stop" link for a request email: <PUBLIC_URL>/mentor/r/<token>/optout. A GET shows a confirmation page, only the POST opts out. For the emails. */
+export async function stopLink(db: Db, requestId: string): Promise<string> {
+  return `${publicUrl()}/mentor/r/${makeToken(await getSecret(db), "r", requestId)}/optout`;
 }

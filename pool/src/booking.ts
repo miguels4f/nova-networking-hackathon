@@ -78,6 +78,23 @@ function parseWhen(when: string): number {
   return Date.parse(when);
 }
 
+/**
+ * One slot a mentor offers (requests.ts, acceptRequest): the Madrid ISO of the instant, as proposeSlots writes it.
+ * Throws an Error whose message is bad_time (not a real ISO 8601 time with an offset), time_in_past, too_far (more than
+ * `horizonDays` ahead, default 14), outside_window (09:00 to 20:00 Madrid, weekdays unless POOL_CALL_WEEKENDS=1 or
+ * `weekends`) or off_grid (not on the half hour).
+ */
+export function checkSlot(when: string, opts: { now?: Date; weekends?: boolean; horizonDays?: number } = {}): string {
+  const at = (opts.now ?? clock()).getTime();
+  const t = parseWhen(when);
+  if (Number.isNaN(t)) throw new Error("bad_time");
+  if (t <= at) throw new Error("time_in_past");
+  if (t - at > (opts.horizonDays ?? 14) * DAY_MS) throw new Error("too_far");
+  if (!inWindow(t, weekendsAllowed(opts.weekends))) throw new Error("outside_window");
+  if (t % SLOT_MS !== 0) throw new Error("off_grid");
+  return inMadrid(t).iso;
+}
+
 type Booking = { when: string; phone: string; channel: CallChannel; now?: Date; weekends?: boolean };
 
 /**

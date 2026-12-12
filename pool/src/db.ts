@@ -185,8 +185,12 @@ export async function migrate(db: Db): Promise<void> {
   await addColumn(db, "pool_stage", "seniority", "VARCHAR(191)");
   await addColumn(db, "pool_enrichment", "scheduled_for", "VARCHAR(191)");
   await addColumn(db, "pool_enrichment", "booked_at", "VARCHAR(191)");
+  await addColumn(db, "pool_request", "slots", "TEXT");
+  await addColumn(db, "pool_request", "scheduled_for", "VARCHAR(191)");
+  await addColumn(db, "pool_request", "scheduled_at", "VARCHAR(191)");
   await addIndex(db, "pool_stage", "stage_seniority", "seniority");
   await addIndex(db, "pool_enrichment", "enrichment_due", "status, scheduled_for");
+  await addIndex(db, "pool_request", "request_seeker", "seeker_id, created_at");
 }
 
 /** POOL_SECRET, or the secret stored in pool_meta (created on first use; two laptops starting at once end up with the same one). openDb reads it once, outside any transaction, so a rolled-back import cannot leave a secret that was never stored.. */
