@@ -18,13 +18,18 @@ Happy-path inputs: the persona and lines below (Miguel's own career, shared by h
 
 ## Live flow (0:45-3:15): an aeronautical engineer who wants to become a Forward Deployed Engineer
 
+Status 12 Dec, 21:00: Miguel's persona. Steps 1-5 and 8-9 were run on the live app; steps 6-7 were
+run on the earlier Routes tab (legacy link, "Open as …"). Since Pablo's change the tab emails real
+mentors, and the only mentor who can say yes on stage is the outside demo mentor (see the checklist),
+who matches the consultant persona, not this one. The team picks one persona; until then this
+section is the alternative.
+
 Run on the live app with these exact inputs on 12 Dec (demo account, real Claude, mentors from the
 pool): the interview closed after the 4th answer, Tecnología came first (20 people), the mentor list
 had 5 aero/engineering-to-AI paths, one ending in Forward Deployed Engineer, and the journey reached
 the community. Timings below are what the app took; the talking is on top.
 
-Setup: Chrome on https://caminos-production.up.railway.app, **Skip sign-in (demo)** (a demo account
-shows the mentor link, so the presenter plays the mentor; demo requests never use up a mentor).
+Setup: Chrome on https://caminos-production.up.railway.app, **Skip sign-in (demo)** or Google.
 Speak with the mic (natural voice); if the room is noisy or the voice fails, type the same lines.
 
 | # | Presenter says (voice or typed) | The app | Wait |
@@ -54,6 +59,8 @@ and never after more than 8 answers; the feedback chat closes after three answer
 - [ ] Three timed run-throughs under 5 minutes
 - [ ] Laptop charged; resolution and font size checked on the projector
 - [ ] Before the demo, sign in to meet.jit.si in the demo Chrome (Mario as moderator): meet.jit.si does not start a call until a moderator has signed in
-- [ ] For the call screens of the React web (`/charla/...`): create the pool request first, `cd pool && npx tsx src/cli.ts request <demo seeker id> <mentor id>` (prints the mentor's accept link). The chat's «Pedirle una charla» saves the request on the seeker's record only, not in the pool
+- [ ] For the call screens of the React web (`/charla/...`): create the pool request first, `cd pool && npx tsx src/cli.ts request <demo seeker id> <mentor id>` (prints the mentor's accept link). Since 12 Dec 20:35 the community Routes tab (/comunidad/) sends real requests through the pool and emails the mentor (anyone on `EMAIL_ALLOWLIST`)
+- [ ] The outside demo mentor is on `EMAIL_ALLOWLIST` on Railway: never send them a rehearsal request. It emails them for real, and a mentor who has not confirmed their profile takes one open request at a time, so one unanswered rehearsal hides them from the list. Rehearse with any other mentor (their mail is a dry run)
+- [ ] The demo seeker says their job as a consultant ("I'm an industrial engineer working as a consultant at Indra, and I want to be the CEO of a startup"), signs in with Google (the intro card shows their name and photo) and picks the Tecnología route: the demo mentor's consulting stage is what matches (first in 45 of 45 wordings on the team database, 12 Dec)
 - [ ] Voice agent updated after the last prompt change (`railway run --service caminos -- npm --prefix caminos run voice:setup`)
 - [ ] Mentor names: pool mentors from Nova show as "your mentor" or a neutral label, never a real name; check the mentor list on the projector before the demo
