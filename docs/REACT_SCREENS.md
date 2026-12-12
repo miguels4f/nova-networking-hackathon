@@ -7,6 +7,16 @@ mentors, the email draft, the guide and the call are no longer blocks stacked in
 Mario's review (12 Dec) applies to the call: booking, preparation and feedback are separate screens, no
 green "Llamada reservada." banner, links shown as buttons.
 
+**Look: style A "Limpio"** (Mario's pick, 12 Dec; `docs/DECISIONS.md`). One token block on `:root` in
+`web-app/src/styles.css` (colours, type, spacing 4/8/12/16/24/32); rules read tokens only. White page, thin
+lines instead of cards, serif titles, one blue accent, gold only for the Routes mark. The agent's lines are
+plain text; the seeker's are grey bubbles. Removed in style A: «Empezar» (the interview starts by itself or on
+the first text), the mode line («Conversación con Claude · sesión N»), the GOOGLE_CLIENT_ID note on the entry
+screen (console only), the route labels «Desde, como tú» / «Destino sugerido» / «Hoy», the start chip, the
+per-person «encaja contigo», the median line, the profile-field tooltip on mentor reasons (max two reasons
+shown), kicker lines on the call screens. The top bar has one menu «⋯»: account line, «Lo que sé de ti»,
+«Nueva conversación», «Salir». Where a table below still names a removed element, this paragraph wins.
+
 Build: `cd caminos && npm run build` (typecheck server + app, tests, `vite build` to `web-app/dist`).
 Run: `npm run dev` serves `web-app/dist` at `/` when it exists, else the old `web/index.html`.
 Front-end live reload: `npm run dev` in one terminal and `npm run web:dev` in another
@@ -110,8 +120,8 @@ Declines never reach the seeker. After sign-in, a seeker with a booked call land
 
 **S1 call** (`/charla/<requestId>`). Own screen: no interview greeting, no «Empezar». Top: «<Name> ha aceptado
 hablar contigo», the time (`whenText`, Europe/Madrid, «(30 min)»), mentor role. Three buttons: «Preparar la
-llamada» (→ S2), «Entrar a la llamada» (Jitsi, new tab), «Añadir a Google Calendar» (new tab); links styled
-as buttons. No green «Llamada reservada.» banner. No form on this screen. A button «Ya hemos hablado» → S3
+llamada» (→ S2), «Entrar a la llamada» (→ live call screen, inside Routes), «Añadir a Google Calendar» (new
+tab); links styled as buttons. No green «Llamada reservada.» banner. No form on this screen. A button «Ya hemos hablado» → S3
 (shown when `feedbackOpen` and not `feedbackGiven`; after feedback: note «Gracias por contarnos qué tal fue.»).
 A button back to the agent (interview). Accepted, no time yet: «<Name> ha aceptado hablar contigo» + «Está
 eligiendo la hora. Te la enseñamos aquí.»
@@ -125,6 +135,17 @@ API: stored `call.prep`, else `POST /api/meetings/prep { requestId }` → `{ abo
 «Gracias por contarnos qué tal fue.» Not open yet: say the form opens after the call.
 API: `POST /api/meetings/feedback { requestId, rating, learned, secondTalk: "yes" | "no" }` → `{ ok }`;
 errors `too_early`, `already_given`, `bad_feedback` (400).
+
+**Live call** (`/charla/<requestId>/llamada`, `screens/call/LiveCallScreen.tsx`). The video call inside Routes.
+Full screen, no Shell. A Routes bar on top: mark, «Charla con <Name> · <hora>», red «Salir de la llamada».
+Below: Jitsi embedded with the IFrame API of meet.jit.si (`https://meet.jit.si/external_api.js`, loaded
+once), room taken from `call.jitsi` (`jitsi.ts`, only `meet.jit.si/<room>`), `prejoinConfig.enabled=false`,
+`disableDeepLinking`, `chromeExtensionBanner: null`, display name = the seeker's first name. A plain
+`#040404` box (140 × 72 px) covers Jitsi's logo at the top left: no text, no mark (Mario). «Salir de la
+llamada» and Jitsi's own hang-up (`readyToClose`) go back to S1; leaving the screen always disposes the call.
+Script fails to load: «No se ha podido cargar la videollamada.» + «Abrirla en otra pestaña». The mentor has
+the same screen at `/mentor/r/<token>/llamada` (`pool/src/pages.ts` `pageLiveCall`, its own CSP with
+`meet.jit.si`), opened from M2.
 
 ## Server (caminos/src/server.ts)
 
