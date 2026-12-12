@@ -122,7 +122,8 @@ export function discover(seeker: Seeker, pool: Mentor[]): Itinerary[] {
   const byDest = new Map<string, Story[]>();
   for (const s of stories) byDest.set(s.destination, [...(byDest.get(s.destination) ?? []), s]);
 
-  const its: Itinerary[] = [...byDest.entries()].map(([destination, ss]) => {
+  const avoid = new Set(seeker.avoidSectors ?? []);
+  const its: Itinerary[] = [...byDest.entries()].filter(([d]) => !avoid.has(d)).map(([destination, ss]) => {
     // Inside a destination: closest origin first, then most recent arrival.
     const sorted = [...ss].sort(
       (a, b) =>

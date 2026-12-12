@@ -24,6 +24,21 @@ Owner: Miguel. Framework-free TypeScript module; the app imports `caminos/src/in
 
 The reasons are also the seeker's brief and the "why we're writing to you" line of the mentor email.
 
+## Intake interview (part 1 of IDEA.md, the step before Caminos)
+
+`npm run dev` serves a one-page demo at http://localhost:5173: the agent interviews the seeker by
+voice (the browser's Web Speech API: speech-to-text and text-to-speech in es-ES; Chrome, Edge or
+Safari), with a text box always available. Each turn, Claude (`interviewTurn`, effort low,
+structured output, cached) writes the next spoken question and the profile so far (`Intake`:
+current role, sector, degree, city, likes, sectors to avoid, limits, destination in mind, their
+question). Without an API key, or if the call fails, a fixed 8-question script runs instead.
+`toSeeker(intake)` feeds `discover()`: the destination in mind and likes push matching destinations
+first, avoided sectors are dropped, and the question goes into the match and to the mentor as is.
+Then the page shows the caminos; clicking one shows the mentors, optionally reordered by Claude.
+
+Note: Chrome's speech recognition sends audio to Google's servers. Fine for a demo with our own
+voices; say so if a judge asks.
+
 ## The mentor pool contract (for Drakit0's pool)
 
 Any source becomes `Mentor[]` (`src/types.ts`) through one adapter, like `src/kit.ts` does for the
@@ -36,6 +51,7 @@ No names are needed: the UI shows them from its own source.
 
 ```bash
 cd caminos && npm install
+npm run dev     # voice interview + caminos + mentors on http://localhost:5173
 npm run demo -- R034 --destino "Tecnología" [--puente "Analista"] [--pregunta "..."] [--claude]
 npm run build    # typecheck + tests (the kit test runs only if data/kit_hackathon_networking exists)
 ```

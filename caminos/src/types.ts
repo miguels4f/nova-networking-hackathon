@@ -34,6 +34,7 @@ export type Seeker = {
   origin: Origin;
   city?: string;
   destinationHint?: string; // free text: a sector or a job title, if they already have one
+  avoidSectors?: string[]; // sectors they said they don't want (from the interview)
   question?: string; // their own words, carried to the mentor as is
   excludeIds?: string[]; // themselves, mentors who already said no
 };

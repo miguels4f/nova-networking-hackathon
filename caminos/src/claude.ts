@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Match, Mentor, Reason, Seeker } from "./types";
 import { reasonIsGrounded } from "./match";
+import type { Intake, Turn } from "./interview";
 
 // The only module that calls Claude. Model ids live here (AGENTS.md: one Claude module).
 // Job: reorder the rules' top 10 for one seeker and write reasons. Every reason must cite a
@@ -146,5 +147,90 @@ export async function rerank(
     out.push({ ...mt, reasons: grounded.length ? grounded : mt.reasons, rankedBy: "claude" });
   }
   for (const mt of matches) if (!seen.has(mt.mentorId)) out.push(mt);
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Intake interview (part 1 of docs/IDEA.md). One call per turn: Claude writes the next spoken line
+// and the profile so far. Short replies: they are read aloud.
+
+
+const INTERVIEW_EFFORT = "low" as const;
+
+const interviewSystem = (sectors: string[]) => `Eres un agente que entrevista por voz a una persona que no está contenta con su trabajo y busca un cambio. Te presentas como agente. Tu objetivo es, en pocas preguntas, saber:
+- a qué se dedica hoy (currentRole) y en qué sector (sector);
+- qué estudió (education) y en qué ciudad vive (city);
+- qué le gusta o quiere hacer más (likes) y qué sectores no quiere (avoidSectors);
+- sus limitaciones: tiempo, sueldo, mudarse (constraints);
+- si ya tiene un destino en mente (destinationHint);
+- la pregunta que le haría a alguien que ya hizo su cambio, con sus palabras (question).
+
+Reglas:
+- Una sola pregunta por turno, de una o dos frases, en español hablado y cercano. Se va a leer en voz alta: nada de listas ni emojis.
+- No preguntes lo que ya te ha dicho. Si una respuesta cubre varios campos, rellénalos todos.
+- Como mucho 7 preguntas. Cuando tengas origen, algo sobre gustos o destino y su pregunta, termina: done = true y despídete diciendo que le vas a enseñar caminos de gente que salió de donde está.
+- sector y avoidSectors solo pueden usar estos valores: ${sectors.join(" | ")}. Si no encaja ninguno, sector = "".
+- Deja "" en los campos que no sepas. No inventes nada.
+- question: copia su pregunta tal cual la dijo.`;
+
+const intakeSchema = (sectors: string[]) => ({
+  type: "object",
+  properties: {
+    reply: { type: "string" },
+    done: { type: "boolean" },
+    intake: {
+      type: "object",
+      properties: {
+        currentRole: { type: "string" },
+        sector: { type: "string", enum: [...sectors, ""] },
+        education: { type: "string" },
+        city: { type: "string" },
+        likes: { type: "string" },
+        avoidSectors: { type: "array", items: { type: "string", enum: sectors } },
+        constraints: { type: "string" },
+        destinationHint: { type: "string" },
+        question: { type: "string" },
+      },
+      required: ["currentRole", "sector", "education", "city", "likes", "avoidSectors", "constraints", "destinationHint", "question"],
+      additionalProperties: false,
+    },
+  },
+  required: ["reply", "done", "intake"],
+  additionalProperties: false,
+});
+
+/** Next interview turn from Claude. Throws on any API problem; the caller falls back to the script. */
+export async function interviewTurn(
+  history: Turn[],
+  sectors: string[],
+): Promise<{ reply: string; done: boolean; intake: Intake }> {
+  const system = interviewSystem(sectors);
+  // The API needs the first message from the user: open with a fixed cue.
+  const messages: Anthropic.Beta.BetaMessageParam[] = [{ role: "user", content: "(La persona ha pulsado «Empezar».)" }];
+  for (const t of history) {
+    if (t.role === "agent") messages.push({ role: "assistant", content: t.text });
+    else messages.push({ role: "user", content: t.text });
+  }
+  const key = crypto.createHash("sha256").update(JSON.stringify({ MODEL, INTERVIEW_EFFORT, system, messages })).digest("hex").slice(0, 16);
+  const file = path.join(CACHE_DIR, `interview-${key}.json`);
+  if (fs.existsSync(file)) return JSON.parse(fs.readFileSync(file, "utf8"));
+
+  const client = new Anthropic();
+  const res = await client.beta.messages.create({
+    model: MODEL,
+    max_tokens: 4000,
+    betas: ["server-side-fallback-2026-07-01"],
+    fallbacks: "default",
+    output_config: { effort: INTERVIEW_EFFORT, format: { type: "json_schema", schema: intakeSchema(sectors) } },
+    system,
+    messages,
+  });
+  if (res.stop_reason !== "end_turn") throw new Error(`Claude stopped with ${res.stop_reason}`);
+  const text = res.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("");
+  const out = JSON.parse(text) as { reply: string; done: boolean; intake: Intake };
+  out.intake.avoidSectors = (out.intake.avoidSectors ?? []).filter((s) => sectors.includes(s));
+  if (!sectors.includes(out.intake.sector)) out.intake.sector = "";
+  fs.mkdirSync(CACHE_DIR, { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(out, null, 2));
   return out;
 }

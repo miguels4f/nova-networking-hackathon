@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Caminos</title>
+<style>
+  :root { --ink:#1d1d1f; --muted:#6b6b70; --line:#e4e4e8; --accent:#3b5bdb; --bg:#fafafa; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:16px/1.5 system-ui, -apple-system, sans-serif; color:var(--ink); background:var(--bg); }
+  main { max-width: 980px; margin: 0 auto; padding: 32px 20px 80px; display:grid; grid-template-columns: 1fr 280px; gap: 28px; }
+  h1 { font-size: 22px; margin: 0 0 4px; } .sub { color:var(--muted); margin:0 0 20px; }
+  .chat { background:#fff; border:1px solid var(--line); border-radius:14px; padding:16px; min-height:260px; }
+  .msg { margin: 8px 0; max-width: 85%; padding: 10px 14px; border-radius: 14px; }
+  .agent { background:#eef1fb; } .seeker { background:#f1f1f3; margin-left:auto; }
+  .controls { display:flex; gap:8px; margin-top:12px; }
+  input[type=text] { flex:1; padding:12px 14px; border:1px solid var(--line); border-radius:10px; font:inherit; }
+  button { padding:12px 16px; border-radius:10px; border:1px solid var(--line); background:#fff; font:inherit; cursor:pointer; }
+  button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+  button.mic.on { background:#e03131; color:#fff; border-color:#e03131; }
+  button:disabled { opacity:.5; cursor:default; }
+  aside { font-size: 14px; } aside h2, section h2 { font-size: 15px; margin: 0 0 8px; }
+  .profile div { padding: 6px 0; border-bottom: 1px solid var(--line); } .profile b { display:block; color:var(--muted); font-weight:500; font-size:12px; }
+  section { grid-column: 1 / -1; }
+  .cards { display:grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:14px; padding:14px; cursor:pointer; }
+  .card.sel { border-color: var(--accent); box-shadow: 0 0 0 2px #3b5bdb33; }
+  .card h3 { margin:0 0 4px; font-size:16px; } .k { font-size: 13px; color: var(--muted); }
+  .mentor { background:#fff; border:1px solid var(--line); border-radius:14px; padding:14px; margin-bottom:10px; }
+  .path { font-size: 14px; } .reasons { margin: 6px 0 0; padding-left: 18px; font-size: 14px; } .reasons code { color: var(--muted); font-size: 11px; }
+  .note { color: var(--muted); font-size: 13px; }
+  @media (max-width: 760px) { main { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <div>
+    <h1>Caminos</h1>
+    <p class="sub">Cuéntale al agente dónde estás. Te enseña los caminos reales de gente que salió de ahí.</p>
+    <div class="chat" id="chat"></div>
+    <div class="controls">
+      <button class="primary" id="start">Empezar</button>
+      <button class="mic" id="mic" disabled title="Hablar">🎤 Hablar</button>
+      <input type="text" id="text" placeholder="O escribe tu respuesta" disabled />
+      <button id="send" disabled>Enviar</button>
+    </div>
+    <p class="note" id="mode"></p>
+  </div>
+  <aside>
+    <h2>Lo que el agente ha entendido</h2>
+    <div class="profile" id="profile"><p class="note">Aún nada.</p></div>
+  </aside>
+  <section id="caminos" hidden>
+    <h2>Caminos de gente que empezó donde estás tú</h2>
+    <p class="note">Datos: kit sintético de Nova (200 personas). Cada cifra sale de etapas con fecha.</p>
+    <div class="cards" id="cards"></div>
+  </section>
+  <section id="mentores" hidden>
+    <h2 id="mentoresTitle"></h2>
+    <label class="note"><input type="checkbox" id="useClaude" /> Ordenar con Claude (motivos que citan su perfil)</label>
+    <div id="mentorList" style="margin-top:10px"></div>
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" })[c]);
+const history = [];
+let intake = null, chosen = null;
+
+async function post(url, data) {
+  const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(data) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+  return j;
+}
+const fail = (e) => { $("mode").textContent = "Algo ha fallado: " + e.message + ". Vuelve a intentarlo."; };
+
+// Voice: the browser's Web Speech API (Chrome, Edge, Safari). Text always works as a fallback.
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null;
+function speak(text) {
+  if (!("speechSynthesis" in window)) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = "es-ES";
+  const v = speechSynthesis.getVoices().find((x) => x.lang.startsWith("es"));
+  if (v) u.voice = v;
+  speechSynthesis.speak(u);
+}
+function listen() {
+  if (!SR) return;
+  if (rec) { rec.stop(); return; }
+  if ("speechSynthesis" in window) speechSynthesis.cancel();
+  rec = new SR();
+  rec.lang = "es-ES"; rec.interimResults = true; rec.maxAlternatives = 1;
+  $("mic").classList.add("on"); $("mic").textContent = "■ Parar";
+  let final = "";
+  rec.onresult = (e) => {
+    final = Array.from(e.results).map((r) => r[0].transcript).join(" ");
+    $("text").value = final;
+  };
+  rec.onend = () => {
+    rec = null; $("mic").classList.remove("on"); $("mic").textContent = "🎤 Hablar";
+    if (final.trim()) answer();
+  };
+  rec.onerror = () => {};
+  rec.start();
+}
+
+function add(role, text) {
+  const d = document.createElement("div");
+  d.className = "msg " + role; d.textContent = text;
+  $("chat").appendChild(d); d.scrollIntoView({ block: "nearest" });
+}
+
+const LABELS = { currentRole: "Hoy", sector: "Sector", education: "Estudios", city: "Ciudad", likes: "Le gusta",
+  avoidSectors: "No quiere", constraints: "Limitaciones", destinationHint: "Destino en mente", question: "Su pregunta" };
+function showProfile(p) {
+  const rows = Object.entries(LABELS)
+    .map(([k, label]) => [label, Array.isArray(p[k]) ? p[k].join(", ") : p[k]])
+    .filter(([, v]) => v);
+  $("profile").innerHTML = rows.length ? rows.map(([l, v]) => `<div><b>${esc(l)}</b>${esc(v)}</div>`).join("") : '<p class="note">Aún nada.</p>';
+}
+
+async function turn() {
+  setBusy(true);
+  let r;
+  try { r = await post("/api/turn", { history }); }
+  catch (e) { fail(e); setBusy(false); return; }
+  history.push({ role: "agent", text: r.reply });
+  add("agent", r.reply); speak(r.reply);
+  intake = r.intake; showProfile(intake);
+  $("mode").textContent = r.mode === "claude" ? "Entrevista con Claude." : "Sin Claude: guion fijo de preguntas.";
+  setBusy(false);
+  if (r.done) { setBusy(true, true); showCaminos(); }
+}
+
+async function answer() {
+  const t = $("text").value.trim();
+  if (!t) return;
+  $("text").value = "";
+  history.push({ role: "seeker", text: t }); add("seeker", t);
+  await turn();
+}
+
+function setBusy(busy, finished = false) {
+  $("send").disabled = busy || finished; $("text").disabled = busy || finished;
+  $("mic").disabled = busy || finished || !SR;
+}
+
+async function showCaminos() {
+  let its;
+  try { its = await post("/api/caminos", { intake }); } catch (e) { return fail(e); }
+  $("caminos").hidden = false;
+  $("cards").innerHTML = its.length ? its.map((it, i) => `
+    <div class="card" data-i="${i}">
+      <h3>${esc(it.destination)}</h3>
+      <div><b>${it.count} de ${it.base}</b> <span class="k">salieron de donde estás tú y hoy están aquí</span></div>
+      <div class="k">${it.bridge ? `Puesto puente: ${esc(it.bridge.title)} (${it.bridge.count})` : `${it.directJumps} de ${it.count} saltaron directamente`}
+        · ${it.medianYearsToMove} años de transición (mediana) · ${it.recentCount} en los últimos 3 años</div>
+      <div class="k">Hoy: ${esc(it.currentTitles.join(" · "))}</div>
+    </div>`).join("") : '<p class="note">Nadie del pool salió todavía de donde estás tú.</p>';
+  document.querySelectorAll(".card").forEach((c) => c.onclick = () => {
+    document.querySelectorAll(".card").forEach((x) => x.classList.remove("sel"));
+    c.classList.add("sel"); chosen = its[Number(c.dataset.i)]; showMentors();
+  });
+  $("caminos").scrollIntoView({ behavior: "smooth" });
+}
+
+async function showMentors() {
+  if (!chosen) return;
+  $("mentores").hidden = false;
+  $("mentoresTitle").textContent = `Con quién hablar para llegar a ${chosen.destination}`;
+  $("mentorList").innerHTML = '<p class="note">Buscando…</p>';
+  let ms;
+  try { ms = await post("/api/mentors", { intake, destination: chosen.destination, bridge: chosen.bridge?.title, claude: $("useClaude").checked }); }
+  catch (e) { $("mentorList").innerHTML = ""; return fail(e); }
+  $("mentorList").innerHTML = ms.map((m) => `
+    <div class="mentor">
+      <b>${esc(m.firstName)}</b> <span class="k">llegó hace ${m.yearsSinceArrival} años · orden: ${m.rankedBy === "claude" ? "Claude" : "reglas"}</span>
+      <div class="path">${m.path.map(esc).join(" → ")}</div>
+      <ul class="reasons">${m.reasons.map((r) => `<li>${esc(r.text)} <code>${esc(r.field)}</code></li>`).join("")}</ul>
+    </div>`).join("") || '<p class="note">No hay mentores disponibles para este camino.</p>';
+}
+
+$("start").onclick = () => { $("start").hidden = true; turn(); };
+$("send").onclick = answer;
+$("text").onkeydown = (e) => { if (e.key === "Enter") answer(); };
+$("mic").onclick = listen;
+$("useClaude").onchange = showMentors;
+if (!SR) $("mode").textContent = "Este navegador no reconoce voz: escribe las respuestas.";
+</script>
+</body>
+</html>

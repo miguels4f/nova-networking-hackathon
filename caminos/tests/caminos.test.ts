@@ -117,3 +117,9 @@ describe("edge cases from review", () => {
     expect(reasonIsGrounded(pool[0], { text: "x", field: "education", value: "-" })).toBe(false);
   });
 });
+
+describe("interview filters", () => {
+  it("drops destinations the seeker said they avoid", () => {
+    expect(discover({ ...seeker, avoidSectors: ["Tecnología"] }, pool)).toHaveLength(0);
+  });
+});
