@@ -6,7 +6,7 @@ Shared instructions for every coding agent (Claude Code, Codex, Cursor) and ever
 ## The event
 - Claude Community × Nova Hackathon, Nova House, C/ Aranjuez 2, Madrid. Fri 11 Dec 18:00 → Sun 13 Dec 18:00.
 - Challenge (organisers' deck): *Build AI solutions that help people connect professionally.* Brief, judging (MVP 50%, business 25%, pitch 25%) and submission: `docs/BRIEF.md`. What the data says: `docs/ANALYSIS.md`.
-- Nova provides a synthetic survey dataset (`resources/kit_hackathon_networking.zip`) and Nova Recruiter's MCP (see below), not a talent search API.
+- Nova provides a synthetic survey dataset (`resources/kit_hackathon_networking.zip`; built from anonymised real trajectories, but names and companies are invented, per the organisers: `docs/BRIEF.md`, kickoff 09:34) and Nova Recruiter's MCP (see below), not a talent search API.
 - Key times: build stops and we submit **Sun 15:30**; demos start **Sun 15:30** (5 min + 3 min Q&A); prizes 18:30. Feature freeze Sun 12:00 (team rule). Venue closes 23:00 Fri, 22:00 Sat.
 
 ## The product
