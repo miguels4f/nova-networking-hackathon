@@ -1511,3 +1511,41 @@ img.avatar {
 /* Demo mode card: the presenter plays the mentor's answer */
 .rtDemo { border-style: dashed; }
 .rtDemo .badge { align-self: flex-start; }
+
+/* Presenter panel (demo.js, ?demo=1): right of the phone, wide screens only */
+.demoPanel {
+  position: fixed;
+  top: 24px;
+  right: 24px;
+  width: 270px;
+  max-height: calc(100dvh - 48px);
+  overflow: auto;
+  padding: 16px;
+  border-radius: 18px;
+  background: white;
+  box-shadow: 0 8px 30px rgb(25 42 107 / 0.16);
+  font: 14px/1.35 -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif;
+  color: var(--ink);
+  z-index: 10;
+}
+.demoPanel h2 { margin: 0 0 10px; font-size: 16px; }
+.demoPanel h3 { margin: 14px 0 8px; font-size: 13px; }
+.demoPanel h3 small, .demoPanel p { font-weight: 400; color: var(--grey); font-size: 12px; }
+.demoPanel ol { margin: 0; padding-left: 20px; display: grid; gap: 6px; }
+.demoPanel button {
+  width: 100%;
+  text-align: left;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--tint);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+.demoPanel button:disabled { background: white; color: #b3b9c4; cursor: default; }
+.demoPanel button:not(:disabled):hover { border-color: var(--blue); }
+.demoPanel button[aria-current] { background: var(--blue); color: white; }
+.demoTabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.demoTabs button { text-align: center; }
+@media (max-width: 1000px) { .demoPanel { display: none; } }
