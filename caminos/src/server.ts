@@ -68,7 +68,7 @@ import {
 import { explainTerm } from "./glossary";
 import { dynamicVariables, signedUrl, voiceReady } from "./voice";
 import {
-  askForMissing, asidesText, missingFields, mergeProfile, rawStatus, settleAskedTwice, recordAside, recordRequest, recordTurn, scriptTurn, toSeeker, validId,
+  MAX_ANSWERS, askForMissing, asidesText, missingFields, mergeProfile, rawStatus, settleAskedTwice, recordAside, recordRequest, recordTurn, scriptTurn, toSeeker, validId,
   type Intake, type IntroRequest, type SeekerFile, type Turn,
 } from "./interview";
 import { communityMembers, getSeeker, putSeeker, storeKind } from "./store";
@@ -401,17 +401,20 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
     const prior = f.sessions.find((s) => s.id === sessionId)?.priorProfile ?? f.profile;
     let r: { reply: string; done: boolean; intake: Intake } | null = null;
     let mode = "script";
+    // The demo interview stops at MAX_ANSWERS answers: the agent says goodbye and the routes open.
+    const closing = !!end || history.filter((t) => t.role === "seeker").length >= MAX_ANSWERS;
     if (hasKey) {
       try {
         // What the agent still has to find out (the model sees it so it does not finish early).
         const soFar = f.sessions.some((s) => s.id === sessionId) ? f.profile : prior; // saved after the previous turn
-        r = await interviewTurn(history, sectors, { profile: prior, sessions: earlier.length, lastSeen: earlier.at(-1)?.updatedAt.slice(0, 10), asides: asidesText(f), missing: missingFields(soFar) }, !!end);
+        r = await interviewTurn(history, sectors, { profile: prior, sessions: earlier.length, lastSeen: earlier.at(-1)?.updatedAt.slice(0, 10), asides: asidesText(f), missing: missingFields(soFar) }, closing);
         mode = "claude";
       } catch (err) {
         console.warn(`[caminos] interview via Claude failed, using the script: ${codeOf(err)}`);
       }
     }
-    r ??= scriptTurn(history, sectors, prior, !!end);
+    r ??= scriptTurn(history, sectors, prior, closing);
+    if (closing) r = { ...r, done: true };
     const turns: Turn[] = [...history, { role: "agent", text: r.reply }];
     // Merge over the profile from before this session, so a field the model leaves empty keeps its value.
     const profile = settleAskedTwice(mergeProfile(prior, r.intake), history);
@@ -442,7 +445,7 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
     let mode = "no profile (Claude key missing)";
     if (hasKey && history.some((t) => t.role === "seeker")) {
       try {
-        profile = mergeProfile(prior, await extractProfile(history, sectors, prior, asidesText(f)));
+        profile = settleAskedTwice(mergeProfile(prior, await extractProfile(history, sectors, prior, asidesText(f))), history);
         mode = "claude";
       } catch (err) {
         console.warn(`[caminos] profile extraction failed: ${codeOf(err)}`);
