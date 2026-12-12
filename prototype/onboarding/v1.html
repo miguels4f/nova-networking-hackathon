@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Onboarding v1 · Mínima</title>
+<script src="config.local.js"></script>
+<script src="config.js"></script>
+<style>
+  :root {
+    --bg: #fafaf8;
+    --card: #ffffff;
+    --text: #1c1c1a;
+    --muted: #5f5f5a;
+    --line: #e4e3de;
+    --accent: #1f3d36;
+    --accent-text: #ffffff;
+    --accent-soft: #e8efec;
+    --live: #b3261e;
+    --focus: #2a6df4;
+    --shadow: 0 1px 2px rgba(0,0,0,.04), 0 8px 32px rgba(0,0,0,.05);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #141413; --card: #1c1c1a; --text: #f1f0ec; --muted: #a9a8a1;
+      --line: #33332f; --accent: #cfe3da; --accent-text: #14231e; --accent-soft: #26332e;
+      --live: #ff8a80; --focus: #8ab4ff; --shadow: none;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--bg); color: var(--text);
+    font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    min-height: 100vh; min-height: 100dvh;
+    display: flex; align-items: center; justify-content: center;
+    padding: 16px;
+  }
+  .card {
+    width: 100%; max-width: 480px;
+    background: var(--card); border: 1px solid var(--line); border-radius: 16px;
+    box-shadow: var(--shadow);
+    padding: 32px;
+    display: flex; flex-direction: column; gap: 24px;
+  }
+  .stage[hidden] { display: none; }
+  .stage { display: flex; flex-direction: column; gap: 24px; animation: in .25s ease-out; }
+  @keyframes in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+  @media (prefers-reduced-motion: reduce) { .stage { animation: none; } }
+
+  .label { font-size: 13px; color: var(--muted); letter-spacing: .02em; margin: 0; }
+  h1 { font-size: 28px; line-height: 1.2; font-weight: 600; margin: 0; letter-spacing: -.01em; }
+  p { margin: 0; }
+  .sub { color: var(--muted); }
+
+  .gbtn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 12px;
+    height: 44px; padding: 0 16px; width: 100%;
+    background: #fff; color: #3c4043; border: 1px solid #dadce0; border-radius: 22px;
+    font: 500 15px/1 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; cursor: pointer;
+  }
+  .gbtn:hover { background: #f8f9fa; border-color: #d2e3fc; }
+  .gbtn svg { width: 18px; height: 18px; }
+  #gis { display: flex; justify-content: center; min-height: 44px; }
+  #gis[hidden], .gbtn[hidden], .demo[hidden], .saved[hidden] { display: none; }
+  .demo { font-size: 13px; color: var(--muted); text-align: center; }
+
+  button:focus-visible, textarea:focus-visible, .gbtn:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+  .mic-wrap { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+  .mic {
+    width: 88px; height: 88px; border-radius: 50%; border: 0; cursor: pointer;
+    background: var(--accent); color: var(--accent-text);
+    display: flex; align-items: center; justify-content: center;
+    transition: background .15s, transform .15s;
+  }
+  .mic:hover { transform: scale(1.04); }
+  .mic svg { width: 32px; height: 32px; }
+  .mic .stop { display: none; }
+  .mic[aria-pressed="true"] { background: var(--live); color: #fff; animation: pulse 1.4s ease-in-out infinite; }
+  .mic[aria-pressed="true"] .on { display: none; }
+  .mic[aria-pressed="true"] .stop { display: block; }
+  @keyframes pulse { 0%,100% { box-shadow: 0 0 0 0 rgba(179,38,30,.35); } 50% { box-shadow: 0 0 0 16px rgba(179,38,30,0); } }
+  .mic-label { font-size: 14px; color: var(--muted); min-height: 24px; }
+  .mic-label.live { color: var(--live); font-weight: 600; }
+
+  .or { display: flex; align-items: center; gap: 12px; font-size: 13px; color: var(--muted); }
+  .or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+
+  textarea {
+    width: 100%; min-height: 96px; resize: vertical;
+    font: inherit; color: var(--text); background: var(--bg);
+    border: 1px solid var(--line); border-radius: 12px; padding: 12px;
+  }
+  textarea::placeholder { color: var(--muted); }
+
+  .primary {
+    height: 48px; width: 100%; border: 0; border-radius: 24px; cursor: pointer;
+    background: var(--accent); color: var(--accent-text); font-family: inherit; font-size: 16px; font-weight: 600; line-height: 1;
+  }
+  h1:focus { outline: none; }
+  .label { margin-bottom: 4px; }
+  .primary:hover:not(:disabled) { filter: brightness(1.12); }
+  .primary:disabled { background: var(--accent-soft); color: var(--muted); cursor: default; }
+  .primary.done { background: var(--accent-soft); color: var(--accent); }
+
+  .who { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); }
+  .dot { width: 24px; height: 24px; border-radius: 50%; background: var(--accent-soft); color: var(--accent);
+         display: flex; align-items: center; justify-content: center; font-weight: 600; font-size: 13px; }
+  .saved { font-size: 14px; color: var(--muted); text-align: center; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+  @media (max-width: 480px) { .card { padding: 24px; } h1 { font-size: 24px; } }
+</style>
+</head>
+<body>
+<main class="card">
+
+  <section class="stage" id="stage-login">
+    <h1>Encuentra a quien ya hizo tu camino</h1>
+    <p class="sub">Entra con tu cuenta de Google y cuéntanos adónde quieres llegar.</p>
+    <div id="gis" hidden></div>
+    <button class="gbtn" id="demo-btn" type="button" hidden>
+      <svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.5 5.8c4.4-4.1 7.1-10.1 7.1-17.5z"/><path fill="#FBBC05" d="M10.5 28.7A14.5 14.5 0 0 1 9.5 24c0-1.6.3-3.2.8-4.7l-7.9-6.1A24 24 0 0 0 0 24c0 3.9.9 7.5 2.6 10.8l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.5-5.8c-2.1 1.4-4.9 2.3-8.4 2.3-6.3 0-11.6-4.1-13.5-9.8l-7.9 6.1C6.5 42.6 14.6 48 24 48z"/></svg>
+      Continuar con Google
+    </button>
+    <p class="demo" id="demo-note" hidden>Modo demo: no se conecta con Google.</p>
+  </section>
+
+  <section class="stage" id="stage-interview" hidden>
+    <div class="who"><span class="dot" id="avatar" aria-hidden="true"></span><span id="who-text"></span></div>
+    <div>
+      <p class="label">Pregunta 1</p>
+      <h1 id="q-title" tabindex="-1">¿Quién eres y adónde quieres llegar?</h1>
+    </div>
+    <div class="mic-wrap">
+      <button class="mic" id="mic" type="button" aria-pressed="false" aria-label="Responder con la voz">
+        <svg class="on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+        <svg class="stop" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+      </button>
+      <p class="mic-label" id="mic-label" aria-live="polite">Toca y cuéntanoslo con tu voz</p>
+    </div>
+    <div class="or">o escríbelo</div>
+    <label class="sr" for="answer">Tu respuesta</label>
+    <textarea id="answer" placeholder="Por ejemplo: estudio Ingeniería en la UPM y quiero trabajar en producto…"></textarea>
+    <button class="primary" id="send" type="button" disabled>Continuar</button>
+    <p class="saved" id="saved" hidden>Respuesta guardada. Aquí seguiría la entrevista.</p>
+  </section>
+
+</main>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var cfg = window.ONBOARDING_CONFIG || { googleClientId: "" };
+  var user = null;
+
+  function show(id) {
+    $("stage-login").hidden = id !== "login";
+    $("stage-interview").hidden = id !== "interview";
+  }
+
+  function enterInterview(u) {
+    user = u;
+    var first = (u.name || u.email || "").split(" ")[0];
+    $("avatar").textContent = (first[0] || "?").toUpperCase();
+    $("who-text").textContent = "Hola, " + first + " · " + u.email;
+    show("interview");
+    $("q-title").focus({ preventScroll: true });
+  }
+
+  // --- Sign in ---
+  function decodeJwt(token) {
+    var b = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    var bytes = Uint8Array.from(atob(b), function (c) { return c.charCodeAt(0); });
+    return JSON.parse(new TextDecoder().decode(bytes));
+  }
+
+  if (cfg.googleClientId) {
+    $("gis").hidden = false;
+    var s = document.createElement("script");
+    s.src = "https://accounts.google.com/gsi/client";
+    s.async = true;
+    s.onload = function () {
+      google.accounts.id.initialize({
+        client_id: cfg.googleClientId,
+        callback: function (r) {
+          var p = decodeJwt(r.credential);
+          enterInterview({ name: p.name || p.given_name || p.email, email: p.email });
+        }
+      });
+      google.accounts.id.renderButton($("gis"), {
+        type: "standard", theme: "outline", size: "large", text: "continue_with",
+        shape: "pill", locale: "es", width: 320
+      });
+    };
+    s.onerror = function () {
+      $("gis").hidden = true;
+      $("demo-btn").hidden = false;
+      $("demo-note").hidden = false;
+      $("demo-note").textContent = "No se pudo cargar Google. Modo demo.";
+    };
+    document.head.appendChild(s);
+  } else {
+    $("demo-btn").hidden = false;
+    $("demo-note").hidden = false;
+    $("demo-btn").addEventListener("click", function () {
+      enterInterview({ name: "Pepito", email: "pepito@example.com" });
+    });
+  }
+
+  // --- Answer: voice (mock) + text ---
+  var mic = $("mic"), label = $("mic-label"), ta = $("answer"), send = $("send");
+  var listening = false, timer = null;
+  var MOCK = "Estudio Ingeniería en la UPM y quiero trabajar en producto en una startup.";
+
+  function setListening(on) {
+    listening = on;
+    mic.setAttribute("aria-pressed", on ? "true" : "false");
+    mic.setAttribute("aria-label", on ? "Parar la grabación" : "Responder con la voz");
+    label.textContent = on ? "Escuchando… toca para parar" : "Toca y cuéntanoslo con tu voz";
+    label.classList.toggle("live", on);
+  }
+  function finishVoice() {
+    clearTimeout(timer);
+    setListening(false);
+    // Mock transcript: the real version would put the speech-to-text result here.
+    ta.value = (ta.value ? ta.value.trim() + " " : "") + MOCK;
+    label.textContent = "Listo. Puedes corregir el texto.";
+    update();
+    ta.focus();
+  }
+  mic.addEventListener("click", function () {
+    if (listening) { finishVoice(); return; }
+    resetSaved();
+    setListening(true);
+    timer = setTimeout(finishVoice, 4000);
+  });
+
+  function update() { send.disabled = ta.value.trim().length < 3; }
+  function resetSaved() {
+    send.classList.remove("done");
+    send.textContent = "Continuar";
+    $("saved").hidden = true;
+    update();
+  }
+  ta.addEventListener("input", resetSaved);
+  send.addEventListener("click", function () {
+    if (send.disabled) return;
+    send.disabled = true;
+    send.classList.add("done");
+    send.textContent = "Respuesta guardada ✓";
+    $("saved").hidden = false;
+  });
+})();
+</script>
+</body>
+</html>

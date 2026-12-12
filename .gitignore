@@ -62,3 +62,6 @@ next-env.d.ts
 *.ogg
 *.opus
 *.aac
+
+# onboarding prototype local config (client id)
+prototype/onboarding/config.local.js

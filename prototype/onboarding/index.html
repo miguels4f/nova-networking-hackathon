@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Onboarding: 3 versiones</title>
+<style>
+  :root { --bg:#f6f6f4; --fg:#1d1d1b; --muted:#6b6b66; --card:#fff; --line:#e3e3df; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#161615; --fg:#ededea; --muted:#a3a39d; --card:#21211f; --line:#33332f; } }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; padding:24px 16px; }
+  h1 { font-size:22px; margin:0 0 4px; }
+  p.sub { color:var(--muted); margin:0 0 20px; }
+  .links { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:20px; }
+  .links a { color:inherit; border:1px solid var(--line); background:var(--card); border-radius:8px; padding:6px 12px; text-decoration:none; }
+  .grid { display:grid; grid-template-columns:repeat(3,1fr); gap:16px; }
+  figure { margin:0; background:var(--card); border:1px solid var(--line); border-radius:12px; overflow:hidden; }
+  figcaption { padding:10px 14px; font-weight:600; display:flex; justify-content:space-between; }
+  figcaption a { font-weight:400; color:var(--muted); }
+  iframe { width:100%; height:720px; border:0; border-top:1px solid var(--line); display:block; background:#fff; }
+  @media (max-width:900px) { .grid { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+  <h1>Onboarding: Google Sign In → entrevista</h1>
+  <p class="sub">Tres versiones. Sin client id en <code>config.js</code> funcionan en modo demo.</p>
+  <div class="links">
+    <a href="v1.html">v1 · Mínima</a>
+    <a href="v2.html">v2 · Pasos</a>
+    <a href="v3.html">v3 · Conversación</a>
+  </div>
+  <div class="grid">
+    <figure><figcaption>v1 · Mínima <a href="v1.html">abrir</a></figcaption><iframe src="v1.html" title="v1"></iframe></figure>
+    <figure><figcaption>v2 · Pasos <a href="v2.html">abrir</a></figcaption><iframe src="v2.html" title="v2"></iframe></figure>
+    <figure><figcaption>v3 · Conversación <a href="v3.html">abrir</a></figcaption><iframe src="v3.html" title="v3"></iframe></figure>
+  </div>
+</body>
+</html>
