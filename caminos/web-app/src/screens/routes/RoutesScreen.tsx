@@ -10,12 +10,12 @@ import { useSession } from "../../session";
 import { RouteCard, askAbout } from "./RouteCard";
 
 const leadText = (n: number) => n
-  ? `He encontrado ${n === 1 ? "un camino" : n + " caminos"} de gente que empezó donde estás tú. Cada persona llegó a su manera. Pulsa un camino y te digo con quién hablar; si un puesto no te suena, pulsa sobre él o pregúntame.`
+  ? `He encontrado ${n === 1 ? "un camino" : n + " caminos"} de gente que empezó donde estás tú. Pulsa uno y te digo con quién hablar; si un puesto no te suena, púlsalo.`
   : "Todavía no he encontrado a nadie que saliera de donde estás tú. Cuéntame más o pregúntame lo que quieras.";
 
 export function RoutesScreen() {
   const { go, replace } = useNav();
-  const { intake, routes, setRoutes, newSession } = useSession();
+  const { intake, routes, setRoutes } = useSession(); // «Nueva conversación» lives in the top-bar menu
   const [error, setError] = useState<string | null>(null);
   const loading = useRef(false);
 
@@ -64,12 +64,7 @@ export function RoutesScreen() {
       <Composer
         placeholder="Pregúntame lo que quieras: qué es un puesto, cómo se llega…"
         onSend={(q) => go({ name: "ask", question: q })}
-        actions={(
-          <>
-            <button type="button" onClick={() => go({ name: "ask" })}>Pregúntame…</button>
-            <button type="button" onClick={() => { newSession(); go({ name: "interview" }); }}>Nueva conversación</button>
-          </>
-        )}
+        actions={<button type="button" className="quiet" onClick={() => go({ name: "ask" })}>Pregúntame…</button>}
       />
     </Shell>
   );

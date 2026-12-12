@@ -60,13 +60,14 @@ export function MentorsScreen({ route: i }: { route: number }) {
           <div className="rich">
             {ms.map((m) => (
               <div className="mentor" key={m.id}>
-                <b>{m.firstName}</b>{" "}
-                <span className="k">llegó hace {m.yearsSinceArrival} años{m.now ? ` · hoy en ${m.now}` : ""}</span>
+                <div><b>{m.firstName}</b>{" "}
+                  <span className="k">· llegó hace {m.yearsSinceArrival} años{m.now ? ` · hoy en ${m.now}` : ""}</span></div>
                 <div className="path">{m.path.join(" → ")}</div>
+                {/* Style A: at most two reasons, no profile-field tooltip (debug text). The draft still gets all of them. */}
                 <ul className="reasons">
-                  {m.reasons.map((r, k) => <li key={k} title={`Dato del perfil: ${r.field}`}>{r.text}</li>)}
+                  {m.reasons.slice(0, 2).map((r, k) => <li key={k}>{r.text}</li>)}
                 </ul>
-                <button type="button" className="ask-intro" onClick={() => go({ name: "draft", route: i, mentorId: m.id })}>
+                <button type="button" className="ask-intro primary" onClick={() => go({ name: "draft", route: i, mentorId: m.id })}>
                   Pedirle una charla
                 </button>
               </div>
