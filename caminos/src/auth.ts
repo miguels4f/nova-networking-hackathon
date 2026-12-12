@@ -5,10 +5,11 @@
 // out its own session token (HMAC-signed seeker id), and the interview routes take the seeker id
 // from that token, never from the request body.
 import crypto from "node:crypto";
-import { validId } from "./interview";
+import { validId, type Contact } from "./interview";
+import { googlePicture } from "./text";
 
-export type Account = { seekerId: string; name: string; email: string; demo: boolean };
-export type GoogleClaims = { aud?: string; iss?: string; sub?: string; email?: string; email_verified?: string | boolean; name?: string; given_name?: string; exp?: string | number };
+export type Account = { seekerId: string; name: string; email: string; demo: boolean; givenName?: string; picture?: string };
+export type GoogleClaims = { aud?: string; iss?: string; sub?: string; email?: string; email_verified?: string | boolean; name?: string; given_name?: string; picture?: string; exp?: string | number };
 
 const ISSUERS = ["accounts.google.com", "https://accounts.google.com"];
 const SESSION_DAYS = 7;
@@ -23,8 +24,21 @@ export function accountFromClaims(c: GoogleClaims, clientId: string, nowSec = Da
   if (c.email_verified !== true && c.email_verified !== "true") throw new Error("email not verified");
   const seekerId = `g-${c.sub}`;
   if (!validId(seekerId)) throw new Error("token has no account id");
-  return { seekerId, name: c.name || c.given_name || c.email || "", email: c.email || "", demo: false };
+  const account: Account = { seekerId, name: c.name || c.given_name || c.email || "", email: c.email || "", demo: false };
+  if (c.given_name) account.givenName = c.given_name;
+  const picture = googlePicture(c.picture); // only Google's own image host, at most 500 characters; anything else is dropped
+  if (picture) account.picture = picture;
+  return account;
 }
+
+/** What the seeker's file keeps from a sign-in: the address, first name and picture. A demo account (or one without an address) keeps nothing. */
+export function contactOf(a: Account): Contact | null {
+  if (a.demo || !a.email) return null;
+  const firstName = a.givenName || a.name.trim().split(/\s+/)[0] || "";
+  return { email: a.email, firstName, ...(a.picture ? { picture: a.picture } : {}) };
+}
+
+export const sameContact = (a: Contact | undefined, b: Contact): boolean => !!a && a.email === b.email && a.firstName === b.firstName && (a.picture ?? null) === (b.picture ?? null);
 
 /** Asks Google to check an ID token (signature and expiry), then checks the claims. */
 export async function verifyGoogleToken(credential: string, clientId: string, fetchFn: typeof fetch = fetch): Promise<Account> {
@@ -38,7 +52,7 @@ export async function verifyGoogleToken(credential: string, clientId: string, fe
 /** Demo account: a random id the browser keeps, so a returning demo user finds their sessions. */
 export function demoAccount(demoId: unknown): Account {
   const seekerId = typeof demoId === "string" && /^demo-[a-z0-9-]{8,40}$/.test(demoId) ? demoId : `demo-${crypto.randomUUID()}`;
-  return { seekerId, name: "Invitado", email: "", demo: true };
+  return { seekerId, name: "Guest", email: "", demo: true };
 }
 
 // Session tokens: "<seekerId>.<expiry>.<hmac>". The secret is SESSION_SECRET or a random one per
@@ -64,7 +78,24 @@ export function readSession(token: unknown, nowMs = Date.now()): string | null {
   return seekerId;
 }
 
-// Mentor links: the intro email carries a link the mentor opens to answer (no account needed).
+/**
+ * Signature of an intro draft the server wrote (seeker, mentor, subject, every text part, the seeker card and the cited reasons), so /api/request can
+ * tell that the page sends back exactly what /api/draft produced. Same secret as the session; the parts are
+ * length-prefixed, so ["ab", "c"] and ["a", "bc"] sign differently.
+ */
+export function signDraft(parts: string[]): string {
+  return mac(`draft:${parts.map((p) => `${p.length}:${p}`).join("|")}`);
+}
+
+export function checkDraft(parts: string[], sig: unknown): boolean {
+  if (typeof sig !== "string" || !parts.every((p) => typeof p === "string")) return false;
+  const want = Buffer.from(signDraft(parts));
+  const got = Buffer.from(sig);
+  return got.length === want.length && crypto.timingSafeEqual(got, want);
+}
+
+// DEPRECATED (legacy requests only): mentor links of the old journey, where the mentor answered on caminos/web/mentor.html.
+// Pool requests are answered only on the pool's pages (/mentor/r/<token>). Remove once the Routes tab sends the new request shape.
 // "<seekerId>.<mentorId>.<hmac>"; the "mentor:" prefix keeps it from ever being a session token.
 const mentorMac = (seekerId: string, mentorId: string) => mac(`mentor:${seekerId}.${mentorId}`);
 

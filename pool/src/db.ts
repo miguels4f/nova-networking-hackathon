@@ -11,7 +11,8 @@ import mysql from "mysql2/promise";
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const POOL_DIR = path.resolve(here, "..");
 export const REPO_ROOT = path.resolve(POOL_DIR, "..");
-export const DATA_DIR = path.join(REPO_ROOT, "data");
+// POOL_DATA_DIR points the Nova reader at another data folder (a git worktree has none of its own).
+export const DATA_DIR = process.env.POOL_DATA_DIR ? path.resolve(process.env.POOL_DATA_DIR) : path.join(REPO_ROOT, "data");
 
 export type Param = string | number | boolean | null;
 export type RunResult = { insertId: number; affectedRows: number };
@@ -185,8 +186,12 @@ export async function migrate(db: Db): Promise<void> {
   await addColumn(db, "pool_stage", "seniority", "VARCHAR(191)");
   await addColumn(db, "pool_enrichment", "scheduled_for", "VARCHAR(191)");
   await addColumn(db, "pool_enrichment", "booked_at", "VARCHAR(191)");
+  await addColumn(db, "pool_request", "slots", "TEXT");
+  await addColumn(db, "pool_request", "scheduled_for", "VARCHAR(191)");
+  await addColumn(db, "pool_request", "scheduled_at", "VARCHAR(191)");
   await addIndex(db, "pool_stage", "stage_seniority", "seniority");
   await addIndex(db, "pool_enrichment", "enrichment_due", "status, scheduled_for");
+  await addIndex(db, "pool_request", "request_seeker", "seeker_id, created_at");
 }
 
 /** POOL_SECRET, or the secret stored in pool_meta (created on first use; two laptops starting at once end up with the same one). openDb reads it once, outside any transaction, so a rolled-back import cannot leave a secret that was never stored.. */

@@ -1,21 +1,32 @@
 // Demo server: npm run dev -> http://localhost:5173
-// Serves Javi's community app at /comunidad/ (the root redirects there), the mentor page and the JSON routes below. No framework: node:http only.
+// Serves Javi's community app at /comunidad/ (the root redirects there), the mentor pages and the JSON routes below. No framework: node:http only.
 //   GET  /comunidad/            -> Javi's community prototype (community/, static, fictional data, no sign-in)
-//   GET  /api/config                                              -> { googleClientId } ("" = demo mode)
+//   GET  /api/config                                              -> { googleClientId, demo } ("" = demo mode)
 //   POST /api/auth/google { credential }                          -> { token, account } (ID token checked with Google)
 //   POST /api/auth/demo   { demoId? }                             -> { token, account } (demo mode)
 //   Every route but sign-in needs "authorization: Bearer <token>"; the seeker id comes from the token.
-//   POST /api/seeker   { seekerId }                              -> profile and earlier sessions
-//   POST /api/turn     { seekerId, sessionId, history, end? }    -> next line + revised profile (saved)
+//   POST /api/seeker   {}                                         -> profile, earlier sessions and the journey (requests, community)
+//   POST /api/turn     { sessionId, history, end? }               -> next line + revised profile (saved)
 //   POST /api/caminos  { intake: Intake }                         -> destinations (itineraries)
 //   POST /api/mentors  { intake, destination, bridge?, claude? }  -> mentors with grounded reasons
-//   POST /api/draft    { intake, destination, bridge?, mentorId, reasons? } -> intro email draft (nothing is sent)
-//   POST /api/request  { intake, destination, bridge?, mentorId, reasons?, question } -> saves the request (nothing is sent)
+// The mentor email flow (the pool is the whole MENTOR side; caminos/README.md, "Mentor email flow (for the Routes tab)"):
+//   POST /api/draft    { destination, bridge?, mentorId } -> { to, subject, intro, why, ask, seeker, by, cited, sig }: the intro
+//                      email the agent writes (the seeker writes nothing); nothing is sent. seeker is the card the mentor sees
+//                      { firstName, picture, line, studies, destination }. sig signs what the server wrote (every field but `to` and `by`).
+//   POST /api/request  { mentorId, subject, intro, why, ask, seeker, cited, sig }
+//                      -> { ok: true, message, ...journey } | { ok: false, reason: already_asked | seeker_cap | unavailable }
+//                      records the request in the pool, emails the mentor (400 if the draft was changed) and saves the journey record
+//                      on the seeker's file; the seeker sees the same on any mail outcome; a kit mentor or no DATABASE_URL is a dry run
+//   POST /api/updates  {}                                         -> [{ requestId, mentorFirstName, slots, proposal, scheduledFor, meetingUrl }]
+//                      only requests a mentor accepted (a decline or a pending request never shows); [] without DATABASE_URL
+//   POST /api/schedule { requestId, when }                        -> { ok: true, scheduledFor, meetingUrl } | { ok: false, reason: ScheduleError code }
+//                      the seeker approves one offered slot; each side gets its own email with the date and the link
+//   GET  /mentor/..., /reunion/<token>                            -> mentor pages and the meeting page (pool/, need DATABASE_URL)
 //   POST /api/ask      { question, history?, intake?, routes? }  -> side guide answer about careers
-//   POST /api/voice/start { seekerId }                           -> signed URL for an ElevenLabs voice call
-//   POST /api/voice/turns { seekerId, sessionId, history, end? } -> transcript saved + profile extracted
-// The journey after the request (journey.ts), all with the seeker's session:
-//   POST /api/request/swapped { mentorId }                 -> the agent proposed someone else for a declined request
+//   POST /api/voice/start {}                                     -> signed URL for an ElevenLabs voice call
+//   POST /api/voice/turns { sessionId, history, end? }           -> transcript saved + profile extracted
+// The journey after the request (journey.ts, the SEEKER side), all with the seeker's session:
+//   POST /api/request/swapped { mentorId }                 -> DEPRECATED no-op (the agent never swaps after a decline): the journey
 //   POST /api/meeting/met { mentorId }                     -> the chat took place: feedback can start
 //   POST /api/meeting/feedback { mentorId, history, end? } -> next line of the feedback chat (saved)
 //   POST /api/meeting/transcript { mentorId, transcript }  -> meeting transcript (text from Meet/Zoom)
@@ -23,27 +34,36 @@
 //   POST /api/community/join { name, post? }               -> joins the community of what they want to become
 //   POST /api/community/post { kind, text }                -> a tip or progress post
 //   POST /api/community {}                                 -> the community feed
-// The mentor, without an account, through the signed link in the intro email:
-//   GET  /mentor?t=<token>                                 -> the mentor's page (web/mentor.html)
+// DEPRECATED, legacy requests only (the old request shape the current Routes tab sends: no sig, saved on the seeker's file,
+// nothing sent). Remove with that shape once the Routes tab uses the flow above:
+//   POST /api/draft    { intake, ... }                     -> the same draft plus { top, question, bottom } for the old preview
+//   POST /api/request  { intake, destination, bridge?, mentorId, reasons?, question } -> saves the request (nothing is sent)
+//   GET  /mentor?t=<token>                                 -> the old mentor page (web/mentor.html)
 //   POST /api/mentor/view { t }                            -> the intro and times to pick from
 //   POST /api/mentor/answer { t, answer, slot? }           -> accept (with a time), decline, or stop requests
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { discover, kitMentors, kitProfile, matchMentors, scoreMentor } from "./index";
-import { appMentors, displayName, handleMentor, warmMentors } from "../../pool/src/index";
-import { composeIntro, groundedReasons, introPayload, introText, templateWhy, type IntroDraft } from "./intro";
+import { discover, kitMentors, kitProfile, matchMentors } from "./index";
+import { appMentors, displayName, forgetMentors, handleMeeting, handleMentor, optOut, sharedDb, warmMentors } from "../../pool/src/index";
+import { buildDraft, draftSigParts, validateIntroRequest, type Draft, type DraftDeps } from "./draft";
+import { BadRequest, codeOf, loggable } from "./errors";
 import { analyzeMeeting, askGuide, draftIntroWhy, extractProfile, feedbackTurn, interviewTurn } from "./claude";
-import { demoAccount, issueSession, mentorToken, readMentorToken, readSession, verifyGoogleToken } from "./auth";
+import { checkDraft, contactOf, demoAccount, issueSession, mentorToken, readMentorToken, readSession, sameContact, signDraft, verifyGoogleToken } from "./auth";
+import { approveSchedule, introDryRun, requestIntro, seekerUpdatesView } from "./outreach";
+import { groundedReasons, introText } from "./intro";
 import {
   JourneyError, addPost, answerRequest, communityFeed, feedbackScriptTurn, joinCommunity, markMet, markSwapped, mentorSlots,
-  pendingSwaps, recordAnalysis, recordFeedback, recordTranscript, seekerView, templateAnalysis,
+  pendingSwaps, recordAnalysis, recordFeedback, recordTranscript, seekerView, syncFromPool, templateAnalysis,
 } from "./journey";
 import { explainTerm } from "./glossary";
 import { dynamicVariables, signedUrl, voiceReady } from "./voice";
-import { MAX_ANSWERS, askForMissing, asidesText, missingFields, mergeProfile, settleAskedTwice, recordAside, recordRequest, recordTurn, scriptTurn, statusOf, toSeeker, validId, type Intake, type SeekerFile, type Turn } from "./interview";
-import { communityMembers, getSeeker, mentorLoad, putSeeker, storeKind } from "./store";
+import {
+  MAX_ANSWERS, askForMissing, asidesText, missingFields, mergeProfile, rawStatus, settleAskedTwice, recordAside, recordRequest, recordTurn, scriptTurn, toSeeker, validId,
+  type Intake, type IntroRequest, type SeekerFile, type Turn,
+} from "./interview";
+import { communityMembers, getSeeker, putSeeker, storeKind } from "./store";
 import { years } from "./text";
 import { jobFit } from "./workstyle";
 
@@ -60,7 +80,8 @@ const HOST = process.env.HOST ?? (process.env.RAILWAY_ENVIRONMENT ? "0.0.0.0" : 
 const kit = kitMentors();
 // The mentor pool: the team's MySQL through pool/ when DATABASE_URL is set, the kit otherwise. The kit is also the
 // fallback when the database is down or the pool is still empty (or POOL_DISABLED=1): the seeker flow never
-// depends on the database. Opted-out people are left out; the list is cached and refreshed in the background.
+// depends on the database. Opted-out people are left out and each mentor carries the pool's own caps
+// (requestsThisMonth, capPerMonth): caps and opt-outs come from the pool export only. Cached, refreshed in the background.
 const mentorPool = async () => (process.env.DATABASE_URL ? await appMentors(kit) : kit);
 const findMentor = async (id: string) => (await mentorPool()).find((m) => m.id === id);
 // What a seeker may see as a mentor's first name: a kit id has the survey's fictitious one; pool ids ask the pool.
@@ -74,27 +95,19 @@ const firstNameOf = async (id: string) => {
     return NEUTRAL_NAME; // the database went away between the list and the name: no first name, but the path still shows
   }
 };
+const shownName = async (id: string) => { const n = await firstNameOf(id); return n === NEUTRAL_NAME ? "" : n; };
 const sectors = [...new Set(kit.flatMap((m) => m.stages.map((s) => s.area)))].filter(Boolean).sort();
-// A mentor gets at most this many requests waiting for an answer at once, from all seekers together.
-const MENTOR_OPEN_CAP = 3;
-// The demo shows the mentor's signed link in the seeker's chat so one person can play both sides.
-// Only for demo accounts, or everyone with DEMO_MENTOR_LINK=1: otherwise a seeker could answer as the mentor.
+// DEPRECATED (legacy requests only): the demo shows the old mentor page's signed link in the seeker's chat so one person can
+// play both sides. Only for demo accounts, or everyone with DEMO_MENTOR_LINK=1: otherwise a seeker could answer as the mentor.
 const demoMentorLink = (seekerId: string) => seekerId.startsWith("demo-") || process.env.DEMO_MENTOR_LINK === "1";
-/** The pool with each mentor's live load from the Routes requests: an opted-out or full mentor is skipped by the matcher. */
-async function livePool() {
-  const load = await mentorLoad();
-  return (await mentorPool()).map((m) => {
-    const l = load.get(m.id);
-    return l ? { ...m, optedOut: m.optedOut || l.optedOut, requestsThisMonth: (m.requestsThisMonth ?? 0) + l.open, capPerMonth: Math.min(m.capPerMonth ?? MENTOR_OPEN_CAP, MENTOR_OPEN_CAP) } : m;
-  });
-}
 const googleClientId = process.env.GOOGLE_CLIENT_ID ?? "";
 const hasKey = !!(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN);
-
 // With Google sign-in configured, demo accounts would let anyone mint a session and spend credits.
 const demoAllowed = () => !googleClientId || process.env.ALLOW_DEMO === "1";
 
-class BadRequest extends Error {}
+/** What the seeker reads after sending a request: the same whatever happens next (caminos/README.md). */
+const SENT_MESSAGE = "I'm contacting profiles. I'll let you know as soon as someone replies.";
+
 class Unauthorized extends Error {}
 
 // Routes that act on the signed-in seeker's record: the seeker id comes from the session token.
@@ -103,20 +116,62 @@ const JOURNEY_ROUTES = [
   "/api/request/swapped", "/api/meeting/met", "/api/meeting/feedback", "/api/meeting/transcript", "/api/meeting/analyze",
   "/api/community/join", "/api/community/post", "/api/community",
 ];
-const SEEKER_ROUTES = ["/api/seeker", "/api/turn", "/api/voice/start", "/api/voice/turns", "/api/request", ...JOURNEY_ROUTES];
+const SEEKER_ROUTES = [
+  "/api/seeker", "/api/turn", "/api/voice/start", "/api/voice/turns", "/api/draft", "/api/request", "/api/updates", "/api/schedule", ...JOURNEY_ROUTES,
+];
 const turnsOk = (h: unknown, max: number) =>
   Array.isArray(h) && h.length <= max && h.every((t: any) => (t?.role === "agent" || t?.role === "seeker") && typeof t.text === "string" && t.text.length <= 2000);
 
+/** The profile the page sends (/api/caminos, /api/mentors and the legacy request): types only. */
+function checkIntake(b: any) {
+  if (!b?.intake || typeof b.intake !== "object") throw new BadRequest("intake is required");
+  const i = b.intake;
+  const strings = ["currentRole", "sector", "education", "city", "likes", "dislikes", "motivation", "worries", "constraints", "destinationHint", "question"];
+  if (strings.some((k) => i[k] !== undefined && typeof i[k] !== "string")) throw new BadRequest("intake fields must be text");
+  if ((i.insights !== undefined && !Array.isArray(i.insights)) || (i.avoidSectors !== undefined && !Array.isArray(i.avoidSectors))) throw new BadRequest("intake lists must be lists");
+}
+
+const checkDestination = (b: any) => {
+  if (typeof b.destination !== "string" || !b.destination || b.destination.length > 200) throw new BadRequest("destination is required");
+  if (b.bridge !== undefined && b.bridge !== null && typeof b.bridge !== "string") throw new BadRequest("bridge must be text");
+};
+const checkMentorId = (b: any) => {
+  // Whether the mentor exists is checked by the route, against the pool or the kit (async).
+  if (typeof b.mentorId !== "string" || !b.mentorId || b.mentorId.length > 191) throw new BadRequest("mentorId is required");
+};
+
+/** The request shape: the new one carries the draft's signature; the legacy one (current Routes tab) does not. */
+const isLegacyRequest = (b: any) => b?.sig === undefined;
+
 function check(b: any, path: string) {
   if (path.startsWith("/api/auth/") || path.startsWith("/api/mentor/")) return; // those modules check their own input
-  if (SEEKER_ROUTES.includes(path)) {
-    if (!validId(b?.seekerId)) throw new BadRequest("seekerId is required");
+  if (SEEKER_ROUTES.includes(path) && !validId(b?.seekerId)) throw new BadRequest("seekerId is required");
+  if (path === "/api/seeker" || path === "/api/voice/start" || path === "/api/updates") return;
+  if (path === "/api/draft") {
+    // The draft is built from the seeker's stored file: an `intake` sent by the legacy page is never read.
+    checkDestination(b);
+    checkMentorId(b);
+    return;
   }
-  if (path === "/api/seeker" || path === "/api/voice/start") return;
-  if (JOURNEY_ROUTES.includes(path)) {
-    if (path.startsWith("/api/request/") || path.startsWith("/api/meeting/")) {
-      if (typeof b.mentorId !== "string" || !b.mentorId || b.mentorId.length > 191) throw new BadRequest("mentorId is required");
+  if (path === "/api/request") {
+    if (!isLegacyRequest(b)) {
+      validateIntroRequest(b);
+      return;
     }
+    // DEPRECATED legacy shape.
+    checkIntake(b);
+    checkDestination(b);
+    checkMentorId(b);
+    if (typeof b.question !== "string" || !b.question.trim() || b.question.length > 500) throw new BadRequest("question (1-500 chars) is required");
+    return;
+  }
+  if (path === "/api/schedule") {
+    if (typeof b.requestId !== "string" || !b.requestId || b.requestId.length > 191) throw new BadRequest("requestId is required");
+    if (typeof b.when !== "string" || !b.when || b.when.length > 40) throw new BadRequest("when is required");
+    return;
+  }
+  if (JOURNEY_ROUTES.includes(path)) {
+    if (path.startsWith("/api/request/") || path.startsWith("/api/meeting/")) checkMentorId(b);
     if (path === "/api/meeting/feedback" && !turnsOk(b.history, 40)) throw new BadRequest("history must be a list of up to 40 {role, text} turns");
     if (path === "/api/meeting/transcript" && typeof b.transcript !== "string") throw new BadRequest("transcript must be text");
     if (path === "/api/community/join" && (typeof b.name !== "string" || (b.post !== undefined && typeof b.post !== "string"))) throw new BadRequest("name is required");
@@ -134,25 +189,13 @@ function check(b: any, path: string) {
   }
   if (path === "/api/turn" || path === "/api/voice/turns") {
     if (!validId(b?.sessionId)) throw new BadRequest("sessionId is required");
-    const h = b?.history;
     const max = path === "/api/turn" ? 120 : 300; // spoken turns are shorter and more frequent
-    if (!Array.isArray(h) || h.length > max || !h.every((t: any) => (t?.role === "agent" || t?.role === "seeker") && typeof t.text === "string" && t.text.length <= 2000))
-      throw new BadRequest(`history must be a list of up to ${max} {role, text} turns`);
-  } else {
-    if (!b?.intake || typeof b.intake !== "object") throw new BadRequest("intake is required");
-    const drafts = path === "/api/draft" || path === "/api/request";
-    if (path === "/api/request" && (typeof b.question !== "string" || !b.question.trim() || b.question.length > 500)) throw new BadRequest("question (1-500 chars) is required");
-    if ((path === "/api/mentors" || drafts) && typeof b.destination !== "string") throw new BadRequest("destination is required");
-    // Whether the mentor exists is checked by the route, against the pool or the kit (async).
-    if (drafts && (typeof b.mentorId !== "string" || !b.mentorId || b.mentorId.length > 191)) throw new BadRequest("mentorId is required");
-    if (path === "/api/mentors" || drafts) {
-      const i = b.intake;
-      const strings = ["currentRole", "sector", "education", "city", "likes", "dislikes", "motivation", "worries", "constraints", "destinationHint", "question"];
-      if (strings.some((k) => i[k] !== undefined && typeof i[k] !== "string")) throw new BadRequest("intake fields must be text");
-      if ((i.insights !== undefined && !Array.isArray(i.insights)) || (i.avoidSectors !== undefined && !Array.isArray(i.avoidSectors))) throw new BadRequest("intake lists must be lists");
-      if (b.bridge !== undefined && b.bridge !== null && typeof b.bridge !== "string") throw new BadRequest("bridge must be text");
-    }
+    if (!turnsOk(b?.history, max)) throw new BadRequest(`history must be a list of up to ${max} {role, text} turns`);
+    return;
   }
+  // /api/caminos and /api/mentors
+  checkIntake(b);
+  if (path === "/api/mentors") checkDestination(b);
 }
 
 async function body(req: http.IncomingMessage): Promise<any> {
@@ -171,23 +214,108 @@ function send(res: http.ServerResponse, status: number, data: unknown, type = "a
   res.end(type === "application/json" ? JSON.stringify(data) : (data as string));
 }
 
-async function draft({ intake, destination, bridge, mentorId, reasons }: any): Promise<IntroDraft> {
-  const seeker = toSeeker(intake);
-  const mentor = await findMentor(mentorId);
-  if (!mentor) throw new BadRequest("this mentor is no longer available");
-  const match = scoreMentor(seeker, mentor, { destination, bridge });
-  if (!match) throw new BadRequest("this mentor does not match this destination");
-  const who = { role: intake.currentRole || seeker.origin.title || seeker.origin.area || "someone who wants to change jobs", city: intake.city || undefined, destination };
-  const why = groundedReasons(mentor, reasons, match.reasons);
-  let text = templateWhy(match, destination, who.role);
-  let by: "claude" | "template" = "template";
-  if (hasKey) {
-    try { text = await draftIntroWhy(introPayload({ ...who, motivation: String(intake.motivation ?? "") }, mentor, match, why)); by = "claude"; }
-    catch (err) { console.warn(`[caminos] intro draft via Claude failed, using the template: ${(err as Error).message}`); }
-  }
+const draftDeps: DraftDeps = {
+  getSeeker,
+  mentors: mentorPool,
   // The greeting carries only a name the seeker may see (kit or a mentor who signed up); otherwise none.
-  const shown = await firstNameOf(mentorId);
-  return composeIntro(shown === NEUTRAL_NAME ? "" : shown, who, text, String(intake.question ?? ""), by);
+  shownName,
+  claude: hasKey ? draftIntroWhy : null,
+  log: console.warn,
+};
+
+/** DEPRECATED: the old preview's three blocks (the current Routes tab renders top, question, bottom). */
+function legacyDraftText(d: Draft, question: string) {
+  return {
+    top: [d.to ? `Hello ${d.to},` : "Hello,", d.intro, d.why].join("\n\n"),
+    question: question.trim(),
+    bottom: `${d.ask}\n\nKind regards,\nThe Routes agent`,
+  };
+}
+
+/**
+ * The pool's state copied onto the seeker's pool requests (accepted with slots, scheduled with time and link). Without the
+ * database, or when it fails, the file is returned as it is: the seeker then sees "waiting", never an error.
+ */
+async function synced(f: SeekerFile): Promise<SeekerFile> {
+  if (!process.env.DATABASE_URL || !(f.requests ?? []).some((r) => r.via === "pool" && r.poolRequestId)) return f;
+  try {
+    return syncFromPool(f, await seekerUpdatesView(await sharedDb(), f.id));
+  } catch (err) {
+    console.warn(`[caminos] pool updates unavailable: ${codeOf(err)}`);
+    return f;
+  }
+}
+
+/** The seeker's file with the pool's state, for the routes that read the journey. */
+const seekerWithPool = async (seekerId: string) => synced(await getSeeker(seekerId));
+
+/** The seeker presses "Send" on a signed draft: the pool records the request and the mentor gets the intro email. */
+async function poolRequest({ seekerId, mentorId, subject, intro, why, ask, seeker, cited, sig }: any) {
+  if (!checkDraft(draftSigParts(seekerId, mentorId, { subject, intro, why, ask, seeker, cited }), sig)) throw new BadRequest("the draft changed, ask for it again");
+  const f = await getSeeker(seekerId);
+  if (missingFields(f.profile).length) throw new BadRequest("finish your conversation with the agent first");
+  const to = await shownName(mentorId);
+  // The journey record on the seeker's file (Miguel's meeting, feedback and community steps read it, keyed by mentorId).
+  const record = (poolRequestId?: string): Omit<IntroRequest, "at"> => ({
+    mentorId,
+    firstName: to || "your mentor", // a pool mentor without a public first name
+    destination: seeker.destination,
+    question: f.profile.question || "",
+    subject,
+    email: introText({ to, intro, why, ask }),
+    reasons: (cited as { text: string }[]).map((c) => c.text),
+    via: "pool",
+    ...(poolRequestId ? { poolRequestId } : {}),
+  });
+  // The seeker's own record refuses first (an answered request with this mentor): then nothing reaches the pool or the mentor.
+  try {
+    recordRequest(f, record());
+  } catch (err) {
+    if (err instanceof RangeError) return { ok: false, reason: "already_asked" };
+    throw err;
+  }
+  let poolRequestId: string | undefined;
+  // Nothing to record in the pool (no database, or a kit mentor): a dry run, so the demo never dead-ends on the fallback.
+  if (!introDryRun({ mentorId, hasDatabase: !!process.env.DATABASE_URL, kitIds })) {
+    const r = await requestIntro(await sharedDb(), { seekerId, mentorId, subject, intro, why, ask, seeker, cited });
+    if (!r.ok) return r;
+    poolRequestId = r.requestId;
+  }
+  // Re-read: an interview turn may have been saved meanwhile. The pool already holds the request, so the answer is ok either way.
+  let saved = await getSeeker(seekerId);
+  try {
+    saved = recordRequest(saved, record(poolRequestId));
+    await putSeeker(saved);
+  } catch (err) {
+    console.warn(`[caminos] journey record not saved: ${codeOf(err)}`);
+  }
+  return { ok: true, message: SENT_MESSAGE, ...journeyView(await synced(saved)) };
+}
+
+/** DEPRECATED legacy request (the current Routes tab): saved on the seeker's record only, never in the pool, nothing sent. */
+async function legacyRequest(b: any) {
+  let f = await getSeeker(b.seekerId);
+  if (missingFields(f.profile).length) throw new BadRequest("finish your conversation with the agent first");
+  const live = await findMentor(b.mentorId);
+  if (!live) throw new BadRequest("this mentor is no longer available");
+  const mine = f.requests?.some((r) => r.mentorId === b.mentorId);
+  // Caps and opt-outs come from the pool export only (the list already leaves opted-out people out).
+  if (!mine && (live.optedOut || (live.capPerMonth != null && (live.requestsThisMonth ?? 0) >= live.capPerMonth)))
+    throw new BadRequest("this person can't take more requests right now; ask someone else");
+  const d = await buildDraft({ seekerId: b.seekerId, destination: b.destination, bridge: b.bridge, mentorId: b.mentorId }, draftDeps);
+  const text = legacyDraftText(d, b.question);
+  try {
+    const reasons = groundedReasons(live, b.reasons, []).map((r) => r.text);
+    f = recordRequest(f, {
+      mentorId: b.mentorId, firstName: d.to || "your mentor", destination: b.destination, bridge: b.bridge || undefined,
+      question: text.question, subject: d.subject, email: [text.top, text.question, text.bottom].join("\n\n"), reasons,
+    });
+  } catch (err) {
+    if (err instanceof RangeError) throw new BadRequest(err.message);
+    throw err;
+  }
+  await putSeeker(f);
+  return journeyView(await synced(f));
 }
 
 const routes: Record<string, (b: any) => Promise<unknown>> = {
@@ -196,18 +324,29 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
     let account;
     try { account = await verifyGoogleToken(credential, googleClientId); }
     catch (err) { throw new Unauthorized((err as Error).message); }
-    return { token: issueSession(account.seekerId), account };
+    const { givenName, picture, ...shown } = account;
+    // The address, first name and Google picture are kept in the seeker's file, to email them the call's date and to show the mentor
+    // who is asking (best effort: sign-in never waits on it). A changed or missing picture replaces the old one.
+    const contact = contactOf(account);
+    if (contact) {
+      try {
+        const f = await getSeeker(account.seekerId);
+        if (!sameContact(f.contact, contact)) await putSeeker({ ...f, contact });
+      } catch (err) {
+        console.warn(`[caminos] could not store the seeker's contact: ${codeOf(err)}`);
+      }
+    }
+    return { token: issueSession(account.seekerId), account: shown };
   },
   "/api/auth/demo": async ({ demoId }) => {
-    // With Google sign-in configured, demo accounts would let anyone mint a session and spend credits.
     if (!demoAllowed()) throw new Unauthorized("demo sign-in is off");
     const account = demoAccount(demoId);
-    return { token: issueSession(account.seekerId), account };
+    return { token: issueSession(account.seekerId), account }; // a demo account stores no contact
   },
 
-  // Earlier sessions and the profile they built, so the page can greet a returning seeker.
+  // Earlier sessions and the profile they built, so the page can greet a returning seeker; the journey with the pool's state.
   "/api/seeker": async ({ seekerId }: { seekerId: string }) => {
-    const f = await getSeeker(seekerId);
+    const f = await seekerWithPool(seekerId);
     return { voice: voiceReady(), profile: f.profile, complete: missingFields(f.profile).length === 0, ...journeyView(f), sessions: f.sessions.map((s) => ({ id: s.id, startedAt: s.startedAt, turns: s.turns.length, done: s.done })) };
   },
 
@@ -229,7 +368,7 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
         r = await interviewTurn(history, sectors, { profile: prior, sessions: earlier.length, lastSeen: earlier.at(-1)?.updatedAt.slice(0, 10), asides: asidesText(f), missing: missingFields(soFar) }, closing);
         mode = "claude";
       } catch (err) {
-        console.warn(`[caminos] interview via Claude failed, using the script: ${(err as Error).message}`);
+        console.warn(`[caminos] interview via Claude failed, using the script: ${codeOf(err)}`);
       }
     }
     r ??= scriptTurn(history, sectors, prior, closing);
@@ -267,7 +406,7 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
         profile = settleAskedTwice(mergeProfile(prior, await extractProfile(history, sectors, prior, asidesText(f))), history);
         mode = "claude";
       } catch (err) {
-        console.warn(`[caminos] profile extraction failed: ${(err as Error).message}`);
+        console.warn(`[caminos] profile extraction failed: ${codeOf(err)}`);
         mode = "error extracting the profile";
       }
     }
@@ -296,7 +435,7 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
         if (f) await putSeeker(recordAside(await getSeeker(f.id), sessionId, question.trim(), answer));
         return { answer, mode: "claude" };
       } catch (err) {
-        console.warn(`[caminos] guide via Claude failed, using the glossary: ${(err as Error).message}`);
+        console.warn(`[caminos] guide via Claude failed, using the glossary: ${codeOf(err)}`);
       }
     }
     const known = explainTerm(question);
@@ -345,8 +484,9 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
     }));
   },
 
+  // Opted-out and full mentors are already left out by the pool export (its own caps): the matcher skips them.
   "/api/mentors": async ({ intake, destination, bridge, claude }) => {
-    const ms = await matchMentors(toSeeker(intake), await livePool(), { destination, bridge, useClaude: !!claude && hasKey, limit: 5 });
+    const ms = await matchMentors(toSeeker(intake), await mentorPool(), { destination, bridge, useClaude: !!claude && hasKey, limit: 5 });
     return Promise.all(ms.map(async (m) => ({
       id: m.mentorId,
       firstName: await firstNameOf(m.mentorId), // invented name from the synthetic kit, or the pool's displayName
@@ -358,58 +498,56 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
     })));
   },
 
-  // Intro email to one mentor, as a draft in the chat. The seeker's question goes in verbatim.
-  "/api/draft": async (b) => draft(b),
-
-  // The seeker confirms the draft: the request is saved on their record (one per mentor, capped).
-  // Nothing is sent in this MVP.
-  "/api/request": async (b) => {
-    let f = await getSeeker(b.seekerId);
-    if (missingFields(f.profile).length) throw new BadRequest("finish your conversation with the agent first");
-    const live = (await livePool()).find((m) => m.id === b.mentorId);
-    if (!live) throw new BadRequest("this mentor is no longer available");
-    const mine = f.requests?.some((r) => r.mentorId === b.mentorId);
-    if (!mine && (live.optedOut || (live.requestsThisMonth ?? 0) >= (live.capPerMonth ?? MENTOR_OPEN_CAP)))
-      throw new BadRequest("this person can't take more requests right now; ask someone else");
-    const d = await draft({ ...b, intake: { ...b.intake, question: b.question } });
-    try {
-      const reasons = groundedReasons(live, b.reasons, []).map((r) => r.text);
-      f = recordRequest(f, { mentorId: b.mentorId, firstName: d.to || "your mentor" /* pool mentor without a public name */, destination: b.destination, bridge: b.bridge || undefined, question: d.question, subject: d.subject, email: introText(d), reasons });
-    } catch (err) {
-      if (err instanceof RangeError) throw new BadRequest(err.message);
-      throw err;
-    }
-    await putSeeker(f);
-    return journeyView(f);
+  // Intro email to one mentor, as a draft in the chat. The seeker writes nothing: the agent writes it from the seeker's
+  // stored interview and the chosen path (never from what the page sends), see draft.ts. Nothing is sent here; sig lets
+  // /api/request check that the page returns exactly this draft.
+  "/api/draft": async ({ seekerId, destination, bridge, mentorId, intake }) => {
+    const d = await buildDraft({ seekerId, destination, bridge, mentorId }, draftDeps);
+    const out = { ...d, sig: signDraft(draftSigParts(seekerId, mentorId, d)) };
+    if (intake === undefined) return out;
+    // DEPRECATED: the current Routes tab (it sends `intake`) previews top, question and bottom, with the question it edited.
+    const question = typeof intake?.question === "string" ? intake.question.slice(0, 500) : (await getSeeker(seekerId)).profile.question;
+    return { ...out, ...legacyDraftText(d, question) };
   },
 
-  // ---- the journey after the request ----
-  "/api/request/swapped": async ({ seekerId, mentorId }) => {
-    const f = markSwapped(await getSeeker(seekerId), mentorId);
-    await putSeeker(f);
-    return journeyView(f);
+  // The seeker pressed "Send". The new shape (signed draft) goes to the pool and emails the mentor; the legacy shape is only saved.
+  "/api/request": async (b) => (isLegacyRequest(b) ? legacyRequest(b) : poolRequest(b)),
+
+  // What the seeker may hear: the mentors who accepted, with the slots they offered. Nothing about the rest.
+  "/api/updates": async ({ seekerId }) => (process.env.DATABASE_URL ? seekerUpdatesView(await sharedDb(), seekerId) : []),
+
+  // The seeker approves one of the offered slots: each side gets its own email with the date and the link to the meeting page.
+  "/api/schedule": async ({ seekerId, requestId, when }) => {
+    if (!process.env.DATABASE_URL) return { ok: false, reason: "unavailable" };
+    const seekerContact = (await getSeeker(seekerId)).contact;
+    return approveSchedule(await sharedDb(), { seekerId, requestId, when, seekerContact });
   },
+
+  // ---- the journey after the request (the seeker side) ----
+  // DEPRECATED no-op: the agent never swaps in another mentor after a decline. Kept so the current Routes tab does not error.
+  "/api/request/swapped": async ({ seekerId, mentorId }) => journeyView(markSwapped(await seekerWithPool(seekerId), mentorId)),
   "/api/meeting/met": async ({ seekerId, mentorId }) => {
-    const f = markMet(await getSeeker(seekerId), mentorId);
+    const f = markMet(await seekerWithPool(seekerId), mentorId);
     await putSeeker(f);
     return journeyView(f);
   },
   "/api/meeting/feedback": async ({ seekerId, mentorId, history, end }: { seekerId: string; mentorId: string; history: Turn[]; end?: boolean }) => {
     const f = await getSeeker(seekerId);
     const r = (f.requests ?? []).find((x) => x.mentorId === mentorId);
-    if (!r || statusOf(r) !== "met") throw new BadRequest("tell me first that the chat took place");
+    if (!r || rawStatus(r) !== "met") throw new BadRequest("tell me first that the chat took place");
     let out: { reply: string; done: boolean } | null = null;
     let mode = "script";
     if (hasKey) {
       const mentor = await findMentor(mentorId);
+      // No name goes to Claude: the mentor is "the mentor", described by their path only.
       const context = [
-        `Mentor: ${r.firstName}${mentor ? `, path ${mentor.stages.map((x) => x.title).join(" → ")}` : ""}.`,
+        `The mentor${mentor ? `: path ${mentor.stages.map((x) => x.title).join(" → ")}` : ""}.`,
         r.reasons?.length ? `Why you matched them: ${r.reasons.join(" | ")}.` : "",
-        `The question the person asked them: «${r.question}».`,
+        r.question ? `The question the person wanted to ask them: «${r.question}».` : "",
         `Transcript added: ${r.meeting?.transcript ? "yes" : "no"}.`,
       ].filter(Boolean).join(" ");
       try { out = await feedbackTurn(history, context, !!end); mode = "claude"; }
-      catch (err) { console.warn(`[caminos] feedback via Claude failed, using fixed questions: ${(err as Error).message}`); }
+      catch (err) { console.warn(`[caminos] feedback via Claude failed, using fixed questions: ${codeOf(err)}`); }
     }
     out ??= feedbackScriptTurn(history, r.firstName, !!end);
     await putSeeker(recordFeedback(f, mentorId, [...history, { role: "agent", text: out.reply }], out.done));
@@ -418,12 +556,12 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
   "/api/meeting/transcript": async ({ seekerId, mentorId, transcript }) => {
     const f = recordTranscript(await getSeeker(seekerId), mentorId, transcript);
     await putSeeker(f);
-    return journeyView(f);
+    return journeyView(await synced(f));
   },
   "/api/meeting/analyze": async ({ seekerId, mentorId }) => {
     const f = await getSeeker(seekerId);
     const r = (f.requests ?? []).find((x) => x.mentorId === mentorId);
-    if (!r?.meeting || statusOf(r) !== "met") throw new BadRequest("tell me first that the chat took place");
+    if (!r?.meeting || rawStatus(r) !== "met") throw new BadRequest("tell me first that the chat took place");
     const mentorPath = (await findMentor(mentorId))?.stages.map((x) => x.title) ?? [r.destination];
     const goal = f.profile.destinationHint || "";
     let analysis = templateAnalysis(r, goal, mentorPath);
@@ -431,28 +569,28 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
       try {
         const out = await analyzeMeeting({
           seeker: { startsAs: f.profile.currentRole, goal: goal || r.destination },
-          mentor: { firstName: r.firstName, path: mentorPath },
+          mentor: { firstName: "the mentor", path: mentorPath }, // no name goes to Claude
           reasons: r.reasons ?? [],
           feedback: r.meeting.feedback,
           transcript: r.meeting.transcript,
         });
         analysis = { ...out, by: "claude" };
-      } catch (err) { console.warn(`[caminos] meeting analysis via Claude failed, using the plain summary: ${(err as Error).message}`); }
+      } catch (err) { console.warn(`[caminos] meeting analysis via Claude failed, using the plain summary: ${codeOf(err)}`); }
     }
     const saved = recordAnalysis(f, mentorId, analysis);
     await putSeeker(saved);
-    return { analysis, ...journeyView(saved) };
+    return { analysis, ...journeyView(await synced(saved)) };
   },
   "/api/community/join": async ({ seekerId, name, post, displayName }) => {
     let f = joinCommunity(await getSeeker(seekerId), name, typeof displayName === "string" ? displayName : "");
     if (typeof post === "string" && post.trim()) f = addPost(f, "progress", post); // the first post tells how the first chat went
     await putSeeker(f);
-    return journeyView(f);
+    return journeyView(await synced(f));
   },
   "/api/community/post": async ({ seekerId, kind, text }) => {
     const f = addPost(await getSeeker(seekerId), kind, text);
     await putSeeker(f);
-    return journeyView(f);
+    return journeyView(await synced(f));
   },
   "/api/community": async ({ seekerId }) => {
     const f = await getSeeker(seekerId);
@@ -460,10 +598,12 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
     return { feed: communityFeed(await communityMembers(f.community.name), f.community.name, f.id) };
   },
 
-  // ---- the mentor's side (no account: the signed link is the key) ----
+  // ---- DEPRECATED: the old mentor page, legacy requests only (no account: the signed link is the key) ----
+  // Pool requests are answered only on the pool's pages (/mentor/r/<token>); this page refuses them.
   "/api/mentor/view": async ({ t }) => {
-    const { f, r } = await mentorRequest(t);
-    return { firstName: r.firstName, email: r.email, question: r.question, status: statusOf(r), slot: r.slot ?? null, slots: mentorSlots() };
+    const { r } = await mentorRequest(t);
+    // The mentor's own page may show their own answer (a decline included); the seeker's views never do.
+    return { firstName: r.firstName, email: r.email, question: r.question, status: rawStatus(r), slot: r.slot ?? null, slots: mentorSlots() };
   },
   "/api/mentor/answer": async ({ t, answer, slot }) => {
     if (!["accept", "decline", "optout"].includes(answer)) throw new BadRequest("answer must be accept, decline or optout");
@@ -471,27 +611,47 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
     // Re-read right before saving: the seeker may have written meanwhile.
     const saved = answerRequest(await getSeeker(f.id), r.mentorId, answer, slot);
     await putSeeker(saved);
+    // Opt-out lives only in the pool: a pool mentor who stops requests here is suppressed there too (a kit mentor has no pool record).
+    if (answer === "optout" && process.env.DATABASE_URL && !kitIds.has(r.mentorId)) {
+      try {
+        await optOut(await sharedDb(), { personId: r.mentorId }, "stop_link");
+        forgetMentors();
+      } catch (err) {
+        console.warn(`[caminos] opt-out not recorded in the pool: ${codeOf(err)}`);
+      }
+    }
     const now = saved.requests!.find((x) => x.mentorId === r.mentorId)!;
-    return { status: statusOf(now), slot: now.slot ?? null };
+    return { status: rawStatus(now), slot: now.slot ?? null };
   },
 };
 
-async function mentorRequest(t: unknown): Promise<{ f: SeekerFile; r: NonNullable<SeekerFile["requests"]>[number] }> {
+/** DEPRECATED: the legacy request an old mentor link points to. A pool request is never answered here. */
+async function mentorRequest(t: unknown): Promise<{ f: SeekerFile; r: IntroRequest }> {
   const link = readMentorToken(t);
   if (!link) throw new Unauthorized("this link is not valid");
   const f = await getSeeker(link.seekerId);
   const r = (f.requests ?? []).find((x) => x.mentorId === link.mentorId);
-  if (!r) throw new Unauthorized("this link is not valid");
+  if (!r || r.via === "pool") throw new Unauthorized("this link is not valid");
   return { f, r };
 }
 
-/** What the seeker's page needs about the journey. Declines are never shown, only swapped. */
+/** What the seeker's page needs about the journey. A decline is never shown (statusOf) and nobody is swapped in. */
+// What the browser may know about the seeker's requests. A pool request the mentor has not accepted (waiting, declined
+// or expired, which look the same) is left out altogether: the seeker hears only "I'm contacting profiles" and, later,
+// the accepts (docs/DECISIONS.md, 12 Dec 18:00: no list of sent requests, no count). Asking the same mentor again is
+// answered by the pool (already_asked), which says nothing about a decline either.
+const visible = (r: { via?: string; status: string }) => !(r.via === "pool" && r.status === "sent");
 function journeyView(f: SeekerFile) {
+  const open = new Set((f.requests ?? []).filter((r) => r.via !== "pool" && rawStatus(r) === "sent").map((r) => r.mentorId));
+  const shown = seekerView(f).filter(visible);
   return {
-    // The mentor link would be in the email; in this demo the seeker's page can open it.
-    requests: seekerView(f).map((r) => ({ ...r, mentorLink: r.status === "sent" && demoMentorLink(f.id) ? `/mentor?t=${encodeURIComponent(mentorToken(f.id, r.mentorId))}` : undefined })),
-    swaps: pendingSwaps(f).map((r) => ({ mentorId: r.mentorId, destination: r.destination, bridge: r.bridge ?? null })),
-    asked: (f.requests ?? []).map((r) => r.mentorId),
+    requests: shown.map((r) => ({
+      ...r,
+      // DEPRECATED (legacy requests only): in the demo the seeker's page can open the old mentor page.
+      mentorLink: open.has(r.mentorId) && demoMentorLink(f.id) ? `/mentor?t=${encodeURIComponent(mentorToken(f.id, r.mentorId))}` : undefined,
+    })),
+    swaps: pendingSwaps(f).map((r) => ({ mentorId: r.mentorId, destination: r.destination, bridge: r.bridge ?? null })), // always []
+    asked: shown.map((r) => r.mentorId),
     community: f.community ?? null,
     posts: f.posts ?? [],
   };
@@ -501,6 +661,7 @@ http
   .createServer(async (req, res) => {
     try {
       if (await handleMentor(req, res)) return; // the mentor pages, /mentor/... (pool/)
+      if (await handleMeeting(req, res)) return; // the meeting page, /reunion/<token> (pool/)
       // The product is Javi's community app with the Routes agent inside: the root leads there (302, so it can change).
       if (req.method === "GET" && (req.url === "/" || req.url === "/index.html" || req.url?.startsWith("/?"))) {
         res.writeHead(302, { location: "/comunidad/" });
@@ -521,6 +682,7 @@ http
         const lib = path.resolve(here, "../node_modules/@elevenlabs/client/dist/lib.iife.js");
         return send(res, 200, fs.readFileSync(lib, "utf8"), "text/javascript; charset=utf-8");
       }
+      // DEPRECATED: the old mentor page (legacy requests only).
       if (req.method === "GET" && (req.url === "/mentor" || req.url!.startsWith("/mentor?"))) {
         return send(res, 200, fs.readFileSync(path.resolve(here, "../web/mentor.html"), "utf8"), "text/html; charset=utf-8");
       }
@@ -528,10 +690,9 @@ http
       const route = req.method === "POST" && routes[req.url ?? ""];
       if (!route) return send(res, 404, { error: "not found" });
       const b = await body(req);
-      // The interview is per signed-in seeker: the id comes from the session token, not the body.
       // Every route but sign-in needs a session: the app is public on Railway and the routes spend
       // Claude credits. The seeker id always comes from the session token, never from the body.
-      // The mentor's routes carry their own key: the signed link from the intro email.
+      // The old mentor page's routes carry their own key: the signed link.
       if (!req.url!.startsWith("/api/auth/") && !req.url!.startsWith("/api/mentor/")) {
         const seekerId = readSession(req.headers.authorization?.replace(/^Bearer /, ""));
         if (!seekerId) throw new Unauthorized("sign in first");
@@ -544,7 +705,7 @@ http
     } catch (err) {
       if (err instanceof Unauthorized) return send(res, 401, { error: (err as Error).message });
       if (err instanceof BadRequest || err instanceof SyntaxError || err instanceof JourneyError) return send(res, 400, { error: (err as Error).message });
-      console.error(err);
+      console.error(loggable(err)); // a database error is reduced to its code: its SQL and message can hold names and addresses
       return send(res, 500, { error: "server error" });
     }
   })

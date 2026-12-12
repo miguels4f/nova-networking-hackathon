@@ -205,7 +205,7 @@ Cada parte puede construirse por separado. Para cada una: qué tiene que consegu
 
 ## Reglas
 
-- El agente escribe en nombre del buscador, pero siempre se presenta como agente y solo cuenta del buscador lo que salió de la entrevista. Nunca se hace pasar por una persona.
+- El agente escribe en nombre del buscador, pero siempre se presenta como agente y solo cuenta del buscador lo que salió de la entrevista, más su nombre y su foto de Google, que ve antes de enviar. Nunca se hace pasar por una persona.
 - El agente solo llama por teléfono a un mentor en el momento que el mentor ha agendado.
 - Doble aceptación: el buscador solo se entera de los que aceptan, y el mentor puede decir que no sin dar explicaciones.
 - El primer mensaje a alguien que no está en la plataforma dice quiénes somos, de dónde hemos sacado su contacto y cómo dejar de recibir mensajes. El RGPD lo exige cuando es la plataforma quien escribe.

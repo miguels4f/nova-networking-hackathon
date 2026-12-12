@@ -69,3 +69,17 @@ export function median(xs: number[]): number {
 }
 
 export const years = (months: number) => Math.round((months / 12) * 10) / 10;
+
+/**
+ * A Google profile picture URL we may store and show: https, one of Google's picture hosts (lh3 to lh6.googleusercontent.com), no credentials,
+ * no spaces or markup characters, at most 500 characters. Anything else gives null (the card shows an initial instead).
+ */
+export function googlePicture(u: unknown): string | null {
+  if (typeof u !== "string" || u.length === 0 || u.length > 500 || !/^https:\/\/[^\s"'<>\\]+$/.test(u)) return null;
+  try {
+    const url = new URL(u);
+    return url.protocol === "https:" && !url.username && !url.password && !url.port && /^lh[3-6]\.googleusercontent\.com$/.test(url.hostname) ? u : null;
+  } catch {
+    return null;
+  }
+}

@@ -3,13 +3,14 @@ import type http from "node:http";
 import { forgetMentors, sharedDb } from "./appApi";
 import { bookCompletionCall, cancelCall, proposeSlots, startCall } from "./booking";
 import { chooseStages, completeness } from "./completeness";
-import { all, clock, get, getSecret, type Db } from "./db";
+import { clock, get, getSecret, type Db } from "./db";
 import { CALL_EARLY_MS, CALL_LATE_MS, checkCallTime, confirmEnrichment, enrichTurn, finishEnrichment } from "./enrich";
-import { makeToken, readToken } from "./links";
+import { makeToken, readMeetingToken, readToken } from "./links";
 import { bPage, confirmB } from "./onboarding";
+import { dataSources, personFirstName } from "./outreach";
 import { educationEntries } from "./mentors";
 import * as pages from "./pages";
-import { setRequestStatus } from "./requests";
+import { SlotError, acceptRequest, declineRequest } from "./requests";
 import { optOut, personOptedOut } from "./suppression";
 import { CALLS_PER_MONTH, type DraftCard } from "./types";
 
@@ -26,10 +27,13 @@ import { CALLS_PER_MONTH, type DraftCard } from "./types";
 //   POST /mentor/<token>/call/finish     -> the draft card (finishEnrichment, or the known data without a key)
 //   POST /mentor/<token>/call/confirm    { card } -> saved (confirmEnrichment)
 //   GET  /mentor/r/<token>?a=accept|decline   the question page (changes nothing: mail scanners open links)
-//   POST /mentor/r/<token>/answer        { a: accept|decline } -> answer a request (setRequestStatus)
+//   POST /mentor/r/<token>/answer        { a: accept, slot: [...] } (acceptRequest) or { a: decline } (declineRequest)
+//   GET  /mentor/<token>/optout and /mentor/r/<token>/optout   a confirmation page (changes nothing)
 //   POST /mentor/r/<token>/optout        opt out from a request email
+// handleMeeting serves GET /reunion/<v token>: the page of one meeting (a placeholder until the meeting room exists).
 
 const PREFIX = "/mentor/";
+const MEETING_PREFIX = "/reunion/";
 const MAX_BODY = 64 * 1024;
 
 class HttpError extends Error {
@@ -44,16 +48,26 @@ type Flash = { kind: "ok" | "error"; text: string };
 
 // Fixed messages, chosen by a short code in the redirect: the page never echoes the query string.
 const FLASH: Record<string, Flash> = {
-  saved: { kind: "ok", text: "Listo, hemos guardado tus respuestas. Gracias." },
-  booked: { kind: "ok", text: "Llamada reservada." },
-  cancelled: { kind: "ok", text: "Hemos cancelado tu llamada." },
-  invalid: { kind: "error", text: "Revisa tus respuestas: marca al menos una forma de ayudar o escribe un tema, elige cuántas charlas al mes y a quién prefieres ayudar." },
-  bad_phone: { kind: "error", text: "El teléfono no parece válido. Escríbelo con prefijo (+34) o con sus 9 dígitos." },
-  bad_slot: { kind: "error", text: "Esa hora ya no está disponible. Elige otra." },
-  phone_in_use: { kind: "error", text: "Ese teléfono no se puede usar. Prueba con otro." },
-  consent: { kind: "error", text: "Necesitamos que aceptes que usemos tu teléfono para la llamada que agendas." },
-  unavailable: { kind: "error", text: "Eso no está disponible ahora." },
+  saved: { kind: "ok", text: "Done, we have saved your answers. Thank you." },
+  booked: { kind: "ok", text: "Call booked." },
+  cancelled: { kind: "ok", text: "We have cancelled your call." },
+  invalid: { kind: "error", text: "Check your answers: tick at least one way to help or write a topic, and choose how many chats a month and whom you prefer to help." },
+  bad_phone: { kind: "error", text: "That phone number does not look valid. Write it with the prefix (+34) or with its 9 digits." },
+  bad_slot: { kind: "error", text: "That time is no longer available. Choose another one." },
+  phone_in_use: { kind: "error", text: "That phone number cannot be used. Try another one." },
+  consent: { kind: "error", text: "We need you to agree that we use your phone for the call you are booking." },
+  unavailable: { kind: "error", text: "That is not available right now." },
 };
+
+// Why a mentor's slots were refused when accepting (acceptRequest).
+const SLOT_FLASH: Record<SlotError["code"], Flash> = {
+  no_slots: { kind: "error", text: "Tick at least one time." },
+  too_many_slots: { kind: "error", text: "Choose at most 6 times." },
+  bad_slot: { kind: "error", text: "One of the times is no longer valid; choose another one." },
+};
+const PAST_FLASH: Flash = { kind: "error", text: "The times you ticked have already passed; choose others." };
+// How many slots the accept page offers (the mentor marks up to 6 of them).
+const ASK_SLOTS = 24;
 
 // ---------------------------------------------------------------------------------------------
 // Responses
@@ -128,26 +142,6 @@ const list = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is st
 // ---------------------------------------------------------------------------------------------
 // The person's data
 
-const KIT_LABEL = "la encuesta de ejemplo de Nova (datos sintéticos)";
-
-/** Where the data about this person came from, in words, for the footer. */
-async function dataSources(db: Db, personId: string): Promise<string[]> {
-  const out = new Set<string>();
-  for (const { source } of await all<{ source: string }>(db, "SELECT source FROM pool_source_record WHERE person_id = ?", personId)) {
-    if (source === "kit") out.add(KIT_LABEL);
-    else if (source === "nova") out.add("perfiles profesionales de Nova");
-    else if (source === "mentor") out.add("tus propias respuestas");
-    else if (source.startsWith("community:")) {
-      const c = await get<{ name: string }>(db, "SELECT name FROM pool_community WHERE id = ?", source.slice("community:".length));
-      out.add(c ? `la comunidad ${c.name}` : "una comunidad de antiguos alumnos");
-    }
-  }
-  return [...out];
-}
-
-const firstName = async (db: Db, personId: string): Promise<string | null> =>
-  ((await get<{ name: string | null }>(db, "SELECT name FROM pool_person WHERE id = ?", personId))?.name ?? "").trim().split(/\s+/)[0] || null;
-
 type BookedRow = { id: number; channel: string; scheduled_for: string; transcript: string };
 
 const openBooking = (db: Db, personId: string) =>
@@ -170,7 +164,7 @@ async function showPerson(res: Res, db: Db, token: string, personId: string, fla
     nonce,
     base: `${PREFIX}${token}`,
     sources: await dataSources(db, personId),
-    firstName: await firstName(db, personId),
+    firstName: await personFirstName(db, personId),
     flash: flashCode ? FLASH[flashCode] : undefined,
   };
   if (await personOptedOut(db, personId)) return html(res, 200, pages.pageOptedOut(ctx), nonce);
@@ -198,10 +192,10 @@ async function showPerson(res: Res, db: Db, token: string, personId: string, fla
 }
 
 const CALL_ERRORS: Record<string, [number, string]> = {
-  not_booked: [409, "No tienes ninguna llamada reservada."],
-  too_early: [409, `Todavía no es la hora de tu llamada. Puedes empezar ${CALL_EARLY_MS / 60_000} minutos antes.`],
-  too_late: [409, `La hora de tu llamada ya pasó (hasta ${CALL_LATE_MS / 60_000} minutos después). Reserva otra.`],
-  opted_out: [403, "Nos pediste que no te escribiéramos más."],
+  not_booked: [409, "You have no call booked."],
+  too_early: [409, `It is not time for your call yet. You can start ${CALL_EARLY_MS / 60_000} minutes before.`],
+  too_late: [409, `The time of your call has passed (up to ${CALL_LATE_MS / 60_000} minutes after). Book another one.`],
+  opted_out: [403, "You asked us not to write to you again."],
 };
 
 async function personPost(req: Req, res: Res, db: Db, token: string, personId: string, action: string): Promise<void> {
@@ -293,7 +287,7 @@ function readCard(v: unknown): DraftCard {
 
 async function callApi(req: Req, res: Res, db: Db, personId: string, action: string): Promise<void> {
   const fail = (code: string) => {
-    const [status, error] = CALL_ERRORS[code] ?? [500, "Algo ha fallado."];
+    const [status, error] = CALL_ERRORS[code] ?? [500, "Something went wrong."];
     return json(res, status, { error, code });
   };
   const e = await openBooking(db, personId);
@@ -342,6 +336,8 @@ async function requestRoute(req: Req, res: Res, db: Db, url: URL, secret: string
   const ctx: pages.Ctx = { nonce, base, sources: await dataSources(db, row.mentor_id), firstName: null };
 
   if (segs.length === 3 && segs[2] === "optout") {
+    // A GET only asks: mail scanners open every link, so opting out is the POST of the button on this page.
+    if (req.method === "GET") return html(res, 200, pages.pageOptOutConfirm(ctx), nonce);
     if (req.method !== "POST") throw new HttpError(405, "method not allowed");
     await optOut(db, { personId: row.mentor_id }, "stop_link");
     forgetMentors();
@@ -359,18 +355,40 @@ async function requestRoute(req: Req, res: Res, db: Db, url: URL, secret: string
     if (a !== "accept" && a !== "decline") throw new HttpError(400, "bad link");
     if (row.status !== "sent") return html(res, 200, pages.pageRequest(ctx, outcome(), answered, profile), nonce);
     if (await personOptedOut(db, row.mentor_id)) return html(res, 200, pages.pageOptedOut(ctx), nonce);
-    return html(res, 200, pages.pageRequestAsk(ctx, a), nonce);
+    return html(res, 200, pages.pageRequestAsk(ctx, a, proposeSlots(clock(), ASK_SLOTS)), nonce);
   }
   if (segs.length !== 3 || segs[2] !== "answer") throw new HttpError(404, "not found");
   if (req.method !== "POST") throw new HttpError(405, "method not allowed");
-  const a = String((await readBody(req)).a ?? "");
+  const body = await readBody(req);
+  const a = String(body.a ?? "");
   if (a !== "accept" && a !== "decline") throw new HttpError(400, "bad answer");
   // Only a pending request changes; a second answer never flips one already given.
   if (row.status !== "sent") return html(res, 200, pages.pageRequest(ctx, outcome(), answered, profile), nonce);
   // Someone who opted out answers nothing (no contact after "no more messages"): the request stays open and expires.
   if (await personOptedOut(db, row.mentor_id)) return html(res, 200, pages.pageOptedOut(ctx), nonce);
-  await setRequestStatus(db, t.id, a === "accept" ? "accepted" : "declined");
-  return html(res, 200, pages.pageRequest(ctx, a === "accept" ? "accepted" : "declined", false, profile), nonce);
+  // Somebody answered between the read above and now (a double click): show what the request says now.
+  const answeredMeanwhile = async () => {
+    const now = (await get<{ status: string }>(db, "SELECT status FROM pool_request WHERE id = ?", t.id))?.status;
+    const done = now === "accepted" || now === "declined";
+    return html(res, 200, pages.pageRequest(ctx, done ? now : "expired", done, profile), nonce);
+  };
+  if (a === "accept") {
+    // Slots that passed while the page was open are dropped; only when none is left does the mentor choose again.
+    const marked = list(body.slot);
+    const at = clock().getTime();
+    const slots = marked.filter((s) => !(Date.parse(s) <= at));
+    if (marked.length && !slots.length) return html(res, 200, pages.pageRequestAsk({ ...ctx, flash: PAST_FLASH }, "accept", proposeSlots(clock(), ASK_SLOTS)), nonce);
+    try {
+      if (!(await acceptRequest(db, t.id, slots))) return answeredMeanwhile();
+    } catch (err) {
+      if (!(err instanceof SlotError)) throw err;
+      // The request stays open: ask again, with fresh slots and the reason.
+      return html(res, 200, pages.pageRequestAsk({ ...ctx, flash: SLOT_FLASH[err.code] }, "accept", proposeSlots(clock(), ASK_SLOTS)), nonce);
+    }
+    return html(res, 200, pages.pageRequest(ctx, "accepted", false, profile), nonce);
+  }
+  if (!(await declineRequest(db, t.id))) return answeredMeanwhile();
+  return html(res, 200, pages.pageRequest(ctx, "declined", false, profile), nonce);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -390,8 +408,26 @@ async function route(req: Req, res: Res, db: Db, url: URL): Promise<void> {
     const m = url.searchParams.get("m");
     return showPerson(res, db, segs[0], personId, m && Object.hasOwn(FLASH, m) ? m : null);
   }
+  if (segs.length === 2 && segs[1] === "optout" && req.method === "GET") {
+    const nonce = newNonce();
+    return html(res, 200, pages.pageOptOutConfirm({ nonce, base: `${PREFIX}${segs[0]}`, sources: [], firstName: null }), nonce);
+  }
   if (req.method !== "POST") throw new HttpError(405, "method not allowed");
   return personPost(req, res, db, segs[0], personId, segs.slice(1).join("/"));
+}
+
+/** The error page or JSON for a failed request. No names, emails or phones in logs: only what kind of failure it was. */
+function fail(res: Res, err: unknown, isJson: boolean, tag: string): void {
+  if (res.headersSent) return;
+  if (err instanceof HttpError) {
+    if (isJson) json(res, err.status, { error: err.status === 404 ? "Not found." : "Invalid request." });
+    else if (err.status === 404) plainPage(res, 404, "Link not valid", "This link is not valid or is incomplete. Use the link in the message you received.");
+    else plainPage(res, err.status, err.status === 405 ? "Not available" : "Invalid request", "We could not handle this request.");
+  } else {
+    console.error(`[${tag}] ${(err as { code?: string }).code ?? (err as Error).name}${process.env.POOL_DEBUG === "1" ? `: ${(err as Error).message}` : ""}`);
+    if (isJson) json(res, 500, { error: "Something went wrong. Please try again." });
+    else plainPage(res, 500, "Something went wrong", "Please try again in a few minutes.");
+  }
 }
 
 /**
@@ -411,18 +447,39 @@ export async function handleMentor(req: Req, res: Res, db?: Db): Promise<boolean
   try {
     await route(req, res, db ?? (await sharedDb()), url);
   } catch (err) {
-    if (res.headersSent) return true;
-    const isJson = url.pathname.includes("/call/");
-    if (err instanceof HttpError) {
-      if (isJson) json(res, err.status, { error: err.status === 404 ? "No encontrado." : "Petición no válida." });
-      else if (err.status === 404) plainPage(res, 404, "Enlace no válido", "Este enlace no es válido o está incompleto. Usa el enlace del mensaje que recibiste.");
-      else plainPage(res, err.status, err.status === 405 ? "No disponible" : "Petición no válida", "No hemos podido atender esta petición.");
-    } else {
-      // No names, emails or phones in logs: only what kind of failure it was.
-      console.error(`[mentor] ${(err as { code?: string }).code ?? (err as Error).name}${process.env.POOL_DEBUG === "1" ? `: ${(err as Error).message}` : ""}`);
-      if (isJson) json(res, 500, { error: "Algo ha fallado. Inténtalo de nuevo." });
-      else plainPage(res, 500, "Algo ha fallado", "Inténtalo de nuevo en unos minutos.");
-    }
+    fail(res, err, url.pathname.includes("/call/"), "mentor");
+  }
+  return true;
+}
+
+/**
+ * GET /reunion/<v token>: the page of one meeting, for the two people who got the link in the email. Returns false for
+ * any other URL, and when there is no DATABASE_URL and no `db` (like handleMentor). A bad token is the same 404 page.
+ * Placeholder until the meeting room replaces it: it shows the time and nothing else, no names or contacts.
+ */
+export async function handleMeeting(req: Req, res: Res, db?: Db): Promise<boolean> {
+  let url: URL;
+  try {
+    url = new URL(req.url ?? "/", "http://localhost");
+  } catch {
+    return false;
+  }
+  if (!url.pathname.startsWith(MEETING_PREFIX)) return false;
+  if (!db && !process.env.DATABASE_URL) return false;
+  try {
+    const conn = db ?? (await sharedDb());
+    const segs = url.pathname.slice(MEETING_PREFIX.length).split("/");
+    if (segs[segs.length - 1] === "") segs.pop();
+    if (segs.length !== 1) throw new HttpError(404, "not found");
+    if (req.method !== "GET") throw new HttpError(405, "method not allowed");
+    const requestId = await readMeetingToken(conn, segs[0]);
+    // Only an accepted request has a meeting: a declined or pending one answers like a missing one.
+    const row = requestId ? await get<{ scheduled_for: string | null }>(conn, "SELECT scheduled_for FROM pool_request WHERE id = ? AND status = 'accepted'", requestId) : undefined;
+    if (!row) throw new HttpError(404, "not found");
+    const nonce = newNonce();
+    html(res, 200, pages.pageMeeting({ nonce, base: "", sources: [], firstName: null }, row.scheduled_for), nonce);
+  } catch (err) {
+    fail(res, err, false, "meeting");
   }
   return true;
 }

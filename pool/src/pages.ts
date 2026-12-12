@@ -1,7 +1,11 @@
-import { AUDIENCES, CALLS_PER_MONTH, HELP_TYPES } from "./types";
+import { AUDIENCES, CALLS_PER_MONTH, HELP_TYPES, helpLabel } from "./types";
 
-// HTML for the mentor pages (web.ts). Plain server-rendered pages in Spanish with inline CSS and one small
+/** How long a seeker-mentor chat lasts (caminos/src/intro.ts CALL_MINUTES says the same in the emails). */
+export const CALL_MINUTES = 30;
+
+// HTML for the mentor pages (web.ts). Plain server-rendered pages in English with inline CSS and one small
 // inline script for the browser call. Every value that comes from the store or the request goes through esc().
+// Stored choices (help types) keep their Spanish values: only their labels here are English.
 
 export const esc = (v: unknown): string =>
   String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -43,13 +47,13 @@ function layout(ctx: Ctx, title: string, body: string, opts: { script?: boolean;
     opts.footer === false
       ? ""
       : `<footer>
-<p>Routes es un agente de IA, no una persona. Ayudamos a quien quiere cambiar de camino profesional a hablar con alguien que ya lo hizo. ${
-          ctx.sources.length ? `Tus datos vienen de: ${esc(ctx.sources.join("; "))}. ` : ""
-        }Puedes pedirnos que no te escribamos más cuando quieras.</p>
-<form method="post" action="${esc(ctx.base)}/optout"><button type="submit" class="stop">No quiero recibir más mensajes</button></form>
+<p>Routes is an AI agent, not a person. We help people who want to change careers talk to someone who already did. ${
+          ctx.sources.length ? `Your data comes from: ${esc(ctx.sources.join("; "))}. ` : ""
+        }You can ask us to stop writing to you at any time.</p>
+<form method="post" action="${esc(ctx.base)}/optout"><button type="submit" class="stop">I don't want to receive more messages</button></form>
 </footer>`;
   return `<!doctype html>
-<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex"><title>${esc(title)}</title><style nonce="${esc(ctx.nonce)}">${CSS}</style></head>
 <body><main><header class="brand">Routes</header>
 ${ctx.flash ? `<div class="flash ${ctx.flash.kind}" role="status">${esc(ctx.flash.text)}</div>` : ""}
@@ -58,36 +62,41 @@ ${footer}
 </main>${opts.script ? `<script nonce="${esc(ctx.nonce)}">${CALL_SCRIPT}</script>` : ""}</body></html>`;
 }
 
-const hello = (ctx: Ctx) => `<h1>${ctx.firstName ? `Hola, ${esc(ctx.firstName)}` : "Hola"}</h1>`;
+const hello = (ctx: Ctx) => `<h1>${ctx.firstName ? `Hello ${esc(ctx.firstName)}` : "Hello"}</h1>`;
 
 // ---------------------------------------------------------------------------------------------
 // Labels
 
 export const AUDIENCE_LABEL: Record<(typeof AUDIENCES)[number], string> = {
-  same_university: "Gente de mi misma universidad",
-  same_degree: "Gente de mi misma titulación",
-  same_origin_sector: "Gente que sale de mi sector",
-  same_city: "Gente de mi ciudad",
-  same_language: "Gente que habla mi idioma",
-  career_changers: "Gente que cambia de carrera",
-  students_recent_grads: "Estudiantes y recién graduados",
-  anyone: "Cualquiera",
+  same_university: "People from my university",
+  same_degree: "People with my degree",
+  same_origin_sector: "People leaving my sector",
+  same_city: "People in my city",
+  same_language: "People who speak my language",
+  career_changers: "People changing careers",
+  students_recent_grads: "Students and recent graduates",
+  anyone: "Anyone",
 };
 
-const CALLS_LABEL = (n: number) => (n === 0 ? "Pausa: ninguna por ahora" : n === 1 ? "1 al mes" : `${n} al mes`);
+
+const CALLS_LABEL = (n: number) => (n === 0 ? "Paused: none for now" : n === 1 ? "1 a month" : `${n} a month`);
 const CALL_CHOICES = [1, 2, 3, 5, 0].filter((n) => (CALLS_PER_MONTH as readonly number[]).includes(n));
 
 export const MISSING_LABEL: Record<string, string> = {
-  education: "tus estudios",
-  current_job: "tu trabajo actual",
-  job_dates: "las fechas de tus trabajos",
-  city: "la ciudad en la que vives",
+  education: "your studies",
+  current_job: "your current job",
+  job_dates: "the dates of your jobs",
+  city: "the city you live in",
 };
 
-const madridFmt = new Intl.DateTimeFormat("es-ES", { timeZone: "Europe/Madrid", weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+const madridFmt = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Madrid", weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 
-/** "lunes, 14 de diciembre, 09:00" for an ISO time. */
-export const whenLabel = (iso: string): string => madridFmt.format(new Date(iso));
+/** "Monday 14 December, 09:00" (Madrid time) for an ISO time. */
+export const whenLabel = (iso: string): string => {
+  const parts = madridFmt.formatToParts(new Date(iso));
+  const p = (t: string) => parts.find((x) => x.type === t)?.value ?? "";
+  return `${p("weekday")} ${p("day")} ${p("month")}, ${p("hour")}:${p("minute")}`;
+};
 
 // ---------------------------------------------------------------------------------------------
 // Level B and ready
@@ -98,14 +107,14 @@ export type Prefill = { helpTypes: string[]; topic: string; callsPerMonth: numbe
 function knownBlock(k: Known): string {
   const stages = k.stages
     .map((s) => {
-      const span = s.from ? `${s.from} a ${s.to === null ? "hoy" : s.to || "?"}` : "sin fechas";
+      const span = s.from ? `${s.from} to ${s.to === null ? "today" : s.to || "?"}` : "no dates";
       return `<li><strong>${esc(s.title)}</strong>${[s.companyKind, s.city].filter(Boolean).map((x) => ` · ${esc(x)}`).join("")} · ${esc(span)}</li>`;
     })
     .join("");
-  return `<section><h2>Lo que ya sabemos de ti</h2>
-${k.education.length ? `<p>Estudios:</p><ul class="plain">${k.education.map((e) => `<li>${esc(e)}</li>`).join("")}</ul>` : ""}
-${k.city ? `<p>Ciudad: ${esc(k.city)}</p>` : ""}
-${stages ? `<p>Trabajos:</p><ul class="plain">${stages}</ul>` : ""}</section>`;
+  return `<section><h2>What we already know about you</h2>
+${k.education.length ? `<p>Studies:</p><ul class="plain">${k.education.map((e) => `<li>${esc(e)}</li>`).join("")}</ul>` : ""}
+${k.city ? `<p>City: ${esc(k.city)}</p>` : ""}
+${stages ? `<p>Jobs:</p><ul class="plain">${stages}</ul>` : ""}</section>`;
 }
 
 const checks = (name: string, values: readonly string[], label: (v: string) => string, picked: string[]) =>
@@ -117,18 +126,18 @@ const calls = (current: number | null, required: boolean) =>
 export function pageB(ctx: Ctx, known: Known, prefill: Prefill): string {
   return layout(
     ctx,
-    "Routes: confirma tu perfil de mentor",
+    "Routes: confirm your mentor profile",
     `${hello(ctx)}
-<p>Routes conecta a gente que quiere cambiar de camino con quien ya lo hizo, y te pide una charla solo cuando encaja. Para empezar, confirma lo que sabemos de ti y respóndenos tres preguntas. Son dos minutos.</p>
+<p>Routes connects people who want to change careers with people who already did, and asks you for a chat only when it fits. To start, confirm what we know about you and answer three questions. It takes two minutes.</p>
 ${knownBlock(known)}
 <form method="post" action="${esc(ctx.base)}/confirm">
-<fieldset><legend>1. ¿En qué puedes ayudar?</legend>
-${checks("helpTypes", HELP_TYPES, (v) => v, prefill.helpTypes)}
-<label>Un tema en una línea (opcional si marcas algo arriba)<input type="text" name="topic" maxlength="300" value="${esc(prefill.topic)}"></label>
+<fieldset><legend>1. What can you help with?</legend>
+${checks("helpTypes", HELP_TYPES, helpLabel, prefill.helpTypes)}
+<label>A topic in one line (optional if you tick something above)<input type="text" name="topic" maxlength="300" value="${esc(prefill.topic)}"></label>
 </fieldset>
-<fieldset><legend>2. ¿Cuántas charlas al mes aceptas?</legend>${calls(prefill.callsPerMonth, true)}</fieldset>
-<fieldset><legend>3. ¿A quién prefieres ayudar?</legend>${checks("audience", AUDIENCES, (v) => AUDIENCE_LABEL[v as keyof typeof AUDIENCE_LABEL], prefill.audience)}</fieldset>
-<button type="submit">Confirmar</button>
+<fieldset><legend>2. How many chats a month do you accept?</legend>${calls(prefill.callsPerMonth, true)}</fieldset>
+<fieldset><legend>3. Whom do you prefer to help?</legend>${checks("audience", AUDIENCES, (v) => AUDIENCE_LABEL[v as keyof typeof AUDIENCE_LABEL], prefill.audience)}</fieldset>
+<button type="submit">Confirm</button>
 </form>`,
   );
 }
@@ -136,12 +145,12 @@ ${checks("helpTypes", HELP_TYPES, (v) => v, prefill.helpTypes)}
 export function pageReady(ctx: Ctx, current: number | null): string {
   return layout(
     ctx,
-    "Routes: gracias",
+    "Routes: thank you",
     `${hello(ctx)}
-<section><p>Gracias: tu perfil de mentor está completo. Cuando alguien que hizo tu camino quiera hablar contigo, te escribiremos con una solicitud que podrás aceptar o rechazar.</p>
-<p>Ahora aceptas: <strong>${esc(current == null ? "sin límite elegido" : CALLS_LABEL(current))}</strong>.</p></section>
-<form method="post" action="${esc(ctx.base)}/calls"><fieldset><legend>¿Quieres cambiarlo o pausar las solicitudes?</legend>${calls(current, true)}
-<p><button type="submit" class="secondary">Guardar</button></p></fieldset></form>`,
+<section><p>Thank you: your mentor profile is complete. When someone who is where you once were wants to talk to you, we will write with a request you can accept or decline.</p>
+<p>You now accept: <strong>${esc(current == null ? "no limit chosen" : CALLS_LABEL(current))}</strong>.</p></section>
+<form method="post" action="${esc(ctx.base)}/calls"><fieldset><legend>Do you want to change it or pause requests?</legend>${calls(current, true)}
+<p><button type="submit" class="secondary">Save</button></p></fieldset></form>`,
   );
 }
 
@@ -153,41 +162,41 @@ export type Booking = { when: string; channel: string; dueNow: boolean; started:
 const bookForm = (ctx: Ctx, slots: string[], label: string) =>
   `<form method="post" action="${esc(ctx.base)}/book"><fieldset><legend>${esc(label)}</legend>
 ${slots.map((s, i) => `<label><input type="radio" name="when" value="${esc(s)}"${i === 0 ? " checked" : ""} required> ${esc(whenLabel(s))}</label>`).join("")}
-<label>Tu teléfono (para avisarte; con prefijo +34 o 9 dígitos)<input type="tel" name="phone" required maxlength="30" autocomplete="tel"></label>
-<label><input type="checkbox" name="consent" value="yes" required> Acepto que Routes use este teléfono solo para esta llamada que he agendado.</label>
-<p><button type="submit">Reservar llamada</button></p></fieldset></form>`;
+<label>Your phone (to remind you; with the +34 prefix or 9 digits)<input type="tel" name="phone" required maxlength="30" autocomplete="tel"></label>
+<label><input type="checkbox" name="consent" value="yes" required> I agree that Routes uses this phone only for the call I am booking.</label>
+<p><button type="submit">Book the call</button></p></fieldset></form>`;
 
 const callConfig = (): string =>
-  JSON.stringify({ helpTypes: HELP_TYPES, calls: CALL_CHOICES.map((n) => ({ value: n, label: CALLS_LABEL(n) })), audiences: AUDIENCES.map((a) => ({ value: a, label: AUDIENCE_LABEL[a] })) }).replace(/</g, "\\u003c");
+  JSON.stringify({ helpTypes: HELP_TYPES.map((h) => ({ value: h, label: helpLabel(h) })), calls: CALL_CHOICES.map((n) => ({ value: n, label: CALLS_LABEL(n) })), audiences: AUDIENCES.map((a) => ({ value: a, label: AUDIENCE_LABEL[a] })) }).replace(/</g, "\\u003c");
 
 export function pageC(ctx: Ctx, missing: string[], slots: string[], booking: Booking | null): string {
   const what = missing.map((m) => MISSING_LABEL[m]).filter(Boolean);
   const intro = `${hello(ctx)}
-<p>Para poder proponerte a alguien nos falta ${what.length ? `saber ${what.map(esc).join(", ")}` : "un dato"}, y además tus tres respuestas de mentor (en qué ayudas, cuántas charlas al mes y a quién prefieres ayudar). Lo resolvemos en una llamada corta con el agente de Routes, <strong>solo a la hora que tú elijas</strong>: el agente no te llama en ningún otro momento. La llamada es por voz en este navegador, y también puedes escribir.</p>`;
+<p>Before we can suggest you to someone we still need ${what.length ? `to know ${what.map(esc).join(", ")}` : "one detail"}, plus your three mentor answers (what you help with, how many chats a month and whom you prefer to help). We sort it out in a short call with the Routes agent, <strong>only at the time you choose</strong>: the agent never calls you at any other time. The call is by voice in this browser, and you can also type.</p>`;
   const live = booking && booking.channel === "web_voice";
   if (!booking || booking.expired) {
-    return layout(ctx, "Routes: agenda tu llamada", `${intro}${booking?.expired ? `<p class="hint">La hora que reservaste (${esc(whenLabel(booking.when))}) ya pasó. Elige otra.</p>` : ""}${bookForm(ctx, slots, "Elige cuándo")}`);
+    return layout(ctx, "Routes: book your call", `${intro}${booking?.expired ? `<p class="hint">The time you booked (${esc(whenLabel(booking.when))}) has already passed. Choose another one.</p>` : ""}${bookForm(ctx, slots, "Choose when")}`);
   }
   const cfg = live ? `<script type="application/json" id="cfg">${callConfig()}</script>` : "";
   const panel = !live
-    ? `<p>Te avisaremos al teléfono que nos diste, a esa hora.</p>`
+    ? `<p>We will call the phone you gave us at that time.</p>`
     : booking.dueNow || booking.started
-      ? `<section id="call"><h2>Tu llamada</h2>
-<p class="hint">Pulsa el botón y habla con el agente. Si el navegador no te deja usar el micrófono, escribe tus respuestas.</p>
-<button type="button" id="start">${booking.started ? "Continuar la llamada" : "Empezar llamada"}</button>
+      ? `<section id="call"><h2>Your call</h2>
+<p class="hint">Press the button and talk to the agent. If the browser does not let you use the microphone, type your answers.</p>
+<button type="button" id="start">${booking.started ? "Continue the call" : "Start the call"}</button>
 <div id="talk" hidden><div id="log" aria-live="polite"></div>
-<form id="say" autocomplete="off"><label>Tu respuesta<input type="text" id="text" maxlength="2000"></label>
-<p><button type="submit">Enviar</button> <button type="button" class="secondary" id="mic">Hablar</button> <label class="inline"><input type="checkbox" id="sound" checked> Oír al agente</label></p></form>
+<form id="say" autocomplete="off"><label>Your answer<input type="text" id="text" maxlength="2000"></label>
+<p><button type="submit">Send</button> <button type="button" class="secondary" id="mic">Speak</button> <label class="inline"><input type="checkbox" id="sound" checked> Hear the agent</label></p></form>
 <div id="card" hidden></div></div><p id="status" class="hint" role="status"></p></section>`
-      : `<p class="hint">Podrás empezar la llamada aquí 10 minutos antes de la hora, en esta misma página.</p>`;
+      : `<p class="hint">You can start the call here 10 minutes before the time, on this same page.</p>`;
   return layout(
     ctx,
-    "Routes: tu llamada",
+    "Routes: your call",
     `${hello(ctx)}
-<section><p>Tienes una llamada reservada: <strong>${esc(whenLabel(booking.when))}</strong> (hora de Madrid).</p>${panel}</section>
+<section><p>You have a call booked: <strong>${esc(whenLabel(booking.when))}</strong> (Madrid time).</p>${panel}</section>
 ${cfg}
-${booking.started ? "" : `<details><summary>Cambiar la hora</summary>${bookForm(ctx, slots, "Elige otra hora")}</details>`}
-<form method="post" action="${esc(ctx.base)}/cancel"><p><button type="submit" class="secondary">Cancelar la llamada</button></p></form>`,
+${booking.started ? "" : `<details><summary>Change the time</summary>${bookForm(ctx, slots, "Choose another time")}</details>`}
+<form method="post" action="${esc(ctx.base)}/cancel"><p><button type="submit" class="secondary">Cancel the call</button></p></form>`,
     { script: !!live && (booking.dueNow || booking.started) },
   );
 }
@@ -196,39 +205,67 @@ ${booking.started ? "" : `<details><summary>Cambiar la hora</summary>${bookForm(
 // Opt-out, requests, errors
 
 export const pageOptedOut = (ctx: Ctx): string =>
-  layout(ctx, "Routes: no te escribiremos más", `<h1>Hecho</h1><section><p>No te escribiremos más ni te llamaremos. Si tenías una llamada reservada, está cancelada. Gracias por tu tiempo.</p></section>`, { footer: false });
+  layout(ctx, "Routes: we will not write to you again", `<h1>Done</h1><section><p>We will not write to you or call you again. If you had a call booked, it is cancelled. Thank you for your time.</p></section>`, { footer: false });
 
 export function pageRequest(ctx: Ctx, outcome: "accepted" | "declined" | "expired", already: boolean, profileLink: string): string {
   const text =
     outcome === "accepted"
       ? already
-        ? "Ya habías aceptado esta solicitud. Gracias."
-        : "Gracias por aceptar. Os ponemos en contacto y reservamos la llamada."
+        ? "You had already accepted this request. Thank you."
+        : "Thank you for accepting. When this person picks one of your times, you will both get an email with the time and the link to the chat."
       : outcome === "declined"
         ? already
-          ? "Ya habías respondido que no a esta solicitud. No hace falta nada más."
-          : "Gracias por responder. No pasa nada y no hace falta ningún motivo."
-        : "Esta solicitud ya caducó. No tienes que hacer nada.";
-  return layout(ctx, "Routes: gracias por tu respuesta", `<h1>${esc(outcome === "expired" ? "Solicitud caducada" : "Gracias")}</h1><section><p>${esc(text)}</p>${outcome === "accepted" ? `<p><a href="${esc(profileLink)}">Revisa o completa tu perfil de mentor</a></p>` : ""}</section>`);
+          ? "You had already said no to this request. Nothing else is needed."
+          : "Thank you for answering. That is completely fine, and no reason is needed."
+        : "This request has expired. You do not need to do anything.";
+  return layout(ctx, "Routes: thank you for your answer", `<h1>${esc(outcome === "expired" ? "Request expired" : "Thank you")}</h1><section><p>${esc(text)}</p>${outcome === "accepted" && !already ? `<p><a href="${esc(profileLink)}">Review or complete your mentor profile</a></p>` : ""}</section>`);
 }
 
-/** The page a request link opens: it asks, and the buttons post the answer (a link that answered on GET could be "clicked" by a mail scanner). */
-export function pageRequestAsk(ctx: Ctx, suggested: "accept" | "decline"): string {
+/**
+ * The page a request link opens: it asks, and the buttons post the answer (a link that answered on GET could be "clicked" by a mail scanner).
+ * Two forms: accepting also offers the slots the mentor can talk (checkboxes), declining is one button.
+ */
+export function pageRequestAsk(ctx: Ctx, suggested: "accept" | "decline", slots: string[]): string {
   const button = (value: "accept" | "decline", label: string) => `<button type="submit" name="a" value="${value}"${suggested === value ? "" : ' class="secondary"'}>${label}</button>`;
   return layout(
     ctx,
-    "Routes: ¿quieres hablar con esta persona?",
-    `<h1>Una persona quiere hablar contigo</h1><section><p>Alguien que está pensando en dar el paso que tú diste ha pedido una charla contigo. No pasa nada si dices que no, y no hace falta ningún motivo.</p>
-<form method="post" action="${esc(ctx.base)}/answer"><p>${button("accept", "Sí, acepto")} ${button("decline", "No, gracias")}</p></form></section>`,
+    "Routes: would you like to talk to this person?",
+    `<h1>Someone would like to talk to you</h1><section><p>Someone who is thinking about making the move you made has asked for a chat with you. It is completely fine to say no, and no reason is needed.</p>
+<form method="post" action="${esc(ctx.base)}/answer"><p>If you accept, we will share your name and your email with this person and send you both an email with the time and the link to the chat.</p>
+<fieldset><legend>When suits you? Tick one or more times (Madrid time). The chat lasts ${CALL_MINUTES} minutes.</legend>
+${slots.map((s) => `<label><input type="checkbox" name="slot" value="${esc(s)}"> ${esc(whenLabel(s))}</label>`).join("")}
+</fieldset>
+<p>${button("accept", "Yes, I accept")}</p></form>
+<form method="post" action="${esc(ctx.base)}/answer"><p>${button("decline", "No, thanks")}</p></form></section>`,
   );
 }
+
+/** What a GET on a stop link shows: one button that POSTs to the same URL. A GET never opts anyone out (mail scanners open every link). */
+export const pageOptOutConfirm = (ctx: Ctx): string =>
+  layout(
+    ctx,
+    "Routes: stop receiving messages?",
+    `<h1>Don't want to receive more messages from Routes?</h1><section><p>If you confirm, we will not write to you or call you again.</p>
+<form method="post" action="${esc(ctx.base)}/optout"><p><button type="submit" class="stop">I don't want to receive more messages</button></p></form></section>`,
+    { footer: false },
+  );
+
+/** The page of a meeting link (/reunion/<token>). A placeholder until the meeting room replaces it. No names or contacts. */
+export const pageMeeting = (ctx: Ctx, scheduledFor: string | null): string =>
+  layout(
+    ctx,
+    "Routes: your chat",
+    `<h1>Your chat</h1><section><p>${scheduledFor ? `<strong>${esc(whenLabel(scheduledFor))}</strong> (Madrid time)` : "There is no time yet."}</p>
+<p>The room opens here at the time of the chat.</p></section>`,
+    { footer: false },
+  );
 
 export function pageMessage(ctx: Ctx, title: string, text: string): string {
   return layout(ctx, `Routes: ${title}`, `<h1>${esc(title)}</h1><section><p>${esc(text)}</p></section>`, { footer: false });
 }
 
 // ---------------------------------------------------------------------------------------------
-// The browser call: SpeechRecognition (es-ES) for the mentor, speechSynthesis for the agent, a text box as fallback.
+// The browser call: SpeechRecognition (en-GB) for the mentor, speechSynthesis for the agent, a text box as fallback.
 
 const CALL_SCRIPT = String.raw`(function () {
   var cfg = JSON.parse(document.getElementById("cfg").textContent);
@@ -247,18 +284,18 @@ const CALL_SCRIPT = String.raw`(function () {
   }
   function status(t) { $("status").textContent = t || ""; }
   function line(who, t) {
-    var p = el("p", { className: who, textContent: (who === "agent" ? "Routes: " : "Tú: ") + t });
+    var p = el("p", { className: who, textContent: (who === "agent" ? "Routes: " : "You: ") + t });
     $("log").appendChild(p);
   }
   function post(path, body) {
     return fetch(base + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body || {}) })
       .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { j.ok = r.ok; return j; }); })
-      .catch(function () { return { ok: false, error: "No hemos podido conectar. Inténtalo de nuevo." }; });
+      .catch(function () { return { ok: false, error: "We could not connect. Please try again." }; });
   }
   function speak(t, then) {
     if (!synth || !$("sound").checked) return then();
     var u = new SpeechSynthesisUtterance(t);
-    u.lang = "es-ES";
+    u.lang = "en-GB";
     u.onend = then; u.onerror = then;
     synth.cancel(); synth.speak(u);
   }
@@ -266,16 +303,16 @@ const CALL_SCRIPT = String.raw`(function () {
     if (!SR || finished || busy) return;
     var heard = false;
     try { rec = new SR(); } catch (e) { return; }
-    rec.lang = "es-ES"; rec.interimResults = false; rec.maxAlternatives = 1;
+    rec.lang = "en-GB"; rec.interimResults = false; rec.maxAlternatives = 1;
     rec.onresult = function (e) { heard = true; send(e.results[0][0].transcript); };
-    rec.onerror = function () { status("No te he oído. Pulsa «Hablar» o escribe tu respuesta."); };
-    rec.onend = function () { if (!heard && !$("status").textContent) status("Pulsa «Hablar» o escribe tu respuesta."); };
-    status("Te escucho...");
-    try { rec.start(); } catch (e) { status("Escribe tu respuesta."); }
+    rec.onerror = function () { status("I did not hear you. Press Speak or type your answer."); };
+    rec.onend = function () { if (!heard && !$("status").textContent) status("Press Speak or type your answer."); };
+    status("Listening...");
+    try { rec.start(); } catch (e) { status("Type your answer."); }
   }
   function handle(r) {
     busy = false;
-    if (!r.ok) { status(r.error || "Algo ha fallado. Inténtalo de nuevo."); return; }
+    if (!r.ok) { status(r.error || "Something went wrong. Please try again."); return; }
     status("");
     line("agent", r.message);
     if (r.done) { finished = true; speak(r.message, finish); } else speak(r.message, listen);
@@ -289,9 +326,9 @@ const CALL_SCRIPT = String.raw`(function () {
     post("/call/turn", { text: t }).then(handle);
   }
   function finish() {
-    status("Preparando tu ficha...");
+    status("Preparing your profile card...");
     post("/call/finish").then(function (r) {
-      if (!r.ok) { status(r.error || "No hemos podido preparar la ficha."); return; }
+      if (!r.ok) { status(r.error || "We could not prepare the card."); return; }
       status(""); showCard(r.card, r.fallback);
     });
   }
@@ -303,30 +340,30 @@ const CALL_SCRIPT = String.raw`(function () {
   function showCard(card, fallback) {
     $("say").hidden = true;
     var c = $("card"); c.hidden = false; c.textContent = "";
-    c.appendChild(el("h2", { textContent: "Esto es lo que hemos entendido" }));
-    c.appendChild(el("p", { className: "hint", textContent: fallback ? "No hemos podido preparar la ficha automáticamente: revisa lo que ya sabemos y completa lo que falte." : "Corrige lo que no sea cierto y confirma." }));
+    c.appendChild(el("h2", { textContent: "This is what we understood" }));
+    c.appendChild(el("p", { className: "hint", textContent: fallback ? "We could not prepare the card automatically: check what we already know and fill in what is missing." : "Correct anything that is not right and confirm." }));
     var edu = el("textarea", { rows: 3, value: card.education.join("\n") });
     var city = el("input", { type: "text", maxLength: 100, value: card.city });
-    c.appendChild(box("Estudios (uno por línea)", [edu]));
-    c.appendChild(box("Ciudad", [city]));
+    c.appendChild(box("Studies (one per line)", [edu]));
+    c.appendChild(box("City", [city]));
     var rows = card.stages.map(function (s) {
-      var f = { title: el("input", { type: "text", maxLength: 200, value: s.title, placeholder: "Puesto" }),
-        kind: el("input", { type: "text", maxLength: 200, value: s.companyKind, placeholder: "Tipo de empresa" }),
-        city: el("input", { type: "text", maxLength: 100, value: s.city, placeholder: "Ciudad" }),
-        from: el("input", { type: "text", maxLength: 7, value: s.from, placeholder: "Desde AAAA-MM" }),
-        to: el("input", { type: "text", maxLength: 7, value: s.to || "", placeholder: "Hasta AAAA-MM" }),
+      var f = { title: el("input", { type: "text", maxLength: 200, value: s.title, placeholder: "Job title" }),
+        kind: el("input", { type: "text", maxLength: 200, value: s.companyKind, placeholder: "Kind of company" }),
+        city: el("input", { type: "text", maxLength: 100, value: s.city, placeholder: "City" }),
+        from: el("input", { type: "text", maxLength: 7, value: s.from, placeholder: "From YYYY-MM" }),
+        to: el("input", { type: "text", maxLength: 7, value: s.to || "", placeholder: "To YYYY-MM" }),
         cur: el("input", { type: "checkbox", checked: s.to === null }) };
-      return { f: f, node: el("div", { className: "stage" }, [f.title, f.kind, f.city, f.from, f.to, el("label", {}, [f.cur, " Es mi trabajo actual"])]) };
+      return { f: f, node: el("div", { className: "stage" }, [f.title, f.kind, f.city, f.from, f.to, el("label", {}, [f.cur, " This is my current job"])]) };
     });
-    c.appendChild(box("Trabajos, del más antiguo al más reciente", rows.map(function (r) { return r.node; })));
-    var help = cfg.helpTypes.map(function (h) { return pick("checkbox", "help", h, h, card.helpTypes.indexOf(h) >= 0); });
+    c.appendChild(box("Jobs, oldest first", rows.map(function (r) { return r.node; })));
+    var help = cfg.helpTypes.map(function (h) { return pick("checkbox", "help", h.value, h.label, card.helpTypes.indexOf(h.value) >= 0); });
     var topic = el("input", { type: "text", maxLength: 300, value: card.topic });
-    c.appendChild(box("1. ¿En qué puedes ayudar?", help.concat([el("label", {}, ["Un tema en una línea", topic])])));
+    c.appendChild(box("1. What can you help with?", help.concat([el("label", {}, ["A topic in one line", topic])])));
     var calls = cfg.calls.map(function (o) { return pick("radio", "calls", String(o.value), o.label, card.callsPerMonth === o.value); });
-    c.appendChild(box("2. ¿Cuántas charlas al mes aceptas?", calls));
+    c.appendChild(box("2. How many chats a month do you accept?", calls));
     var aud = cfg.audiences.map(function (o) { return pick("checkbox", "aud", o.value, o.label, card.audience.indexOf(o.value) >= 0); });
-    c.appendChild(box("3. ¿A quién prefieres ayudar?", aud));
-    var ok = el("button", { type: "button", textContent: "Confirmar" });
+    c.appendChild(box("3. Whom do you prefer to help?", aud));
+    var ok = el("button", { type: "button", textContent: "Confirm" });
     c.appendChild(ok);
     ok.onclick = function () {
       var chosen = calls.filter(function (l) { return l.firstChild.checked; })[0];
@@ -339,16 +376,16 @@ const CALL_SCRIPT = String.raw`(function () {
         callsPerMonth: chosen ? Number(chosen.firstChild.value) : null,
         audience: aud.filter(function (l) { return l.firstChild.checked; }).map(function (l) { return l.firstChild.value; })
       };
-      ok.disabled = true; status("Guardando...");
+      ok.disabled = true; status("Saving...");
       post("/call/confirm", { card: out }).then(function (r) {
-        if (!r.ok) { ok.disabled = false; status(r.error || "No hemos podido guardar."); return; }
+        if (!r.ok) { ok.disabled = false; status(r.error || "We could not save it."); return; }
         location.href = base + "?m=saved";
       });
     };
   }
 
   $("start").onclick = function () {
-    $("start").disabled = true; busy = true; status("Conectando...");
+    $("start").disabled = true; busy = true; status("Connecting...");
     post("/call/start").then(function (r) {
       if (!r.ok) { $("start").disabled = false; }
       else { $("start").hidden = true; $("talk").hidden = false; }

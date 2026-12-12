@@ -76,6 +76,16 @@ export const HELP_TYPES = [
   "Invertir o asesorar a startups",
 ] as const;
 export const KIT_UNIVERSAL_HELP = "Mentoría en mi campo";
+/** English labels for the stored help types (the values stay as the kit has them). */
+export const HELP_LABEL: Record<string, string> = {
+  [KIT_UNIVERSAL_HELP]: "Mentoring in my field",
+  "Preparar entrevistas": "Interview preparation",
+  "Presentar a gente de mi red": "Introductions to people in my network",
+  "Revisar CV, portfolio o perfil": "Reviewing a CV, portfolio or profile",
+  "Dar trabajo o encargos": "Offering jobs or projects",
+  "Invertir o asesorar a startups": "Investing in or advising startups",
+};
+export const helpLabel = (v: string): string => HELP_LABEL[v] ?? v;
 
 /** Onboarding question 2: calls per month. 0 = paused. */
 export const CALLS_PER_MONTH = [0, 1, 2, 3, 5] as const;

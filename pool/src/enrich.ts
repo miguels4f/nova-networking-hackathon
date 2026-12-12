@@ -6,11 +6,11 @@ import { importRows, linkToPerson } from "./import";
 import { educationEntries } from "./mentors";
 import { personOptedOut } from "./suppression";
 import { normalizeStore } from "./normalize";
-import { AUDIENCES, CALLS_PER_MONTH, HELP_TYPES, type CallChannel, type Channel, type DraftCard, type ImportStage, type MissingField } from "./types";
+import { AUDIENCES, CALLS_PER_MONTH, HELP_TYPES, helpLabel, type CallChannel, type Channel, type DraftCard, type ImportStage, type MissingField } from "./types";
 
 // Level C: a short conversation with the agent (text or voice), asking ONLY for what is missing
 // (the mentor-facing matching gaps and the three onboarding answers). Then Claude turns the
-// transcript into a card, and the mentor confirms it. Without a key the agent asks a fixed Spanish
+// transcript into a card, and the mentor confirms it. Without a key the agent asks a fixed English
 // question per missing item; extraction needs a key. Claude never sees a name, email, phone or
 // company name: it gets titles, areas, dates, degrees, the city and the mentor's own words with
 // contact data redacted.
@@ -21,45 +21,48 @@ type Turn = { role: "agent" | "mentor"; text: string };
 type EnrichmentRow = { id: number; person_id: string; channel: Channel; status: string; missing: string; transcript: string; scheduled_for: string | null };
 
 const ITEM_TEXT: Record<string, string> = {
-  education: "estudios (titulación)",
-  current_job: "trabajo actual (puesto y tipo de empresa)",
-  job_dates: "mes y año de inicio y de fin de cada trabajo",
-  city: "ciudad en la que vive",
-  help: "en qué puede ayudar (tipos de ayuda y un tema en una línea)",
-  calls_per_month: "cuántas llamadas al mes quiere hacer (0, 1, 2, 3 o 5; 0 pausa)",
-  audience: "a quién prefiere ayudar",
+  education: "studies (degree)",
+  current_job: "current job (job title and kind of company)",
+  job_dates: "start and end month and year of each job",
+  city: "the city they live in",
+  help: "what they can help with (kinds of help and a topic in one line)",
+  calls_per_month: "how many calls a month they want (0, 1, 2, 3 or 5; 0 pauses)",
+  audience: "whom they prefer to help",
 };
 
+const HELP_CHOICES = HELP_TYPES.map(helpLabel).join("; ");
+const AUDIENCE_WORDS = "people from your university, with your degree, from your original sector, in your city, who speak your language, people changing careers, students and recent graduates, or anyone";
+
 const FIXED_QUESTION: Record<string, string> = {
-  education: "¿Qué estudiaste? Dime la titulación y, si quieres, la universidad.",
-  current_job: "¿Cuál es tu trabajo actual? Dime el puesto, qué tipo de empresa es (no hace falta el nombre) y desde qué mes y año.",
-  job_dates: "Para cada trabajo que has tenido, ¿en qué mes y año empezaste y terminaste? Sin nombres de empresa, solo puesto y fechas.",
-  city: "¿En qué ciudad vives?",
-  help: `¿En qué puedes ayudar? Elige entre: ${HELP_TYPES.join("; ")}. Y en una línea, ¿sobre qué podrías aconsejar?`,
-  calls_per_month: "¿Cuántas llamadas al mes te vienen bien: 0 (en pausa), 1, 2, 3 o 5?",
-  audience: "¿A quién prefieres ayudar? Por ejemplo: gente de tu misma universidad, tu mismo grado, tu mismo sector de origen, tu ciudad, tu idioma, gente que cambia de carrera, estudiantes y recién graduados, o cualquiera.",
+  education: "What did you study? Tell me the degree and, if you like, the university.",
+  current_job: "What is your current job? Tell me the job title, what kind of company it is (no need for its name) and since which month and year.",
+  job_dates: "For each job you have had, in which month and year did you start and finish? No company names, just the job title and the dates.",
+  city: "Which city do you live in?",
+  help: `What can you help with? Choose from: ${HELP_CHOICES}. And in one line, what could you give advice on?`,
+  calls_per_month: "How many calls a month suit you: 0 (paused), 1, 2, 3 or 5?",
+  audience: `Whom do you prefer to help? For example: ${AUDIENCE_WORDS}.`,
 };
 
 const FIXED_INTRO =
-  "Hola, soy un agente de IA de la plataforma. Te escribo porque hay personas que están hoy donde tú estuviste y querrían conocer tu camino. Solo te pregunto lo que me falta, una cosa cada vez. Puedes parar cuando quieras o pedir que no te escribamos más.";
-const FIXED_CLOSING = "Gracias, con esto tengo lo que necesitaba. Ahora te enseño una ficha con lo que me has contado, para que la confirmes o la corrijas.";
+  "Hello, I'm an AI agent from the platform. I'm writing because there are people who are today where you once were and would like to know your path. I only ask what I'm missing, one thing at a time. You can stop whenever you want or ask us not to write to you again.";
+const FIXED_CLOSING = "Thank you, that's what I needed. Now I'll show you a card with what you told me, so you can confirm or correct it.";
 
-const SYSTEM = `Eres un agente de IA de una plataforma que pone en contacto a personas que quieren cambiar de carrera con mentores que ya hicieron ese camino. Hablas con un mentor (en español, por texto o por voz) para completar su ficha. Te presentas como agente de IA, no como persona, en la primera frase.
+const SYSTEM = `You are an AI agent of a platform that connects people who want to change careers with mentors who already made that move. You are talking to a mentor (in English, by text or by voice) to complete their profile. In your first sentence you introduce yourself as an AI agent, not a person.
 
-Por qué escribes: hay personas que están hoy donde el mentor estuvo un día y quieren saber cómo fue su camino. Dilo con tus palabras, de forma breve y cálida.
+Why you are writing: there are people who are today where the mentor once was and want to know how their path went. Say it in your own words, briefly and warmly.
 
-Qué preguntas: SOLO los puntos que faltan, que verás en el primer mensaje, y nada más. Un punto por turno, con una pregunta corta. Para cada trabajo pide el mes y el año de inicio y de fin. No pidas nombres de empresa: basta con qué tipo de empresa es; si te dice un nombre, no lo repitas. No pidas teléfono, correo ni ningún dato que no esté en la lista de lo que falta.
-- Para "en qué puede ayudar": los tipos de ayuda posibles son ${HELP_TYPES.join("; ")}, y un tema en una línea.
-- Para las llamadas al mes: 0 (en pausa), 1, 2, 3 o 5.
-- Para a quién prefiere ayudar: ${AUDIENCES.join(", ")}.
+What you ask: ONLY the missing items, which you will see in the first message, and nothing else. One item per turn, with a short question. For each job ask for the start and end month and year. Do not ask for company names: the kind of company is enough; if they say a name, do not repeat it. Do not ask for a phone number, an email or anything that is not in the list of what is missing.
+- For "what they can help with": the possible kinds of help are ${HELP_CHOICES}, plus a topic in one line.
+- For calls a month: 0 (paused), 1, 2, 3 or 5.
+- For whom they prefer to help: ${AUDIENCE_WORDS}.
 
-Una sola vez, al principio, recuérdale que puede parar o pedir que no le escribamos más en cualquier momento.
+Once, at the start, remind them that they can stop or ask us not to write to them again at any moment.
 
-Estilo: frases cortas, español cercano, sin listas ni emojis, como mucho tres frases por turno (se puede leer en voz alta).
+Style: short sentences, plain friendly English, no lists or emojis, at most three sentences per turn (it may be read aloud). Some of what we know (job titles, sectors) is in Spanish: you may say it as it is.
 
-Cuando tengas todo lo que faltaba, cierra con un resumen breve de lo que has entendido, pídele que lo confirme y termina el mensaje con el texto literal [FIN].`;
+When you have everything that was missing, close with a short summary of what you understood, ask them to confirm it and end the message with the literal text [END].`;
 
-const END = "[FIN]";
+const END = "[END]";
 
 /** A booked call may start at most this long before its time. */
 export const CALL_EARLY_MS = 10 * 60_000;
@@ -122,14 +125,14 @@ async function known(db: Db, personId: string) {
       companyKind: s.company_kind ?? "",
       city: s.city ?? "",
       from: s.from_ym ?? "",
-      to: s.is_current ? "actual" : (s.to_ym ?? ""),
+      to: s.is_current ? "current" : (s.to_ym ?? ""),
     })),
   };
 }
 
 const toMessages = async (db: Db, e: EnrichmentRow, turns: Turn[]): Promise<ChatMessage[]> => {
   const missing = parseJsonArray(e.missing).map((m) => ITEM_TEXT[m] ?? m);
-  const opening = `Lo que ya sabemos del mentor: ${JSON.stringify(await known(db, e.person_id))}\nLo que falta por preguntar: ${missing.join("; ") || "nada"}\n(El mentor acaba de abrir la conversación.)`;
+  const opening = `What we already know about the mentor: ${JSON.stringify(await known(db, e.person_id))}\nWhat is still to ask: ${missing.join("; ") || "nothing"}\n(The mentor has just opened the conversation.)`;
   return [
     { role: "user", content: opening },
     ...turns.map((t): ChatMessage => ({ role: t.role === "agent" ? "assistant" : "user", content: t.role === "mentor" ? redactContact(t.text) : t.text })),
@@ -139,7 +142,7 @@ const toMessages = async (db: Db, e: EnrichmentRow, turns: Turn[]): Promise<Chat
 /** The fixed script: an intro with the first question, then one question per missing item. */
 function fixedReply(missing: string[], agentTurns: number): { message: string; done: boolean } {
   if (agentTurns >= missing.length) return { message: FIXED_CLOSING, done: true };
-  const q = FIXED_QUESTION[missing[agentTurns]] ?? `Cuéntame: ${missing[agentTurns]}.`;
+  const q = FIXED_QUESTION[missing[agentTurns]] ?? `Tell me: ${missing[agentTurns]}.`;
   return { message: agentTurns === 0 ? `${FIXED_INTRO} ${q}` : q, done: false };
 }
 
@@ -186,12 +189,12 @@ async function runTurn(db: Db, enrichmentId: number, mentorText: string | undefi
   return reply;
 }
 
-const EXTRACT_SYSTEM = `Lees la conversación entre un agente y un mentor y rellenas su ficha. Parte de lo que ya sabemos y cámbialo solo con lo que el mentor dijo en la conversación.
-- education: titulaciones, una por elemento, sin universidad.
-- stages: todos sus trabajos, del más antiguo al más reciente; title tal como lo dijo; companyKind: qué tipo de empresa es, nunca su nombre; city; from y to en formato YYYY-MM; to = null en el trabajo actual.
-- city: la ciudad donde vive.
-- helpTypes: solo de la lista permitida. topic: una línea. callsPerMonth: 0, 1, 2, 3 o 5. audience: solo de la lista permitida.
-Si el mentor no dijo algo y no lo sabíamos, deja "" (texto), [] (lista) o null (número). No inventes nada.`;
+const EXTRACT_SYSTEM = `You read the conversation between an agent and a mentor and fill in their profile card. Start from what we already know and change it only with what the mentor said in the conversation.
+- education: degrees, one per item, without the university.
+- stages: all their jobs, oldest first; title as they said it; companyKind: what kind of company it is, never its name; city; from and to as YYYY-MM; to = null for the current job.
+- city: the city where they live.
+- helpTypes: only values from the allowed list, which are in Spanish; their meanings: ${HELP_TYPES.map((h) => `"${h}" = ${helpLabel(h)}`).join("; ")}. topic: one line. callsPerMonth: 0, 1, 2, 3 or 5. audience: only values from the allowed list.
+If the mentor did not say something and we did not know it, leave "" (text), [] (list) or null (number). Invent nothing.`;
 
 export const cardSchema = {
   type: "object",

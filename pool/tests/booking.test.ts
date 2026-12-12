@@ -186,7 +186,7 @@ dbDescribe("a booked call has a late bound", () => {
     vi.stubEnv("POOL_NOW", "2026-12-14T08:30:01Z");
     await expect(enrichTurn(db, enrichmentId)).rejects.toThrow("too_late");
     expect(JSON.parse((await get<{ transcript: string }>(db, "SELECT transcript FROM pool_enrichment"))!.transcript)).toEqual([]);
-    expect((await startCall(db, enrichmentId, at("2026-12-14T08:30:00Z"))).message).toMatch(/agente de IA/); // the edge itself is on time
+    expect((await startCall(db, enrichmentId, at("2026-12-14T08:30:00Z"))).message).toMatch(/AI agent/); // the edge itself is on time
   });
 
   it("an expired booking is not due, is not counted as booked, and the mentor can rebook it", async () => {
@@ -263,7 +263,7 @@ dbDescribe("booking time rules", () => {
     vi.stubEnv("POOL_CALL_WEEKENDS", "1");
     expect(proposeSlots(from, 1)).toEqual([sunday]);
     const { enrichmentId } = await book(db, id, { when: sunday, now: from });
-    expect((await startCall(db, enrichmentId, at("2026-12-13T09:25:00Z"))).message).toMatch(/agente de IA/); // 10:25 in Madrid
+    expect((await startCall(db, enrichmentId, at("2026-12-13T09:25:00Z"))).message).toMatch(/AI agent/); // 10:25 in Madrid
   });
 });
 
@@ -326,7 +326,7 @@ dbDescribe("no call without a booked time", () => {
     const { enrichmentId } = await book(db, id);
     await expect(startCall(db, enrichmentId, at("2026-12-14T07:49:59Z"))).rejects.toThrow("too_early");
     const hello = await startCall(db, enrichmentId, at("2026-12-14T07:50:00Z"));
-    expect(hello.message).toMatch(/agente de IA/);
+    expect(hello.message).toMatch(/AI agent/);
     expect(hello.done).toBe(false);
     expect(JSON.parse((await get<{ transcript: string }>(db, "SELECT transcript FROM pool_enrichment WHERE id = ?", enrichmentId))!.transcript)).toHaveLength(1);
   });
@@ -338,7 +338,7 @@ dbDescribe("no call without a booked time", () => {
     await expect(enrichTurn(db, enrichmentId, "hola")).rejects.toThrow("too_early");
     expect(JSON.parse((await get<{ transcript: string }>(db, "SELECT transcript FROM pool_enrichment"))!.transcript)).toEqual([]);
     vi.stubEnv("POOL_NOW", "2026-12-14T08:00:00Z");
-    expect((await enrichTurn(db, enrichmentId)).message).toMatch(/agente de IA/);
+    expect((await enrichTurn(db, enrichmentId)).message).toMatch(/AI agent/);
     expect((await enrichTurn(db, enrichmentId, "Vivo en Madrid")).done).toBe(false);
   });
 
@@ -363,7 +363,7 @@ dbDescribe("a booked call completes the mentor (Claude mocked)", () => {
 
   it("moves the person from C to ready, and the phone never reaches Claude", async () => {
     hasKey.mockReturnValue(true);
-    chatTurn.mockResolvedValueOnce("Hola, soy un agente de IA. ¿En qué ciudad vives?").mockResolvedValueOnce("Gracias. Resumen: Madrid. ¿Correcto? [FIN]");
+    chatTurn.mockResolvedValueOnce("Hello, I'm an AI agent. Which city do you live in?").mockResolvedValueOnce("Thank you. Summary: Madrid. Is that right? [END]");
     askJson.mockResolvedValueOnce(card);
     const { db, id } = await levelC();
     expect((await completeness(db, id)).level).toBe("C");
@@ -382,7 +382,7 @@ dbDescribe("a booked call completes the mentor (Claude mocked)", () => {
 
     const sent = JSON.stringify([chatTurn.mock.calls, askJson.mock.calls]);
     expect(sent).not.toMatch(/611|222 ?333|600111|secret\.person|Secret Name|Acme/);
-    expect(sent).toContain("[contacto omitido]");
+    expect(sent).toContain("[contact removed]");
     expect(JSON.stringify(await all(db, "SELECT * FROM pool_event"))).not.toMatch(/611|222333/);
   });
 });

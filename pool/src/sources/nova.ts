@@ -158,8 +158,8 @@ function legacyRow(o: Obj): ImportRow | null {
 
 const str = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
 /** The part before the first comma ("Madrid, España" -> "Madrid"). */
-const cityOf = (v: unknown): string | undefined => str(v).split(",")[0].trim() || undefined;
-const plain = (v: string): string =>
+export const cityOf = (v: unknown): string | undefined => str(v).split(",")[0].trim() || undefined;
+export const plain = (v: string): string =>
   v.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
 function bundleStage(e: Obj, profileCity: string | undefined): ImportStage | null {
@@ -178,7 +178,7 @@ function bundleStage(e: Obj, profileCity: string | undefined): ImportStage | nul
   };
 }
 
-const SECONDARY = /baccalaureate|bachillerato|high school|secundaria|school and high school/i;
+export const SECONDARY = /baccalaureate|bachillerato|high school|secundaria|school and high school/i;
 
 /** Secondary school entries are not a degree: dropped. Both degree and field empty = nothing to keep. */
 const isSecondary = (degreeName: string, fieldOfStudy: string): boolean =>

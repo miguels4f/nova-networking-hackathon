@@ -1,0 +1,213 @@
+import { describe, expect, it } from "vitest";
+import { esc, introEmail, scheduleEmail, whenText, type IntroInput } from "../src/mailText";
+
+// Invented fixtures: no real person, address or link.
+const PIC = "https://lh3.googleusercontent.com/a/ACg8ocJ_x=s96-c";
+const intro: IntroInput = {
+  mentorFirstName: "Lucía",
+  subject: "Ana, from gestora to producto: a 30-minute chat?",
+  intro: "I'm the Routes agent, an AI assistant that connects people who want to change jobs with people who already made that move. Ana would like to talk to you.",
+  why: "I'm writing to you because you started as a bank advisor.\n\nIt's exactly the path Ana is considering.",
+  ask: "Could you spare 30 minutes for a chat? If you accept, I'll put you in touch.",
+  seeker: { firstName: "Ana", picture: PIC, line: "Gestora de banca · Madrid", studies: "Grado en ADE", destination: "Tecnología" },
+  cited: [{ text: "Same degree: Grado en ADE" }, { text: "Made the jump 2 years ago" }, { text: "Third" }, { text: "Fourth, not shown" }],
+  acceptUrl: "https://routes.test/m/accept?t=AAA&x=1",
+  declineUrl: "https://routes.test/m/decline?t=BBB",
+  onboardingUrl: "https://routes.test/mentor/CCC",
+  contactOrigin: "We have your contact from the Nova database.",
+  stopUrl: "https://routes.test/m/stop?t=DDD",
+};
+
+/** Every width the html sets: width="N" attributes and width:Npx styles (max-width included). */
+const widths = (html: string) => [...html.matchAll(/(?:\bwidth="(\d+)"|width:(\d+)px)/g)].map((m) => Number(m[1] ?? m[2]));
+
+describe("esc and whenText", () => {
+  it("escapes html", () => expect(esc(`<a href="x">&'</a>`)).toBe("&lt;a href=&quot;x&quot;&gt;&amp;&#39;&lt;/a&gt;"));
+  it("writes the date in English, in Madrid time", () => {
+    expect(whenText("2026-12-13T15:00:00Z")).toBe("Sunday 13 December, 16:00");
+    expect(whenText("2026-07-14T20:30:00Z")).toBe("Tuesday 14 July, 22:30");
+  });
+});
+
+describe("introEmail", () => {
+  const e = introEmail(intro);
+  it("holds every link, the origin, the AI line and the cited texts, in text and html", () => {
+    expect(e.subject).toBe(intro.subject);
+    for (const part of [e.text, e.html]) {
+      expect(part).toContain("Routes is an AI agent, not a person.");
+      expect(part).toContain(intro.contactOrigin);
+      expect(part).toContain("Same degree: Grado en ADE");
+      expect(part).toContain("Made the jump 2 years ago");
+      expect(part).toContain("What you have in common");
+    }
+    expect(e.text).toContain(`Yes, I accept: ${intro.acceptUrl}`);
+    expect(e.text).toContain(`No, thanks: ${intro.declineUrl}`);
+    expect(e.text).toContain(`If you don't want to receive more messages: ${intro.stopUrl}`);
+    expect(e.text).toContain(`review your mentor profile (two minutes): ${intro.onboardingUrl}`);
+    expect(e.html).toContain(`href="https://routes.test/m/accept?t=AAA&amp;x=1"`);
+    expect(e.html).toContain(`href="${intro.declineUrl}"`);
+    expect(e.html).toContain(`href="${intro.stopUrl}"`);
+    expect(e.html).toContain(`href="${intro.onboardingUrl}"`);
+    expect(e.html).toContain("Yes, I accept");
+    expect(e.html).toContain("No, thanks");
+  });
+
+  it("keeps the 'why you' paragraph and the intro line, and has no Spanish copy of its own", () => {
+    for (const part of [e.text, e.html]) {
+      expect(part).toContain("writing to you because you started as");
+      expect(part).toContain("the Routes agent, an AI assistant that connects people who want to change jobs");
+      expect(part).not.toMatch(/Hola|Sí, acepto|No, gracias|Quiere llegar|charla|minutos/);
+    }
+    expect(e.html).toContain('<html lang="en">');
+  });
+
+  it("shows at most 3 cited texts", () => {
+    for (const part of [e.text, e.html]) {
+      expect(part).toContain("Third");
+      expect(part).not.toContain("Fourth");
+    }
+  });
+
+  it("text and html go in the same order: wordmark, greeting and intro, the seeker, why, common, ask, answers, footer", () => {
+    const marks = ["Routes", "Hello Lucía,", "would like to talk to you", "Gestora de banca · Madrid", "Grado en ADE", "Wants to move into Tecnología", "writing to you because", "What you have in common", "Same degree", "Could you spare 30 minutes", "Yes, I accept", "No, thanks", "first time", "Nova", "AI agent, not a person", "more messages"];
+    for (const part of [e.text, e.html]) {
+      const at = marks.map((m) => part.indexOf(m));
+      expect(at.every((i) => i >= 0)).toBe(true);
+      expect(at).toEqual([...at].sort((x, y) => x - y));
+    }
+    expect(e.text.startsWith("Routes\n\nHello Lucía,\nI'm the Routes agent")).toBe(true);
+  });
+
+  it("the seeker card: round 64px photo with the name as alt text, the name, the line, the studies and the destination", () => {
+    expect(e.html).toContain(`<img src="${PIC}" width="64" height="64" alt="Ana"`);
+    expect(e.html).toContain("border-radius:32px");
+    expect(e.html).toContain(">Ana</div>");
+    expect(e.html).toContain("Wants to move into Tecnología");
+    expect(e.text).toContain("Ana\nGestora de banca · Madrid\nGrado en ADE\nWants to move into Tecnología");
+  });
+
+  it("without a picture (or with one that is not Google's) there is a round initial and no img; without a name, 'Someone'", () => {
+    for (const picture of [null, "https://evil.example.com/a.png", "http://lh3.googleusercontent.com/a", "https://lh9.googleusercontent.com/a", "javascript:alert(1)", `https://lh3.googleusercontent.com/${"a".repeat(500)}`]) {
+      const x = introEmail({ ...intro, seeker: { ...intro.seeker, picture } });
+      expect(x.html).not.toContain("<img");
+      expect(x.html).not.toContain("evil.example.com");
+      expect(x.html).toMatch(/28px\/64px[^>]*>A<\/div>/);
+    }
+    const anon = introEmail({ ...intro, cited: [], seeker: { ...intro.seeker, firstName: null, picture: null, studies: null } });
+    expect(anon.text).toContain("Someone\nGestora de banca · Madrid\nWants to move into Tecnología");
+    expect(anon.html).toContain(">Someone</div>");
+    expect(anon.html).not.toContain("Grado en ADE");
+  });
+
+  it("greets the mentor by name, or bare", () => {
+    expect(e.text).toContain("Hello Lucía,\n");
+    expect(e.text.match(/Hello/g)).toHaveLength(1);
+    const anon = introEmail({ ...intro, mentorFirstName: null });
+    expect(anon.text).toContain("Hello,\n");
+    expect(anon.html).toContain(">Hello,</p>");
+  });
+
+  it("adds the onboarding line only with a url, and leaves out an empty common section", () => {
+    const none = introEmail({ ...intro, onboardingUrl: null, cited: [] });
+    expect(none.text).not.toContain("first time");
+    expect(none.html).not.toContain("first time");
+    expect(none.text).not.toContain("What you have in common");
+    expect(none.html).not.toContain("What you have in common");
+    expect(e.text).toContain("This is the first time we write to you.");
+    expect(e.html).toContain("This is the first time we write to you.");
+  });
+
+  it("escapes data and draft text in the html: a name with markup, a why, a cited text, a destination", () => {
+    const x = introEmail({
+      ...intro,
+      mentorFirstName: `Lu<i>cía</i>`,
+      intro: "I'm <b>the agent</b>",
+      why: "Line <b>1</b>\n\nOther & more",
+      cited: [{ text: "<script>alert(1)</script>" }],
+      ask: `a & "b"`,
+      seeker: { ...intro.seeker, firstName: `<img src=x onerror=alert(1)>`, line: "<u>role</u>", studies: "<s>x</s>", destination: "<script>d</script>" },
+    });
+    for (const bad of ["<script", "<img src=x", "<b>", "<i>", "<u>", "<s>"]) expect(x.html).not.toContain(bad);
+    expect(x.html).toContain("&lt;img src=x onerror=alert(1)&gt;");
+    expect(x.html).toContain("alt=\"&lt;img src=x onerror=alert(1)&gt;\"");
+    expect(x.html).toContain("Line &lt;b&gt;1&lt;/b&gt;");
+    expect(x.html).toContain("Other &amp; more");
+    expect(x.html).toContain("a &amp; &quot;b&quot;");
+    expect(x.html).toContain("Wants to move into &lt;script&gt;d&lt;/script&gt;");
+    expect(x.html).toContain("<p");
+    expect(x.text).toContain("<img src=x onerror=alert(1)>"); // plain text is not escaped
+  });
+
+  it("is email-safe: one table of at most 560px, inline styles, no external css, fonts or scripts, serif headline with Georgia", () => {
+    expect(Math.max(...widths(e.html))).toBeLessThanOrEqual(560);
+    expect(e.html).toContain("max-width:560px");
+    expect(e.html).toContain("align=\"center\"");
+    expect(e.html.match(/<body/g)).toHaveLength(1);
+    expect(e.html).not.toMatch(/<style|<script|<link|@import|@font-face|url\(/i);
+    expect(e.html).toContain("Georgia");
+    expect(e.html).toContain("#003594"); // the app's blue on the filled and outlined pill
+    expect(e.html).toContain("border-radius:25px");
+  });
+
+  it("is Outlook-safe and light only: an MSO-only 560px table around the card, and color-scheme light", () => {
+    expect(e.html).toContain('<meta name="color-scheme" content="light">');
+    expect(e.html).toMatch(/<!--\[if mso\]><table role="presentation" align="center" width="560"[^>]*><tr><td><!\[endif\]-->/);
+    expect(e.html).toContain("<!--[if mso]></td></tr></table><![endif]-->");
+    expect(e.html.indexOf("<!--[if mso]><table")).toBeLessThan(e.html.indexOf("max-width:560px"));
+  });
+});
+
+describe("scheduleEmail", () => {
+  const base = { toFirstName: "Lucía", otherFirstName: "Pepe", whenIso: "2026-12-13T15:00:00Z", meetingUrl: "https://meet.test/abc-def", stopUrl: "https://routes.test/mentor/r/tok/optout", canReply: true };
+  it("the mentor's copy: greeting, Madrid time, 30 minutes, meeting url, reply line naming the seeker, stop link", () => {
+    const e = scheduleEmail(base);
+    expect(e.subject).toBe("Your 30-minute Routes chat: Sunday 13 December, 16:00");
+    expect(e.text.startsWith("Routes\n\nHello Lucía,")).toBe(true);
+    expect(e.text).toContain("Your 30-minute chat now has a date: Sunday 13 December, 16:00 (Madrid time)");
+    expect(e.text).not.toContain("20-minute");
+    expect(e.text).toContain("https://meet.test/abc-def");
+    expect(e.text).toContain("If you want to write before the chat, reply to this email: it will reach Pepe.");
+    expect(e.text).toContain("Routes is an AI agent, not a person. If you don't want to receive more messages from Routes: https://routes.test/mentor/r/tok/optout");
+    expect(e.html).toContain(`href="https://meet.test/abc-def"`);
+    expect(e.html).toContain(`href="https://routes.test/mentor/r/tok/optout"`);
+    expect(e.html).toContain("it will reach Pepe.");
+    expect(e.html).toContain('<meta name="color-scheme" content="light">');
+    expect(e.html).toContain("<!--[if mso]><table");
+  });
+  it("the seeker's copy has no stop link and no /mentor/ url at all, in text and html", () => {
+    const e = scheduleEmail({ ...base, toFirstName: "Pepe", otherFirstName: "Lucía", stopUrl: null });
+    for (const part of [e.text, e.html]) {
+      expect(part).not.toContain("/mentor/");
+      expect(part).not.toContain("more messages");
+      expect(part).toContain("Routes is an AI agent, not a person.");
+      expect(part).toContain("it will reach Lucía.");
+    }
+    expect(e.text.startsWith("Routes\n\nHello Pepe,")).toBe(true);
+    expect(e.text).toContain("https://meet.test/abc-def");
+    expect(e.html).not.toContain("href=\"https://routes.test");
+  });
+  it("names 'the other person' without a name, drops the reply line when the other side cannot be written to, and greets bare without a name", () => {
+    expect(scheduleEmail({ ...base, otherFirstName: null }).text).toContain("it will reach the other person.");
+    const none = scheduleEmail({ ...base, canReply: false });
+    expect(none.text).not.toContain("reply to this email");
+    expect(none.html).not.toContain("reply to this email");
+    expect(scheduleEmail({ ...base, toFirstName: null }).text.startsWith("Routes\n\nHello,\n")).toBe(true);
+  });
+  it("has the same frame as the intro: wordmark, one pill button to the meeting link, at most 560px, no external resources", () => {
+    const e = scheduleEmail(base);
+    expect(e.html).toContain(">Routes</td>");
+    expect(e.html).toContain("Join the chat");
+    expect(e.html.match(/<a href="https:\/\/meet\.test\/abc-def"/g)).toHaveLength(1);
+    expect(e.html).toContain("border-radius:25px");
+    expect(Math.max(...widths(e.html))).toBeLessThanOrEqual(560);
+    expect(e.html).not.toMatch(/<style|<script|<link|<img|@import|url\(/i);
+    expect(e.text.startsWith("Routes\n\n")).toBe(true);
+  });
+  it("neither copy, in text or html, carries a /mentor/ link (the stop link of the mentor's copy is the pool's /mentor/r/... one only when given)", () => {
+    const seeker = scheduleEmail({ ...base, toFirstName: "Pepe", otherFirstName: "Lucía", stopUrl: null });
+    expect(seeker.text + seeker.html).not.toContain("/mentor/");
+    const mentor = scheduleEmail({ ...base, stopUrl: null });
+    expect(mentor.text + mentor.html).not.toContain("/mentor/");
+    expect(mentor.html).not.toContain("more messages");
+  });
+});

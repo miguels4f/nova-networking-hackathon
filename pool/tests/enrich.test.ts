@@ -50,7 +50,7 @@ beforeEach(() => vi.clearAllMocks());
 dbDescribe("level C enrichment with Claude (mocked)", () => {
   it("moves C to ready, asks only what is missing and never sends names, contacts or companies", async () => {
     hasKey.mockReturnValue(true);
-    chatTurn.mockResolvedValueOnce("Hola, soy un agente de IA. ¿En qué ciudad vives?").mockResolvedValueOnce("Gracias. Resumen: Madrid. ¿Correcto? [FIN]");
+    chatTurn.mockResolvedValueOnce("Hello, I'm an AI agent. Which city do you live in?").mockResolvedValueOnce("Thank you. Summary: Madrid. Is that right? [END]");
     askJson.mockResolvedValueOnce(card);
     const { db, id } = await levelC();
     expect((await completeness(db, id)).level).toBe("C");
@@ -59,14 +59,14 @@ dbDescribe("level C enrichment with Claude (mocked)", () => {
     expect(JSON.parse((await get<{ missing: string }>(db, "SELECT missing FROM pool_enrichment WHERE id = ?", e))!.missing)).toEqual(["job_dates", "city", "help", "calls_per_month", "audience"]);
 
     const first = await enrichTurn(db, e);
-    expect(first).toEqual({ message: "Hola, soy un agente de IA. ¿En qué ciudad vives?", done: false });
+    expect(first).toEqual({ message: "Hello, I'm an AI agent. Which city do you live in?", done: false });
     const second = await enrichTurn(db, e, "Vivo en Madrid, mi correo es secret.person@example.com y mi móvil 600 111 222");
-    expect(second).toEqual({ message: "Gracias. Resumen: Madrid. ¿Correcto?", done: true });
+    expect(second).toEqual({ message: "Thank you. Summary: Madrid. Is that right?", done: true });
 
     const sent = JSON.stringify(chatTurn.mock.calls);
     for (const secret of ["Secret Name", "secret.person", "Acme", "600 111 222", "Person C"]) expect(sent).not.toContain(secret);
     expect(sent).toContain("Forward Deployed Engineer");
-    expect(sent).toContain("[contacto omitido]");
+    expect(sent).toContain("[contact removed]");
     expect(JSON.parse((await get<{ transcript: string }>(db, "SELECT transcript FROM pool_enrichment"))!.transcript)).toHaveLength(3);
 
     const draft = await finishEnrichment(db, e);
@@ -95,7 +95,7 @@ dbDescribe("level C enrichment with Claude (mocked)", () => {
 
   it("shows Claude the known company kind and city per stage, and keeps them when the card leaves them empty", async () => {
     hasKey.mockReturnValue(true);
-    chatTurn.mockResolvedValue("Hola, soy un agente de IA. ¿Cuándo terminaste en el banco?");
+    chatTurn.mockResolvedValue("Hello, I'm an AI agent. When did you finish at the bank?");
     const db = await memdb();
     await importRows(db, [
       mentorRow("K", {
@@ -126,7 +126,7 @@ dbDescribe("level C enrichment with Claude (mocked)", () => {
 
   it("an employer named in a stage title never reaches Claude", async () => {
     hasKey.mockReturnValue(true);
-    chatTurn.mockResolvedValue("Hola, soy un agente de IA.");
+    chatTurn.mockResolvedValue("Hello, I'm an AI agent.");
     const db = await memdb();
     await importRows(db, [mentorRow("K", { stages: [{ title: "Ingeniero de sistemas en Indra", company: "Indra", from: "2018-09", to: null }] })]);
     const e = await startEnrichment(db, (await get<{ id: string }>(db, "SELECT id FROM pool_person"))!.id, "web_text");
@@ -180,18 +180,18 @@ dbDescribe("level C enrichment with Claude (mocked)", () => {
     chatTurn.mockRejectedValue(new Error("boom"));
     const { db, id } = await levelC();
     const e = await startEnrichment(db, id, "web_text");
-    expect((await enrichTurn(db, e)).message).toMatch(/agente de IA/);
+    expect((await enrichTurn(db, e)).message).toMatch(/AI agent/);
   });
 });
 
 dbDescribe("level C enrichment without a key", () => {
-  it("asks one fixed Spanish question per missing item, in order, then is done", async () => {
+  it("asks one fixed English question per missing item, in order, then is done", async () => {
     hasKey.mockReturnValue(false);
     const { db, id } = await levelC();
     const e = await startEnrichment(db, id, "web_text");
     const missing = JSON.parse((await get<{ missing: string }>(db, "SELECT missing FROM pool_enrichment"))!.missing) as string[];
     const first = await enrichTurn(db, e);
-    expect(first.message).toMatch(/agente de IA.*parar|parar.*agente de IA/s);
+    expect(first.message).toMatch(/AI agent.*stop|stop.*AI agent/s);
     let turn = first;
     let n = 1;
     while (!turn.done) {
