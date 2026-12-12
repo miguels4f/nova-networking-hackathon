@@ -40,21 +40,62 @@ export type Session = {
 };
 
 /** Everything we keep about one seeker: their sessions and the profile they add up to. */
-export type SeekerFile = { id: string; profile: Intake; sessions: Session[]; asides?: Aside[]; requests?: IntroRequest[] };
+export type SeekerFile = {
+  id: string;
+  profile: Intake;
+  sessions: Session[];
+  asides?: Aside[];
+  requests?: IntroRequest[];
+  displayName?: string; // first name shown on community posts
+  community?: { name: string; joinedAt: string }; // see journey.ts
+  posts?: Post[];
+};
 
 /**
- * A chat the seeker asked the agent to request (docs/IDEA.md, step 4). Saved when the seeker
- * confirms the intro draft; nothing is sent in this MVP. One per mentor: asking again replaces it.
+ * A chat the seeker asked the agent to request (docs/IDEA.md, step 4), and what happened next
+ * (journey.ts): sent -> accepted (with a slot) -> met -> feedback and analysis; or declined /
+ * optout, which the seeker never sees. One per mentor.
  */
-export type IntroRequest = { at: string; mentorId: string; firstName: string; destination: string; question: string; subject: string; email: string };
+export type IntroRequest = {
+  at: string;
+  mentorId: string;
+  firstName: string;
+  destination: string;
+  bridge?: string;
+  question: string;
+  subject: string;
+  email: string;
+  reasons?: string[]; // why the agent matched them: checked against the meeting later
+  status?: RequestStatus; // missing = "sent" (requests saved before statuses existed)
+  slot?: string; // the time the mentor picked
+  answeredAt?: string;
+  swapped?: boolean; // declined/optout and the agent already proposed someone else
+  meeting?: Meeting;
+};
+export type RequestStatus = "sent" | "accepted" | "declined" | "optout" | "met";
+export type Meeting = { metAt: string; feedback: Turn[]; feedbackDone?: boolean; transcript?: string; analysis?: MeetingAnalysis };
+export type MeetingAnalysis = {
+  targetRole: string; // what the seeker wants to become: names the community
+  match: { score: number; verdict: string; held: { reason: string; held: boolean; note: string }[]; learn: string };
+  advice: { text: string; from: "transcript" | "feedback"; quote: string }[];
+  nextSteps: string[];
+  secondChat: string;
+  post: string; // draft community post, the seeker edits it before publishing
+  by: "claude" | "template";
+};
+export type Post = { id: string; at: string; kind: "tip" | "progress"; text: string };
 
 /** Open requests a seeker can have at once (IDEA.md: limits per seeker). */
 export const MAX_REQUESTS = 5;
 
+export const statusOf = (r: IntroRequest): RequestStatus => r.status ?? "sent";
+
 export function recordRequest(f: SeekerFile, r: Omit<IntroRequest, "at">): SeekerFile {
+  const old = (f.requests ?? []).find((x) => x.mentorId === r.mentorId);
+  if (old && statusOf(old) !== "sent") throw new RangeError("you already asked this person");
   const others = (f.requests ?? []).filter((x) => x.mentorId !== r.mentorId);
-  if (others.length >= MAX_REQUESTS) throw new RangeError(`at most ${MAX_REQUESTS} open requests`);
-  return { ...f, requests: [...others, { ...r, at: new Date().toISOString() }] };
+  if (others.filter((x) => statusOf(x) === "sent").length >= MAX_REQUESTS) throw new RangeError(`at most ${MAX_REQUESTS} open requests`);
+  return { ...f, requests: [...others, { ...r, status: "sent", at: new Date().toISOString() }] };
 }
 
 /**

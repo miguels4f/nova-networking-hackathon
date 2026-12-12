@@ -63,3 +63,24 @@ export function readSession(token: unknown, nowMs = Date.now()): string | null {
   if (Number(exp) < nowMs / 1000 || !validId(seekerId)) return null;
   return seekerId;
 }
+
+// Mentor links: the intro email carries a link the mentor opens to answer (no account needed).
+// "<seekerId>.<mentorId>.<hmac>"; the "mentor:" prefix keeps it from ever being a session token.
+const mentorMac = (seekerId: string, mentorId: string) => mac(`mentor:${seekerId}.${mentorId}`);
+
+export function mentorToken(seekerId: string, mentorId: string): string {
+  return `${seekerId}.${mentorId}.${mentorMac(seekerId, mentorId)}`;
+}
+
+/** The seeker and mentor a mentor link points to, or null if it was not signed by this server. */
+export function readMentorToken(token: unknown): { seekerId: string; mentorId: string } | null {
+  if (typeof token !== "string" || token.length > 300) return null;
+  const parts = token.split(".");
+  if (parts.length !== 3) return null;
+  const [seekerId, mentorId, sig] = parts;
+  if (!validId(seekerId) || !/^[A-Za-z0-9_-]{1,40}$/.test(mentorId)) return null;
+  const want = Buffer.from(mentorMac(seekerId, mentorId));
+  const got = Buffer.from(sig);
+  if (got.length !== want.length || !crypto.timingSafeEqual(got, want)) return null;
+  return { seekerId, mentorId };
+}

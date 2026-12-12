@@ -5,7 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Match, Mentor, Reason, Seeker } from "./types";
 import { reasonIsGrounded } from "./match";
-import type { Intake, Turn } from "./interview";
+import type { Intake, MeetingAnalysis, Turn } from "./interview";
 import { DRIVERS, DRIVER_KEYS } from "./workstyle";
 
 // The only module that calls Claude. Model ids live here (AGENTS.md: one Claude module).
@@ -474,4 +474,156 @@ export async function askGuide(
   fs.mkdirSync(CACHE_DIR, { recursive: true });
   fs.writeFileSync(file, JSON.stringify({ question, answer }, null, 2));
   return answer;
+}
+
+// ---- After the meeting: the same chat agent asks how it went, then Claude draws conclusions ----
+// docs/IDEA.md step 5: prepare, collect what they learned, a reason for a second chat; and learn
+// whether the match was right. The feedback chat is the chat agent (CHAT_MODEL); the analysis reads
+// the whole meeting and is a correctness step, so it runs on MODEL.
+
+const FEEDBACK_EFFORT = "low" as const;
+
+const FEEDBACK_SYSTEM = `You are the Routes agent, the same agent that interviewed this person and arranged their chat with a mentor. They just had that chat and came back to tell you how it went. Present yourself as an agent, never as a person.
+
+Have a short, warm conversation, one question per turn, two or three sentences at most, spoken and plain:
+1. How did the chat go, in their own words.
+2. Whether the mentor was the right person for them, and why (what you said they had in common: the context lists it).
+3. The most useful thing the mentor told them, as concretely as they remember it.
+4. What they will do next, and whether they would like a second chat.
+Follow their answers rather than reading a list: skip a point they already covered. If they mention something you can't use (health, family, money), don't dig.
+If they haven't added the meeting transcript, you may mention once that they can upload it (the transcript Meet or Zoom gives) so you can pull out the advice more accurately. Never insist.
+End (done = true) when you have the four points or they want to stop. When you end, thank them in one sentence and say you'll put together what you learned.`;
+
+const FEEDBACK_SCHEMA = {
+  type: "object",
+  properties: { reply: { type: "string" }, done: { type: "boolean" } },
+  required: ["reply", "done"],
+  additionalProperties: false,
+} as const;
+
+/** One turn of the feedback chat. Throws on API problems; the caller falls back to fixed questions. */
+export async function feedbackTurn(history: Turn[], context: string, wantsToEnd = false): Promise<{ reply: string; done: boolean }> {
+  const messages: Anthropic.MessageParam[] = [{ role: "user", content: `(Context for you, not said by the person: ${context})\n(The person pressed "I had the chat".)` }];
+  for (const t of history) messages.push({ role: t.role === "agent" ? "assistant" : "user", content: t.text });
+  if (wantsToEnd) {
+    const cue = '(The person pressed "Done". Thank them and close with done = true.)';
+    const last = messages[messages.length - 1];
+    if (last.role === "user") last.content = `${last.content}\n\n${cue}`;
+    else messages.push({ role: "user", content: cue });
+  }
+  const key = crypto.createHash("sha256").update(JSON.stringify({ CHAT_MODEL, FEEDBACK_EFFORT, FEEDBACK_SYSTEM, messages })).digest("hex").slice(0, 16);
+  const file = path.join(CACHE_DIR, `feedback-${key}.json`);
+  if (fs.existsSync(file)) return JSON.parse(fs.readFileSync(file, "utf8"));
+  const client = new Anthropic();
+  const res = await client.messages.create({
+    model: CHAT_MODEL,
+    max_tokens: 4000,
+    output_config: { effort: FEEDBACK_EFFORT, format: { type: "json_schema", schema: FEEDBACK_SCHEMA } },
+    system: FEEDBACK_SYSTEM,
+    messages,
+  });
+  if (res.stop_reason !== "end_turn") throw new Error(`Claude stopped with ${res.stop_reason}`);
+  const out = JSON.parse(res.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("")) as { reply: string; done: boolean };
+  if (!out.reply?.trim()) throw new Error("empty reply");
+  if (wantsToEnd) out.done = true;
+  fs.mkdirSync(CACHE_DIR, { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(out, null, 2));
+  return out;
+}
+
+const ANALYSIS_SYSTEM = `You read what happened in a first career chat between a person who wants to change jobs (the seeker) and someone who already made that move (the mentor), arranged by the Routes agent. You get: the seeker's starting point and goal, the reasons the agent gave for choosing this mentor, the seeker's feedback conversation with the agent, and sometimes the meeting transcript.
+
+Return, in English:
+- targetRole: the job title the seeker now wants to reach, short and concrete (e.g. "Clinical Research Associate", "Data Analyst"). Prefer what the meeting and feedback say; else their stated goal; else the mentor's current job. It names the community they can join.
+- match: score 1-5 (5 = exactly the right person); verdict: one sentence; held: for each reason the agent gave, whether the meeting confirmed it (held true/false) and a short note why; learn: one sentence on what this teaches about matching people like them (which signal mattered, which didn't).
+- advice: the concrete pieces of advice the mentor gave (max 6). from: "transcript" if it is in the transcript, else "feedback"; quote: the words from that source, copied exactly (max 25 words). Only advice that is really there: no generic tips.
+- nextSteps: what the seeker said they will do (max 4), in their terms.
+- secondChat: one concrete reason for a second chat, ideally a small real challenge the mentor proposed or could propose; "" if there is none.
+- post: a short first-person post (2-4 sentences) the seeker could share with the community of people heading to targetRole: a tip or progress from this chat. No names of people or companies, no health, family or money details. The seeker will edit it before anything is published.
+Use only what the inputs say. Don't invent advice, steps or feelings.`;
+
+const ANALYSIS_SCHEMA = {
+  type: "object",
+  properties: {
+    targetRole: { type: "string" },
+    match: {
+      type: "object",
+      properties: {
+        score: { type: "integer", enum: [1, 2, 3, 4, 5] },
+        verdict: { type: "string" },
+        held: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: { reason: { type: "string" }, held: { type: "boolean" }, note: { type: "string" } },
+            required: ["reason", "held", "note"],
+            additionalProperties: false,
+          },
+        },
+        learn: { type: "string" },
+      },
+      required: ["score", "verdict", "held", "learn"],
+      additionalProperties: false,
+    },
+    advice: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { text: { type: "string" }, from: { type: "string", enum: ["transcript", "feedback"] }, quote: { type: "string" } },
+        required: ["text", "from", "quote"],
+        additionalProperties: false,
+      },
+    },
+    nextSteps: { type: "array", items: { type: "string" } },
+    secondChat: { type: "string" },
+    post: { type: "string" },
+  },
+  required: ["targetRole", "match", "advice", "nextSteps", "secondChat", "post"],
+  additionalProperties: false,
+} as const;
+
+export type AnalysisInput = {
+  seeker: { startsAs: string; goal: string };
+  mentor: { firstName: string; path: string[] };
+  reasons: string[];
+  feedback: Turn[];
+  transcript?: string;
+};
+
+/** Conclusions from the meeting. Advice quotes must appear in their source; the rest are dropped. */
+export async function analyzeMeeting(input: AnalysisInput): Promise<Omit<MeetingAnalysis, "by">> {
+  const key = crypto.createHash("sha256").update(JSON.stringify({ MODEL, ANALYSIS_SYSTEM, input })).digest("hex").slice(0, 16);
+  const file = path.join(CACHE_DIR, `analysis-${key}.json`);
+  let out: Omit<MeetingAnalysis, "by">;
+  if (fs.existsSync(file)) out = JSON.parse(fs.readFileSync(file, "utf8"));
+  else {
+    const client = new Anthropic();
+    const res = await client.beta.messages.create({
+      model: MODEL,
+      max_tokens: 16000,
+      betas: ["server-side-fallback-2026-07-01"],
+      fallbacks: "default",
+      output_config: { effort: "medium", format: { type: "json_schema", schema: ANALYSIS_SCHEMA } },
+      system: ANALYSIS_SYSTEM,
+      messages: [{ role: "user", content: JSON.stringify(input) }],
+    });
+    if (res.stop_reason !== "end_turn") throw new Error(`Claude stopped with ${res.stop_reason}`);
+    out = JSON.parse(res.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join(""));
+    fs.mkdirSync(CACHE_DIR, { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(out, null, 2));
+  }
+  return groundAdvice(out, input);
+}
+
+const squash = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+
+/** Keeps only advice whose quote really is in the transcript or in what the seeker said. */
+export function groundAdvice<T extends { advice: MeetingAnalysis["advice"] }>(out: T, input: Pick<AnalysisInput, "feedback" | "transcript">): T {
+  const said = squash(input.feedback.filter((t) => t.role === "seeker").map((t) => t.text).join(" "));
+  const transcript = squash(input.transcript ?? "");
+  const advice = (out.advice ?? []).filter((a) => {
+    const q = squash(a.quote ?? "");
+    return q.length >= 3 && (a.from === "transcript" ? transcript.includes(q) : said.includes(q));
+  });
+  return { ...out, advice: advice.slice(0, 6) };
 }
