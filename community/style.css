@@ -1238,17 +1238,163 @@ select {
   font: inherit;
 }
 
-/* Routes tab: the caminos chat in an iframe that keeps its state while other tabs are shown */
-#routesFrame {
-  display: none;
+/* Routes tab: the Routes agent's chat, native (routes.js). The bottom bar stays visible. */
+.routing main {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.rtTop {
+  padding-left: 16px;
+}
+.rtTop .link {
+  color: var(--blue);
+  font-size: 14px;
+  font-weight: 600;
+}
+.rtMark {
+  display: inline-grid;
+  place-items: center;
+  width: 58px;
+  height: 58px;
+  border-radius: 50%;
+  background: var(--tint);
+  color: var(--blue);
+  flex: none;
+}
+.rtMark.small {
+  width: 40px;
+  height: 40px;
+}
+.rtEntry {
   flex: 1;
+  overflow: auto;
+  padding: 34px var(--pad) 24px;
+  background: linear-gradient(180deg, var(--tint), #fff 220px);
+}
+.rtEntry h2 {
+  font: 30px/1.12 var(--serif);
+  margin: 18px 0 12px;
+}
+.rtEntry #routesGis {
+  display: flex;
+  justify-content: center;
+  margin-top: 22px;
+  min-height: 44px;
+}
+.rtNote {
+  color: var(--wine);
+}
+.rtBlock {
+  margin: 10px 0 14px;
+}
+.rtCard {
+  padding: 16px;
+  overflow: visible;
+}
+.rtCard + .rtCard {
+  margin-top: 12px;
+}
+.rtCard .secondary,
+.rtCard .primary {
+  margin-top: 12px;
+  min-height: 44px;
+}
+.rtPick {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
   width: 100%;
-  border: 0;
-  background: #fff;
+  text-align: left;
+  font-size: 15px;
 }
-#app.routing #routesFrame {
-  display: block;
+.rtDest {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font: 21px/1.2 var(--serif);
 }
-#app.routing main {
-  display: none;
+.rtFit {
+  display: flex;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--blue);
+}
+.rtPaths,
+.rtReasons {
+  margin: 12px 0 4px;
+  padding: 0;
+  list-style: none;
+}
+.rtPaths li + li {
+  margin-top: 10px;
+}
+.rtReasons li {
+  font-size: 14px;
+  line-height: 1.4;
+  padding-left: 14px;
+  position: relative;
+  margin-top: 6px;
+}
+.rtReasons li:before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 0.55em;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--gold);
+}
+.rtRoute {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-top: 6px;
+  color: var(--grey);
+}
+.rtStep {
+  padding: 4px 10px;
+  border-radius: 13px;
+  background: white;
+  border: 1px solid var(--line);
+  font-size: 13px;
+  color: var(--ink);
+}
+.rtTyping {
+  opacity: 0.6;
+}
+.rtActions {
+  padding: 12px 14px 0;
+  border-top: 1px solid var(--line);
+}
+.rtActions .primary,
+.rtActions .secondary {
+  margin: 0;
+  min-height: 44px;
+}
+#routesSend {
+  padding: 12px 14px 13px;
+}
+.rtActions + #routesSend {
+  padding-top: 10px;
+}
+.log + #routesSend {
+  border-top: 1px solid var(--line);
+}
+.rtMic {
+  background: var(--tint) !important;
+  color: var(--blue) !important;
+}
+.rtMic.on {
+  background: var(--wine) !important;
+  color: white !important;
+}
+.rtEmail {
+  font-size: 16px;
+}
+.rtQuote {
+  border-left: 3px solid var(--gold);
+  padding-left: 12px;
 }

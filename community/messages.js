@@ -21,7 +21,7 @@ function messageList() {
     </button>
     ${seeker.requests[mentorId] ? `<button class="row person" data-act="${primaryMentor() ? 'direct' : 'ask:0'}">${icon('mail')}<span class="identity"><strong>${mentor.directAnswer ? 'Answered question' : 'Private question'}</strong><small>${esc(seeker.requests[mentorId])}</small></span>${icon('chevron-right', 17)}</button>` : ''}
     ${seeker.progress ? heading('Follow-up') + (meetingList() || `<button class="row person" data-act="${primaryMentor() ? 'impact' : 'step'}">${icon('flag')}<span class="identity"><strong>${esc(seeker.progress.milestone)}</strong><small>${esc(mentor.encouragement || seeker.progress.note)}</small></span>${icon('chevron-right', 17)}</button>`) : ''}
-    ${pending.length ? heading('My introductions') + pending.map((id) => `<button class="row person" data-act="ask:${id}">${identity(+id, esc(state.requests[id]))}${icon('chevron-right', 17)}</button>`).join('') : ''}
+    ${pending.length || routesRequestRows() ? heading('My introductions') + pending.map((id) => `<button class="row person" data-act="ask:${id}">${identity(+id, esc(state.requests[id]))}${icon('chevron-right', 17)}</button>`).join('') + routesRequestRows() : ''}
     <p class="fine row">${icon('lock-keyhole', 17)}Private messages open after both people connect.</p>
     ${action('mainPeople', 'Find a connection', 'users', 'secondary')}`
 }

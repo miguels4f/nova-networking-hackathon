@@ -246,25 +246,14 @@ function saved() {
     ? state.saved.map((id) => (id === 'path' ? feature() : question(Number(id)))).join('')
     : `<div class="empty">${icon('bookmark', 34)}<h2>Save a path or answer</h2><p>Tap the bookmark on ${members[0].first}’s story or a community answer to keep it here.</p>${action('page:Home', 'Go to this week')}</div>`
 }
-// The "Routes" tab shows the caminos chat (served at "/") inside this shell. It only exists when this
-// prototype is served by the caminos server (same origin), not in the standalone Comillas.html / Demo.html.
-const routesAvailable = !paired && /^https?:$/.test(location.protocol) && location.pathname.startsWith('/comunidad')
-let routesFrame
-function showRoutes(on) {
-  root.classList.toggle('routing', on)
-  if (on && !routesFrame) {
-    routesFrame = document.createElement('iframe')
-    routesFrame.id = 'routesFrame'
-    routesFrame.title = 'Routes'
-    routesFrame.src = '/'
-    routesFrame.allow = 'microphone'
-    root.insertBefore(routesFrame, nav)
-  }
-}
 function render() {
-  showRoutes(routesAvailable && page === 'Routes')
   root.classList.toggle('chatting', page === 'Chat')
-  if (page === 'Routes' && routesAvailable) return paintNav()
+  // Routes tab: the Routes agent's chat, native (routes.js); the bottom bar stays.
+  root.classList.toggle('routing', routesAvailable && page === 'Routes')
+  if (page === 'Routes' && routesAvailable) {
+    paintRoutes()
+    return paintNav()
+  }
   const views = {
     Home: () => (inMain() ? home() : groupHome(currentGroup())),
     People: () => (inMain() ? people() : groupPeople(currentGroup())),
@@ -374,7 +363,7 @@ function profile() {
         (id) =>
           `<button class="row person" data-act="ask:${id}">${identity(+id, 'View request')}${icon('chevron-right')}</button>`,
       )
-      .join('') || '<p>Your questions and introductions will appear here.</p>'
+      .join('') + routesRequestRows() || '<p>Your questions and introductions will appear here.</p>'
   }
   <p class="fine">Local demo · Fictional members and activity. Nothing is sent outside this device.</p>`,
   ]
@@ -426,7 +415,7 @@ function view(route) {
   const [type, n] = route.split(':'),
     id = Number(n),
     p = members[id]
-  const extra = groupView(type, n) || followUpView(type)
+  const extra = groupView(type, n) || followUpView(type) || routesView(type, n)
   if (extra) return extra
   switch (type) {
     case 'switcher':
@@ -528,7 +517,8 @@ root.addEventListener('click', (e) => {
   if (!button) return
   const route = button.dataset.act
   const [act, id] = route.split(':')
-  if (groupAction(act, id) || messageAction(act, id) || followUpAction(act)) return
+  if (groupAction(act, id) || messageAction(act, id) || followUpAction(act) || routesAction(act, id))
+    return
   switch (act) {
     case 'switch':
       if (+id === selected) {
@@ -621,7 +611,7 @@ sheet.addEventListener('submit', (e) => {
       return
     }
   }
-  if (groupSubmit(form, data) || followUpSubmit(form.id, data)) return
+  if (groupSubmit(form, data) || followUpSubmit(form.id, data) || routesSubmit(form, data)) return
   if (form.id === 'direct') {
     mentor.directAnswer = data.answer
     seeker.read = false
@@ -687,4 +677,5 @@ if (paired) {
   parent.postMessage({ type: 'ready' }, '*')
 }
 bindMessages()
+bindRoutes()
 render()
