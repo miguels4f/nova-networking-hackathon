@@ -471,7 +471,8 @@ $("demoBtn").onclick = () => {
 $("signOut").onclick = () => signOut();
 
 async function startEntry() {
-  if (auth?.token) return enterInterview();
+  if (auth?.token && auth.account) return enterInterview();
+  auth = null; store.set("caminos.auth", null);
   let msg = null;
   try { msg = sessionStorage.getItem("caminos.msg"); sessionStorage.removeItem("caminos.msg"); } catch {}
   let cfg = { googleClientId: "" };
