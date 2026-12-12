@@ -107,6 +107,17 @@ turn-taking and interruptions, instead of the browser's push-to-talk.
 Note: Chrome's speech recognition sends audio to Google's servers. Fine for a demo with our own
 voices; say so if a judge asks.
 
+## Inside Javi's community app (`/comunidad/`)
+
+The server also serves `community/` at `/comunidad/`. There the bottom bar has a **Routes** tab
+(`community/routes.js`): the same agent chat, drawn with the community app's components. Google
+sign-in is asked only in that tab (same session as `/`); the other tabs stay a fictional local demo.
+"Ask for a chat" opens the app's request sheet: the seeker's question (verbatim), the intro draft
+(`/api/draft`), then "Request intro" saves it on the seeker's record (`POST /api/request`, one per
+mentor, at most 5, nothing is sent). Saved requests show in My requests and in Messages. The tab
+exists only when served by caminos: the standalone `Comillas.html` / `Demo.html` exports leave it out.
+It has text and the browser's microphone; the ElevenLabs natural voice is only on `/`.
+
 ## The mentor pool contract (for Drakit0's pool)
 
 Any source becomes `Mentor[]` (`src/types.ts`) through one adapter, like `src/kit.ts` does for the
