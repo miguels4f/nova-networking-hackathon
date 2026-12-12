@@ -279,10 +279,12 @@ http
       }
       if (req.method === "GET" && req.url === "/comunidad") { res.writeHead(301, { location: "/comunidad/" }); return res.end(); }
       if (req.method === "GET" && req.url!.startsWith("/comunidad/")) {
-        const rel = decodeURIComponent(req.url!.split("?")[0].slice("/comunidad".length)).replace(/^\/+/, "") || "index.html";
+        let rel: string;
+        try { rel = decodeURIComponent(req.url!.split("?")[0].slice("/comunidad".length)).replace(/^\/+/, "") || "index.html"; }
+        catch { return send(res, 404, { error: "not found" }); }
         const file = path.resolve(communityDir, rel);
         const type = MIME[path.extname(file)];
-        if (!file.startsWith(communityDir + path.sep) || !type || !fs.existsSync(file)) return send(res, 404, { error: "not found" });
+        if (!file.startsWith(communityDir + path.sep) || !type || !fs.statSync(file, { throwIfNoEntry: false })?.isFile()) return send(res, 404, { error: "not found" });
         res.writeHead(200, { "content-type": type });
         return res.end(fs.readFileSync(file));
       }

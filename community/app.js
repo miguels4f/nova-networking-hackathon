@@ -273,7 +273,6 @@ function render() {
     Meetups: allMeetups,
     Saved: saved,
   }
-  root.classList.toggle('chatting', page === 'Chat')
   if (page === 'Chat') paintChat()
   else {
     const field = screenEl.querySelector('#findCircle')
