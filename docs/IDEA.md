@@ -30,13 +30,13 @@ El kit es la encuesta sintética de 200 personas que nos dio Nova: son datos sim
 1. **Entrada.** Dices quién eres y adónde quieres llegar.
 2. **Entrevista.** El agente te hace unas preguntas, por voz o por texto, para entender tu contexto.
 3. **Caminos.** Te enseña los caminos reales de gente que salió de donde estás tú, con datos de Nova y de los alumni de tu universidad: cuál fue su puesto puente, cuántos años tardaron y en qué empresas están. Tú descartas los que no te convencen.
-4. **Conexiones.** Eliges con quién quieres hablar y le dejas al agente tu pregunta, con tus palabras. El agente le escribe por email:
+4. **Conexiones.** Eliges con quién quieres hablar. Tú no escribes nada: el agente redacta el mensaje con lo que salió de la entrevista y el camino que elegiste, y le escribe por email:
    - se presenta como agente;
    - explica por qué le escribe y qué tenéis en común;
-   - incluye tu pregunta tal cual la escribiste.
+   - cuenta quién eres y adónde quieres llegar, por ejemplo: «Pepito estudia iMAT aquí y quiere trabajar como FDE. ¿Le contarías un poco tu experiencia?».
 
    Si acepta, os pone en contacto y se reserva la llamada. Si no, tú no te enteras y el agente te propone a otra persona. Hay dos casos:
-   - **Mentor nuevo:** la primera vez recibe un mail y hace un onboarding corto.
+   - **Mentor nuevo:** la primera vez recibe un mail y hace un onboarding corto. Si los datos que ya tenemos de él bastan para emparejarle, solo los confirma. Si falta algo, agenda un momento y el agente le llama para completarlo.
    - **Mentor ya apuntado:** las siguientes solicitudes le llegan directamente para aceptarlas o rechazarlas.
 5. **Después.** El agente vuelve en los momentos que importan:
    - te prepara la llamada;
@@ -55,12 +55,12 @@ La información sale de tres sitios.
 | Misma universidad y carrera | Estudios en Nova | Es la identidad compartida más fuerte |
 | Hizo el salto hace poco (1 a 3 años) | Fecha de inicio del puesto | Aún recuerda cómo lo hizo y suele estar menos saturado |
 | Pasó por el puesto puente que has elegido | Trayectoria cruzada con el camino que elegiste | Puede contarte justo el paso que te toca |
-| Puede responder a tu pregunta concreta | Claude lee las descripciones de sus puestos y tu pregunta | Es lo que un filtro no puede hacer |
+| Encaja con lo que contaste en la entrevista | Claude lee las descripciones de sus puestos y lo que dijiste en la entrevista | Es lo que un filtro no puede hacer |
 | No está saturado | Cuántas solicitudes le hemos mandado nosotros | En el kit, los 34 que reciben más de 20 mensajes al mes acumulan 22 de los 32 que contratan, y se protegen |
 
 `isOpenToOpportunities` dice si alguien busca trabajo, no si quiere ayudar: no sirve como señal.
 
-**2. Cuando se apunta: lo que dice el mentor.** El onboarding de la primera vez hace tres preguntas: en qué puede ayudar, cuántas charlas al mes acepta y a quién prefiere ayudar.
+**2. Cuando se apunta: lo que dice el mentor.** El onboarding de la primera vez hace tres preguntas: en qué puede ayudar, cuántas charlas al mes acepta y a quién prefiere ayudar. Si en nuestras bases de datos le falta algo para emparejarle (puesto actual, fechas, estudios o ciudad), el mentor agenda un momento y el agente le llama para completarlo junto con esas tres preguntas.
 
 **3. Después de la reunión: lo que aprendemos.** Si acepta las solicitudes, la valoración de los dos lados y, sobre todo, **si hubo una segunda charla**. Con el tiempo, el orden de los mentores aprende de eso, siempre con tope por mentor.
 
@@ -123,7 +123,7 @@ Un foro de alumni muere porque depende de que alguien publique. **Esta comunidad
 - **Frente a los foros de alumni:** allí tienes que saber qué buscar, los perfiles están anticuados y solo aparece quien se apuntó. Aquí el agente parte de tu objetivo y los datos están al día.
 - **Frente a LinkedIn:** allí escribes tú, en frío, y te comes el silencio. Aquí el agente pide la charla por ti a quien hizo tu camino, y solo te enteras de los síes.
 - **Frente a Boardy y Series** (agentes que presentan a gente): conectan dentro de su propia red, con gente que se apuntó. Nosotros encontramos a quien hizo tu camino con trayectorias reales de Nova y con los alumni de tu universidad, aunque todavía no estén en la plataforma. Y paga la universidad, mientras que Boardy no tenía ingresos en febrero de 2025.
-- **El agente no se hace pasar por ti.** Se presenta como agente y lleva tu pregunta con tus palabras. A la gente le molesta un mensaje de IA que finge ser de una persona (91 de 200 reciben a menudo mensajes que parecen escritos con IA, según el kit). Un agente que dice lo que es resulta otra cosa: así funciona Boardy.
+- **El agente no se hace pasar por ti.** Se presenta como agente y cuenta quién eres con lo que dijiste en la entrevista. A la gente le molesta un mensaje de IA que finge ser de una persona (91 de 200 reciben a menudo mensajes que parecen escritos con IA, según el kit). Un agente que dice lo que es resulta otra cosa: así funciona Boardy.
 
 ## Por qué ahora
 
@@ -178,9 +178,9 @@ Cada parte puede construirse por separado. Para cada una: qué tiene que consegu
 **3. Conexiones**
 - **Objetivo:** que hables con la persona adecuada sin tener que atreverte a escribirle en frío.
 - **Debe:**
-  - recoger tu pregunta con tus palabras;
-  - escribir al mentor por email presentándose como agente, explicando qué tenéis en común e incluyendo tu pregunta tal cual;
-  - la primera vez, llevar al mentor a un onboarding corto; a partir de la segunda, enviarle la solicitud directamente;
+  - redactar el mensaje con lo que salió de la entrevista y el camino elegido, sin pedirte que escribas nada;
+  - escribir al mentor por email presentándose como agente y explicando qué tenéis en común;
+  - la primera vez, llevar al mentor a un onboarding corto (si faltan datos suyos, el agente le llama en el momento que él agende); a partir de la segunda, enviarle la solicitud directamente;
   - avisarte solo cuando alguien acepta y reservar la llamada;
   - si alguien rechaza, proponerte a otra persona;
   - aplicar límites de solicitudes por buscador y por mentor.
@@ -205,7 +205,8 @@ Cada parte puede construirse por separado. Para cada una: qué tiene que consegu
 
 ## Reglas
 
-- El agente escribe en nombre del buscador, pero siempre se presenta como agente y lleva la pregunta del buscador con sus palabras. Nunca se hace pasar por una persona.
+- El agente escribe en nombre del buscador, pero siempre se presenta como agente y solo cuenta del buscador lo que salió de la entrevista. Nunca se hace pasar por una persona.
+- El agente solo llama por teléfono a un mentor en el momento que el mentor ha agendado.
 - Doble aceptación: el buscador solo se entera de los que aceptan, y el mentor puede decir que no sin dar explicaciones.
 - El primer mensaje a alguien que no está en la plataforma dice quiénes somos, de dónde hemos sacado su contacto y cómo dejar de recibir mensajes. El RGPD lo exige cuando es la plataforma quien escribe.
 - Límite de solicitudes por buscador y por mentor, para no saturar a los mejores mentores.
