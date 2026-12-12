@@ -30,7 +30,7 @@ Shared instructions for every coding agent (Claude Code, Codex, Cursor) and ever
 - Hosting: Railway, same project as MySQL (private network, `DATABASE_URL` from the MySQL service). Deploys by hand for now (see Commands); deploys and logs also through the Railway CLI or its MCP server. The server listens on `0.0.0.0` and the `PORT` env var. Mentor emails go through an HTTP email API (no SMTP; check Railway's plan limits).
 - Sign-in: Google Identity Services (GIS) on the entry screen; the server checks the ID token with Google (`caminos/src/auth.ts`), signs its own session token and uses `g-<Google sub>` as the seeker id. Without `GOOGLE_CLIENT_ID` the entry screen runs a visible demo mode.
 - Nova profiles may be stored in the cloud database (never in the repo, screenshots or posts: red line 2 still holds). The first public deploy needs the whole team's OK (red line 3).
-- Claude API via `@anthropic-ai/sdk`: keep the client and model ids in one module (default `claude-opus-5-5`). Stream long outputs; always check `stop_reason`.
+- Claude API via `@anthropic-ai/sdk`: keep the client and model ids in one module (`caminos/src/claude.ts`): the chat agent (interview, questions, profile, meeting feedback) runs on `claude-haiku-5-5` for now (decided Sat 12 Dec); mentor ranking, intro email and meeting analysis on `claude-opus-5-5`. Stream long outputs; always check `stop_reason`.
 
 ## Commands
 - Community prototype: open `community/index.html` directly or run `cd community && node export.mjs` (Node 20, no install). Open `Comillas.html` for one phone with persistent profiles or `Demo.html` for two synchronized views with in-memory state.

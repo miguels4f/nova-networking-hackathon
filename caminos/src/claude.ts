@@ -13,6 +13,10 @@ import { DRIVERS, DRIVER_KEYS } from "./workstyle";
 // profile field and quote its value; the code drops reasons that don't (docs/IDEA.md).
 
 export const MODEL = "claude-opus-5-5";
+// The chat agent (interview, side questions, profile extraction, meeting feedback): Haiku for now,
+// cheap and fast for many short turns. Haiku has no server-side refusal fallback, so these calls
+// use the plain Messages API and treat a refusal like any other failure (the caller falls back).
+export const CHAT_MODEL = "claude-haiku-5-5";
 const EFFORT = "medium" as const;
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -354,19 +358,17 @@ export async function extractProfile(history: Turn[], sectors: string[], prior: 
 
 ${profileRules(sectors)}`;
   const transcript = history.map((t) => `${t.role === "agent" ? "Agent" : "Person"}: ${t.text}`).join("\n");
-  const messages: Anthropic.Beta.BetaMessageParam[] = [
+  const messages: Anthropic.MessageParam[] = [
     { role: "user", content: `Previous profile: ${JSON.stringify(prior)}\n\nTranscript:\n${transcript}${asides ? `\n\nQuestions they asked you in the chat (they say what interests them):\n${asides}` : ""}` },
   ];
-  const key = crypto.createHash("sha256").update(JSON.stringify({ MODEL, EXTRACT_EFFORT, system, messages })).digest("hex").slice(0, 16);
+  const key = crypto.createHash("sha256").update(JSON.stringify({ CHAT_MODEL, EXTRACT_EFFORT, system, messages })).digest("hex").slice(0, 16);
   const file = path.join(CACHE_DIR, `profile-${key}.json`);
   if (fs.existsSync(file)) return JSON.parse(fs.readFileSync(file, "utf8"));
 
   const client = new Anthropic();
-  const res = await client.beta.messages.create({
-    model: MODEL,
+  const res = await client.messages.create({
+    model: CHAT_MODEL,
     max_tokens: 8000,
-    betas: ["server-side-fallback-2026-07-01"],
-    fallbacks: "default",
     output_config: { effort: EXTRACT_EFFORT, format: { type: "json_schema", schema: profileSchema(sectors) } },
     system,
     messages,
@@ -396,7 +398,7 @@ export async function interviewTurn(
       ? `(The person is coming back for a new conversation. Earlier sessions: ${prior.sessions}, the last one on ${prior.lastSeen ?? "?"}. Profile we built then: ${JSON.stringify(prior.profile)})`
       : "(The person has pressed \"Start\". This is their first conversation.)";
   const asides = prior.asides ? `\n(Questions they asked you in the chat, with what you answered:\n${prior.asides})` : "";
-  const messages: Anthropic.Beta.BetaMessageParam[] = [{ role: "user", content: cue + asides }];
+  const messages: Anthropic.MessageParam[] = [{ role: "user", content: cue + asides }];
   for (const t of history) messages.push({ role: t.role === "agent" ? "assistant" : "user", content: t.text });
   if (wantsToEnd) {
     const endCue = "(The person has pressed \"Finish for today\". Say goodbye and close with done = true.)";
@@ -405,16 +407,14 @@ export async function interviewTurn(
     else messages.push({ role: "user", content: endCue });
   }
 
-  const key = crypto.createHash("sha256").update(JSON.stringify({ MODEL, INTERVIEW_EFFORT, system, messages })).digest("hex").slice(0, 16);
+  const key = crypto.createHash("sha256").update(JSON.stringify({ CHAT_MODEL, INTERVIEW_EFFORT, system, messages })).digest("hex").slice(0, 16);
   const file = path.join(CACHE_DIR, `interview-${key}.json`);
   if (fs.existsSync(file)) return JSON.parse(fs.readFileSync(file, "utf8"));
 
   const client = new Anthropic();
-  const res = await client.beta.messages.create({
-    model: MODEL,
+  const res = await client.messages.create({
+    model: CHAT_MODEL,
     max_tokens: 8000,
-    betas: ["server-side-fallback-2026-07-01"],
-    fallbacks: "default",
     output_config: { effort: INTERVIEW_EFFORT, format: { type: "json_schema", schema: intakeSchema(sectors) } },
     system,
     messages,
@@ -450,23 +450,21 @@ export async function askGuide(
   history: { role: "user" | "guide"; text: string }[],
   context: string,
 ): Promise<string> {
-  const messages: Anthropic.Beta.BetaMessageParam[] = [
+  const messages: Anthropic.MessageParam[] = [
     { role: "user", content: `Context: what you know about the person, your interview with them and the routes they are looking at.\n${context}` },
     { role: "assistant", content: "Understood. What would you like to know?" },
   ];
   for (const t of history) messages.push({ role: t.role === "guide" ? "assistant" : "user", content: t.text });
   messages.push({ role: "user", content: question });
 
-  const key = crypto.createHash("sha256").update(JSON.stringify({ MODEL, GUIDE_EFFORT, GUIDE_SYSTEM, messages })).digest("hex").slice(0, 16);
+  const key = crypto.createHash("sha256").update(JSON.stringify({ CHAT_MODEL, GUIDE_EFFORT, GUIDE_SYSTEM, messages })).digest("hex").slice(0, 16);
   const file = path.join(CACHE_DIR, `guide-${key}.json`);
   if (fs.existsSync(file)) return JSON.parse(fs.readFileSync(file, "utf8")).answer;
 
   const client = new Anthropic();
-  const res = await client.beta.messages.create({
-    model: MODEL,
+  const res = await client.messages.create({
+    model: CHAT_MODEL,
     max_tokens: 2000,
-    betas: ["server-side-fallback-2026-07-01"],
-    fallbacks: "default",
     output_config: { effort: GUIDE_EFFORT },
     system: GUIDE_SYSTEM,
     messages,
