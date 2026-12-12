@@ -5,13 +5,17 @@ slides: problem, user, product, business, next steps; a 1-minute backup video). 
 minutes for presentation and live demo together, then 3 minutes of questions. The jury wants a
 live demo, not the video, and on time.
 
+Full run-of-show, trailer, deck, spoken script and Q&A: `docs/PITCH.md`. Timings below match it.
+
 | Time | What we say | What we show |
 |---|---|---|
-| 0:00-0:45 | Problem and user, with one quote and one number from the data (`docs/ANALYSIS.md`) | Slide 1-2 |
-| 0:45-3:15 | Live flow | The product |
-| 3:15-4:00 | How it works: Claude, the data, Nova Recruiter | Slide 3 |
-| 4:00-4:40 | Business: who pays, why now | Slide 4 |
-| 4:40-5:00 | Next steps and team | Slide 5 |
+| 0:00-0:30 | Trailer (a person talks to their "future self") | Trailer video |
+| 0:30-0:50 | Problem and user, with one number from the data (`docs/ANALYSIS.md`) | Slide 1-2 |
+| 0:50-3:00 | Live flow (steps 1-9 below, call skipped) | The product |
+| 3:00-3:30 | Community: the mentor sees how it went (depends on the feature built on 12 Dec night) | The community, mentor view |
+| 3:30-3:55 | How it works: Claude, the data, Nova Recruiter | Slide 3 |
+| 3:55-4:35 | Business: who pays, why now | Slide 4 |
+| 4:35-5:00 | Next steps and team | Slide 5 |
 
 Fallback video (1 min): (path)
 Happy-path inputs: the persona and lines below (Miguel's own career, shared by him for the demo).
