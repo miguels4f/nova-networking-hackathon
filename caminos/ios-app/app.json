@@ -16,7 +16,8 @@
       "supportsTablet": false,
       "infoPlist": {
         "NSMicrophoneUsageDescription": "Caminos usa el micrófono para la entrevista por voz y las videollamadas con tu mentor.",
-        "NSCameraUsageDescription": "Caminos usa la cámara para que tu mentor pueda verte durante una videollamada."
+        "NSCameraUsageDescription": "Caminos usa la cámara para que tu mentor pueda verte durante una videollamada.",
+        "ITSAppUsesNonExemptEncryption": false
       }
     },
     "extra": {
