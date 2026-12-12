@@ -657,16 +657,25 @@ dbDescribe("request answer: slots, stop page and meeting page", () => {
     await acceptRequest(db, r, [MON_9, MON_10]);
     const open = await hit(db, "GET", path, undefined, handleMeeting);
     expect(open.status).toBe(200);
-    expect(title(open)).toBe("Routes: your chat");
+    expect(title(open)).toBe("Routes: Your chat");
     expect(open.body).toContain("There is no time yet.");
-    expect(open.body).toContain("The room opens here at the time of the chat.");
+    expect((await hit(db, "GET", `${path}/llamada`, undefined, handleMeeting)).body).not.toContain("external_api.js"); // no call before a time
     await scheduleRequest(db, { requestId: r, seekerId: "s1", when: MON_10 });
     const set = await hit(db, "GET", path, undefined, handleMeeting);
+    expect(title(set)).toBe("Routes: your chat");
     expect(set.body).toContain("Monday 14 December, 10:00");
     expect(set.body).toContain("Madrid time");
+    // The call opens inside Routes (decision 672): «Join the call» -> /reunion/<token>/llamada, Jitsi embedded there.
+    expect(set.body).toContain(`<a class="button" href="${path}/llamada">Join the call</a>`);
+    const live = await hit(db, "GET", `${path}/llamada`, undefined, handleMeeting);
+    expect(live.status).toBe(200);
+    expect(live.body).toContain("https://meet.jit.si/external_api.js");
+    expect(live.body).toMatch(/"room":"Routes-[0-9a-f]{16}"/);
+    expect(live.body).toContain(`"back":"${path}"`);
     expect(set.body).not.toContain("There is no time yet.");
     expect(set.body).not.toContain("want to receive more messages</button>"); // footer off
-    for (const secret of ["Ana", "Perez", "example.com", "s1"]) expect(set.body).not.toContain(secret);
+    const shown = set.body.replace(/<style[\s\S]*?<\/style>/, ""); // the style tokens (--s1, --s2…) are not data
+    for (const secret of ["Ana", "Perez", "example.com", "s1"]) expect(shown).not.toContain(secret);
     expect((await hit(db, "POST", path, "", handleMeeting)).status).toBe(405);
     expect((await hit(db, "GET", `${path}/extra`, undefined, handleMeeting)).status).toBe(404);
     expect((await hit(db, "GET", "/other", undefined, handleMeeting)).handled).toBe(false);

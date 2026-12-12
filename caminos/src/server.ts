@@ -1,5 +1,6 @@
 // Demo server: npm run dev -> http://localhost:5173
-// Serves Javi's community app at /comunidad/ (the root redirects there), the mentor pages and the JSON routes below. No framework: node:http only.
+// Serves Javi's community app at /comunidad/ (the root redirects there), the React seeker web (web-app/dist) at its
+// own paths (/entrevista, /caminos, /charla/..., /perfil, /preguntar), the mentor pages and the JSON routes below. No framework: node:http only.
 //   GET  /comunidad/            -> Javi's community prototype (community/, static, fictional data, no sign-in)
 //   GET  /api/config                                              -> { googleClientId, demo } ("" = demo mode)
 //   POST /api/auth/google { credential }                          -> { token, account } (ID token checked with Google)
@@ -23,6 +24,9 @@
 //                      the seeker approves one offered slot; each side gets its own email with the date and the link
 //   GET  /mentor/..., /reunion/<token>                            -> mentor pages and the meeting page (pool/, need DATABASE_URL)
 //   POST /api/ask      { question, history?, intake?, routes? }  -> side guide answer about careers
+//   POST /api/meetings                                           -> the seeker's accepted requests: offered slots, or the booked call (never declines)
+//   POST /api/meetings/prep     { requestId }                    -> the brief for one call (Claude, or the template; stored once)
+//   POST /api/meetings/feedback { requestId, rating, learned, secondTalk } -> the seeker's feedback after the call
 //   POST /api/voice/start {}                                     -> signed URL for an ElevenLabs voice call
 //   POST /api/voice/turns { sessionId, history, end? }           -> transcript saved + profile extracted
 // The journey after the request (journey.ts, the SEEKER side), all with the seeker's session:
@@ -46,10 +50,14 @@ import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { discover, kitMentors, kitProfile, matchMentors } from "./index";
-import { appMentors, displayName, forgetMentors, handleMeeting, handleMentor, optOut, sharedDb, warmMentors } from "../../pool/src/index";
+import {
+  appMentors, displayName, feedbackOpen, forgetMentors, getMeeting, handleMeeting, handleMentor, meetingLinks, optOut, readFeedback,
+  recordFeedback as recordMeetingFeedback, savePrep, seekerMeetings, sharedDb, warmMentors,
+} from "../../pool/src/index";
 import { buildDraft, draftSigParts, validateIntroRequest, type Draft, type DraftDeps } from "./draft";
 import { BadRequest, codeOf, loggable } from "./errors";
-import { analyzeMeeting, askGuide, draftIntroWhy, extractProfile, feedbackTurn, interviewTurn } from "./claude";
+import { analyzeMeeting, askGuide, draftIntroWhy, extractProfile, feedbackTurn, interviewTurn, writePrep } from "./claude";
+import { prepPayload, templatePrep } from "./prep";
 import { checkDraft, contactOf, demoAccount, issueSession, mentorToken, readMentorToken, readSession, sameContact, signDraft, verifyGoogleToken } from "./auth";
 import { approveSchedule, introDryRun, requestIntro, seekerUpdatesView } from "./outreach";
 import { groundedReasons, introText } from "./intro";
@@ -74,6 +82,29 @@ if (fs.existsSync(envFile)) process.loadEnvFile(envFile);
 // Javi's community prototype is plain static files in ../community; /comunidad/ serves them.
 const communityDir = path.resolve(here, "../../community");
 const MIME: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".jpg": "image/jpeg", ".png": "image/png" };
+
+// The seeker web (React, web-app/): `npm run web:build` writes web-app/dist. Files from there; any other
+// path without a file gets index.html, so the app's own paths (/caminos, /charla/<id>…) survive a reload.
+const appDir = path.resolve(here, "../web-app/dist");
+const appIndex = path.join(appDir, "index.html");
+const APP_MIME: Record<string, string> = { ...MIME, ".css": "text/css; charset=utf-8", ".ico": "image/x-icon", ".json": "application/json", ".woff2": "font/woff2", ".webp": "image/webp", ".map": "application/json" };
+function serveApp(url: string, res: http.ServerResponse): boolean {
+  if (!fs.existsSync(appIndex)) return false;
+  let rel: string;
+  try { rel = decodeURIComponent(url.split("?")[0]).replace(/^\/+/, ""); } catch { return false; }
+  const file = path.resolve(appDir, rel);
+  const type = APP_MIME[path.extname(file)];
+  if (rel && file.startsWith(appDir + path.sep) && type && fs.statSync(file, { throwIfNoEntry: false })?.isFile()) {
+    // Vite puts a content hash in every asset name, so assets can be cached for good; index.html never.
+    res.writeHead(200, { "content-type": type, "cache-control": rel.startsWith("assets/") ? "public, max-age=31536000, immutable" : "no-cache" });
+    res.end(fs.readFileSync(file));
+    return true;
+  }
+  if (path.extname(rel)) return false; // a missing file (e.g. /favicon.ico) is a 404, not the app
+  res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache" });
+  res.end(fs.readFileSync(appIndex));
+  return true;
+}
 
 const PORT = Number(process.env.PORT ?? 5173);
 const HOST = process.env.HOST ?? (process.env.RAILWAY_ENVIRONMENT ? "0.0.0.0" : "127.0.0.1");
@@ -107,7 +138,11 @@ const demoAllowed = () => !googleClientId || process.env.ALLOW_DEMO === "1";
 
 /** What the seeker reads after sending a request: the same whatever happens next (caminos/README.md). */
 const SENT_MESSAGE = "I'm contacting profiles. I'll let you know as soon as someone replies.";
-
+/** The pool database for the call routes; without it (kit only) there are no calls: a 400, not a 500. */
+const meetingsDb = () => {
+  if (!process.env.DATABASE_URL || process.env.POOL_DISABLED === "1") throw new BadRequest("no calls without the database");
+  return sharedDb();
+};
 class Unauthorized extends Error {}
 
 // Routes that act on the signed-in seeker's record: the seeker id comes from the session token.
@@ -116,8 +151,10 @@ const JOURNEY_ROUTES = [
   "/api/request/swapped", "/api/meeting/met", "/api/meeting/feedback", "/api/meeting/transcript", "/api/meeting/analyze",
   "/api/community/join", "/api/community/post", "/api/community",
 ];
+const MEETING_ROUTES = ["/api/meetings", "/api/meetings/prep", "/api/meetings/feedback"];
 const SEEKER_ROUTES = [
   "/api/seeker", "/api/turn", "/api/voice/start", "/api/voice/turns", "/api/draft", "/api/request", "/api/updates", "/api/schedule", ...JOURNEY_ROUTES,
+  ...MEETING_ROUTES,
 ];
 const turnsOk = (h: unknown, max: number) =>
   Array.isArray(h) && h.length <= max && h.every((t: any) => (t?.role === "agent" || t?.role === "seeker") && typeof t.text === "string" && t.text.length <= 2000);
@@ -151,6 +188,11 @@ function check(b: any, path: string) {
     // The draft is built from the seeker's stored file: an `intake` sent by the legacy page is never read.
     checkDestination(b);
     checkMentorId(b);
+    return;
+  }
+  // The pool calls of the React web (S1-S3): pool/src/meetings.ts.
+  if (MEETING_ROUTES.includes(path)) {
+    if (path !== "/api/meetings" && (typeof b.requestId !== "string" || !b.requestId || b.requestId.length > 191)) throw new BadRequest("requestId is required");
     return;
   }
   if (path === "/api/request") {
@@ -623,6 +665,56 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
     const now = saved.requests!.find((x) => x.mentorId === r.mentorId)!;
     return { status: rawStatus(now), slot: now.slot ?? null };
   },
+
+  // The call after a mentor accepts (pool/src/meetings.ts). Only accepted requests reach the seeker; without
+  // the database (kit only, or POOL_DISABLED) there are no requests, so the list is empty.
+  "/api/meetings": async ({ seekerId }) => {
+    if (!process.env.DATABASE_URL || process.env.POOL_DISABLED === "1") return { meetings: [] };
+    let list;
+    try { list = await seekerMeetings(await sharedDb(), seekerId); }
+    catch (err) { console.warn(`[caminos] meetings unavailable (${(err as { code?: string }).code ?? "error"})`); return { meetings: [] }; }
+    const pool = await mentorPool();
+    return {
+      meetings: await Promise.all(list.map(async ({ requestId, mentorId, slots, meeting: m }) => {
+        const now = pool.find((x) => x.id === mentorId)?.stages.at(-1);
+        return {
+          requestId,
+          mentorName: await firstNameOf(mentorId),
+          mentorRole: now ? `${now.title}${now.from ? ` desde ${now.from.slice(0, 4)}` : ""}` : "",
+          // Until the seeker approves one (POST /api/schedule, main's flow), the slots the mentor offered.
+          slots: m ? [] : slots,
+          call: m && { when: m.scheduledFor, ...meetingLinks(m), feedbackOpen: feedbackOpen(m), feedbackGiven: !!m.seekerFeedback, prep: m.prep },
+        };
+      })),
+    };
+  },
+  "/api/meetings/prep": async ({ seekerId, requestId }) => {
+    const db = await meetingsDb();
+    const m = await getMeeting(db, requestId);
+    if (!m || m.seekerId !== seekerId) throw new BadRequest("no call booked for this request");
+    if (m.prep) return m.prep;
+    const intake = (await getSeeker(seekerId)).profile;
+    const mentor = (await mentorPool()).find((x) => x.id === m.mentorId);
+    let text = templatePrep(intake, mentor);
+    let by: "claude" | "template" = "template";
+    if (hasKey) {
+      try { text = await writePrep(prepPayload(intake, mentor)); by = "claude"; }
+      catch (err) { console.warn(`[caminos] brief via Claude failed, using the template: ${(err as Error).message}`); }
+    }
+    return savePrep(db, requestId, { ...text, by });
+  },
+  "/api/meetings/feedback": async ({ seekerId, requestId, rating, learned, secondTalk }) => {
+    const db = await meetingsDb();
+    const m = await getMeeting(db, requestId);
+    if (!m || m.seekerId !== seekerId) throw new BadRequest("no call booked for this request");
+    try { await recordMeetingFeedback(db, requestId, "seeker", readFeedback({ rating, learned, secondTalk })); }
+    catch (err) {
+      const code = (err as Error).message;
+      if (["bad_feedback", "too_early", "already_given"].includes(code)) throw new BadRequest(code);
+      throw err;
+    }
+    return { ok: true };
+  },
 };
 
 /** DEPRECATED: the legacy request an old mentor link points to. A pool request is never answered here. */
@@ -663,6 +755,7 @@ http
       if (await handleMentor(req, res)) return; // the mentor pages, /mentor/... (pool/)
       if (await handleMeeting(req, res)) return; // the meeting page, /reunion/<token> (pool/)
       // The product is Javi's community app with the Routes agent inside: the root leads there (302, so it can change).
+      // The React seeker web keeps its own paths (its interview is /entrevista), served by serveApp below.
       if (req.method === "GET" && (req.url === "/" || req.url === "/index.html" || req.url?.startsWith("/?"))) {
         res.writeHead(302, { location: "/comunidad/" });
         return res.end();
@@ -687,6 +780,7 @@ http
         return send(res, 200, fs.readFileSync(path.resolve(here, "../web/mentor.html"), "utf8"), "text/html; charset=utf-8");
       }
       if (req.method === "GET" && req.url === "/api/config") return send(res, 200, { googleClientId, demo: demoAllowed() });
+      if (req.method === "GET" && !/^\/(api|mentor)(\/|\?|$)/.test(req.url!) && serveApp(req.url!, res)) return;
       const route = req.method === "POST" && routes[req.url ?? ""];
       if (!route) return send(res, 404, { error: "not found" });
       const b = await body(req);

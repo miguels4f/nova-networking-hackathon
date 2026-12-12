@@ -22,23 +22,45 @@ export type Ctx = {
   flash?: { kind: "ok" | "error"; text: string };
 };
 
+/** The Routes mark (main 720ada2): small gold ring (where you are), dotted route, larger ring (where you want to be). */
+const LOGO = `<svg width="32" height="32" viewBox="0 0 32 32" fill="none" stroke-linecap="round" aria-hidden="true"><circle cx="7.5" cy="24.5" r="4.4" stroke="var(--brand)" stroke-width="3.2"/><path d="M11.6 22.2C16 20.6 12.4 15 18.2 13.4" stroke="currentColor" stroke-width="2.3" stroke-dasharray="0.01 3.1"/><circle cx="23.5" cy="9.5" r="6.6" stroke="currentColor" stroke-width="3.2"/></svg>`;
+
+// Style A "Limpio" (decision 670): the same tokens as caminos/web-app/src/styles.css; white page, thin lines
+// instead of boxes, serif titles, one blue accent, spacing 4-32. The opt-out is a quiet grey button (red is
+// only for risk) and stays visible.
 const CSS = `
-:root{color-scheme:light}
+:root{color-scheme:light;--bg:#fff;--surface:#fff;--surface-2:#f3f4f7;--ink:#141b2d;--muted:#5a6273;--line:#e8eaef;--line-strong:#cdd2db;
+--accent:#003594;--on-accent:#fff;--accent-ink:#003594;--accent-soft:#eef3fc;--brand:#ffb81c;--on-brand:#141b2d;
+--ok-bg:#e6f4ea;--ok-ink:#1e6b34;--risk-bg:#fdecea;--risk-ink:#a4123f;--on-risk:#fff;--call-bg:#000;
+--font-body:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;--font-head:Georgia,"New York","Times New Roman",serif;
+--fs-xs:12px;--fs-s:14px;--fs-m:16px;--fs-l:20px;--fs-xl:28px;--s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:24px;--s6:32px;
+--r-btn:10px;--tap:44px;--focus:0 0 0 3px #00359455}
 *{box-sizing:border-box}
-body{margin:0;font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;color:#1c2330;background:#f5f6f8}
-main{max-width:40rem;margin:0 auto;padding:1.5rem 1rem 3rem}
-header.brand{font-weight:700;letter-spacing:.02em;color:#2b5fd9;margin-bottom:1rem}
-h1{font-size:1.6rem;margin:.2rem 0 .8rem}h2{font-size:1.15rem;margin:1.4rem 0 .5rem}
-section,fieldset{background:#fff;border:1px solid #dde1e8;border-radius:10px;padding:1rem 1.1rem;margin:0 0 1rem}
-legend{font-weight:600;padding:0 .3rem}
-label{display:block;margin:.3rem 0}label.inline{display:inline-block;margin-right:1rem}
-input[type=text],input[type=tel],textarea{width:100%;font:inherit;padding:.5rem;border:1px solid #b8bfcc;border-radius:6px}
-button{font:inherit;padding:.55rem 1rem;border-radius:6px;border:1px solid #2b5fd9;background:#2b5fd9;color:#fff;cursor:pointer}
-button.secondary{background:#fff;color:#2b5fd9}button.stop{background:#fff;color:#a32020;border-color:#a32020}
-.flash{padding:.6rem .8rem;border-radius:6px;margin:0 0 1rem}.flash.ok{background:#e5f4e8;border:1px solid #9fcfaa}.flash.error{background:#fdeaea;border:1px solid #e3a3a3}
-.hint{color:#5b6475;font-size:.92rem}ul.plain{padding-left:1.1rem;margin:.3rem 0}
-#log p{margin:.35rem 0;padding:.4rem .6rem;border-radius:6px}#log p.agent{background:#eef3ff}#log p.mentor{background:#f1f1f1}
-footer{margin-top:2rem;border-top:1px solid #dde1e8;padding-top:1rem;font-size:.9rem;color:#5b6475}
+body{margin:0;font:var(--fs-m)/1.5 var(--font-body);color:var(--ink);background:var(--bg)}
+main{max-width:40rem;margin:0 auto;padding:var(--s5) var(--s4) var(--s6)}
+:focus-visible{outline:none;box-shadow:var(--focus)}
+header.brand{display:flex;align-items:center;gap:var(--s2);font:400 var(--fs-l)/1 var(--font-head);color:var(--ink);margin-bottom:var(--s5)}
+header.brand svg{display:block;flex:none;color:var(--accent)}
+h1{font:400 var(--fs-xl)/1.15 var(--font-head);letter-spacing:-.01em;margin:0 0 var(--s4)}h2{font:400 var(--fs-l)/1.2 var(--font-head);margin:var(--s5) 0 var(--s2)}
+section,fieldset{border:0;border-top:1px solid var(--line);padding:var(--s4) 0;margin:0}
+section>p:first-child,fieldset>p:first-of-type{margin-top:0}
+legend{font-weight:600;padding:var(--s4) 0 0;float:left;width:100%}legend+*{clear:both}
+label{display:block;margin:var(--s2) 0}label.inline{display:inline-block;margin-right:var(--s4)}
+input[type=text],input[type=tel],textarea{width:100%;font:inherit;min-height:var(--tap);padding:0 var(--s4);border:1px solid var(--line-strong);border-radius:var(--r-btn);background:var(--surface)}
+button,a.button{font:inherit;font-weight:600;min-height:var(--tap);padding:0 var(--s4);margin:0 var(--s2) var(--s2) 0;border-radius:var(--r-btn);border:1px solid var(--accent);background:var(--accent);color:var(--on-accent);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
+button.secondary,a.button.secondary{background:var(--surface);color:var(--accent-ink);border-color:var(--line-strong)}
+button:hover,a.button:hover{filter:brightness(1.1)}button.secondary:hover,a.button.secondary:hover{filter:none;background:var(--accent-soft)}
+button.stop{background:transparent;border:0;padding:0;min-height:var(--tap);color:var(--muted);font-weight:400;text-decoration:underline}
+button.stop:hover{filter:none;color:var(--ink)}
+a{color:var(--accent-ink)}
+.flash{padding:var(--s3) var(--s4);border-radius:var(--r-btn);margin:0 0 var(--s4)}.flash.ok{background:var(--ok-bg);color:var(--ok-ink)}.flash.error{background:var(--risk-bg);color:var(--risk-ink)}
+.hint{color:var(--muted);font-size:var(--fs-s)}ul.plain{padding-left:var(--s5);margin:var(--s1) 0}
+.rate{display:flex;gap:var(--s2);margin:var(--s2) 0}.rate label{flex:1;position:relative;margin:0}
+.rate input{position:absolute;opacity:0;pointer-events:none}
+.rate span{display:flex;align-items:center;justify-content:center;min-height:var(--tap);border:1px solid var(--line-strong);border-radius:var(--r-btn);font-weight:600;cursor:pointer}
+.rate input:checked+span{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}.rate input:focus-visible+span{box-shadow:var(--focus)}
+#log p{margin:var(--s2) 0;padding:var(--s2) var(--s3);border-radius:var(--r-btn)}#log p.agent{background:var(--accent-soft)}#log p.mentor{background:var(--surface-2)}
+footer{margin-top:var(--s6);border-top:1px solid var(--line);padding-top:var(--s4);font-size:var(--fs-s);color:var(--muted)}
 [hidden]{display:none!important}
 `;
 
@@ -55,7 +77,7 @@ function layout(ctx: Ctx, title: string, body: string, opts: { script?: boolean;
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex"><title>${esc(title)}</title><style nonce="${esc(ctx.nonce)}">${CSS}</style></head>
-<body><main><header class="brand">Routes</header>
+<body><main><header class="brand">${LOGO}Routes</header>
 ${ctx.flash ? `<div class="flash ${ctx.flash.kind}" role="status">${esc(ctx.flash.text)}</div>` : ""}
 ${body}
 ${footer}
@@ -221,6 +243,93 @@ export function pageRequest(ctx: Ctx, outcome: "accepted" | "declined" | "expire
   return layout(ctx, "Routes: thank you for your answer", `<h1>${esc(outcome === "expired" ? "Request expired" : "Thank you")}</h1><section><p>${esc(text)}</p>${outcome === "accepted" && !already ? `<p><a href="${esc(profileLink)}">Review or complete your mentor profile</a></p>` : ""}</section>`);
 }
 
+/** What the booked-call page shows (pageBooked): the time, the links and the feedback state. */
+export type BookedView = {
+  /** The approved slot (Madrid ISO). */
+  when: string;
+  /** Where «Join the call» goes: the call inside Routes (…/llamada). */
+  joinUrl: string;
+  /** Google Calendar template link. */
+  calendar: string;
+  /** The mentor's after-call feedback page (M3); null on the shared /reunion/ page (it does not know who opens it). */
+  feedbackUrl: string | null;
+  feedbackOpen: boolean;
+  feedbackGiven: boolean;
+  /** The mentor's own profile page; null on the shared /reunion/ page. */
+  profileLink: string | null;
+};
+
+/**
+ * M2, the booked chat (style A, Mario's review): the time, «Join the call» (the call opens inside Routes, decision 672)
+ * and «Add to Google Calendar» as buttons, no banner. The feedback form (M3) is its own page; here only its button.
+ * Shown on the mentor's request link once the seeker approved a slot, and on the /reunion/<token> link of both emails.
+ */
+export function pageBooked(ctx: Ctx, v: BookedView): string {
+  const after = !v.feedbackUrl
+    ? ""
+    : v.feedbackGiven
+      ? `<p class="hint">Thank you for telling us how the chat went.</p>`
+      : v.feedbackOpen
+        ? `<p><a class="button secondary" href="${esc(v.feedbackUrl)}">We have talked</a></p>`
+        : `<p class="hint">After the chat, come back to this link to tell us how it went. Three questions.</p>`;
+  const body = `<h1>Your chat is booked</h1><section><p><strong>${esc(whenLabel(v.when))}</strong> (Madrid time, 30 minutes)</p>
+<p><a class="button" href="${esc(v.joinUrl)}">Join the call</a><a class="button secondary" href="${esc(v.calendar)}" target="_blank" rel="noopener">Add to Google Calendar</a></p>${after}</section>`;
+  return layout(ctx, "Routes: your chat", `${body}${v.profileLink ? `<p><a href="${esc(v.profileLink)}">Review or complete your mentor profile</a></p>` : ""}`, { footer: !!v.profileLink });
+}
+
+/** The Content-Security-Policy of the live call page: the page policy plus meet.jit.si for the script and the iframe. */
+export const liveCallCsp = (nonce: string): string =>
+  `default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}' https://meet.jit.si; frame-src https://meet.jit.si; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`;
+
+/**
+ * The live call (…/llamada), decision 672: Jitsi embedded with the meet.jit.si IFrame API, no prejoin screen, no
+ * extension notice, a plain black box over Jitsi's logo (no Routes mark on it: Mario, 12 Dec), «Leave the call»
+ * back to the booked page (`back`). Same screen as the seeker's in the React web. `room` is the stored room name
+ * (Routes-<16 hex>), checked again here before it goes into the script.
+ */
+export function pageLiveCall(ctx: Ctx, room: string, when: string, back: string): string {
+  if (!/^[\w-]+$/.test(room)) throw new Error("bad room");
+  const css = `${CSS}
+html,body{height:100%}body{background:var(--call-bg)}
+.bar{position:fixed;top:0;left:0;right:0;height:56px;display:flex;align-items:center;gap:var(--s3);padding:0 var(--s4);background:var(--bg);border-bottom:1px solid var(--line);z-index:3}
+.bar header.brand{margin:0}.bar .who{flex:1;min-width:0;font-size:var(--fs-s);color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bar a.leave{margin:0;background:var(--risk-ink);border-color:var(--risk-ink);color:var(--on-risk)}
+#call{position:fixed;top:56px;left:0;right:0;bottom:0}
+.cover{position:fixed;top:56px;left:0;width:140px;height:72px;background:#040404;z-index:2}
+#failed{position:fixed;top:56px;left:0;right:0;bottom:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--s3);color:#fff;z-index:1}`;
+  const opts = JSON.stringify({ room, back });
+  const script = `(function(){var o=${opts};var api=null;
+function leave(){try{if(api)api.dispose()}catch(e){}location.href=o.back}
+document.getElementById("leave").addEventListener("click",function(e){e.preventDefault();leave()});
+var s=document.createElement("script");s.src="https://meet.jit.si/external_api.js";s.nonce=${JSON.stringify(ctx.nonce)};
+s.onerror=function(){document.getElementById("failed").hidden=false};
+s.onload=function(){api=new JitsiMeetExternalAPI("meet.jit.si",{roomName:o.room,parentNode:document.getElementById("call"),width:"100%",height:"100%",
+configOverwrite:{prejoinConfig:{enabled:false},disableDeepLinking:true,chromeExtensionBanner:null,startWithAudioMuted:false,startWithVideoMuted:false,
+toolbarButtons:["microphone","camera","desktop","chat","tileview","hangup"]},
+interfaceConfigOverwrite:{SHOW_JITSI_WATERMARK:false,SHOW_PROMOTIONAL_CLOSE_PAGE:false,MOBILE_APP_PROMO:false,SHOW_CHROME_EXTENSION_BANNER:false}});
+api.addListener("readyToClose",leave)};document.head.appendChild(s)})();`.replace(/</g, "\\u003c");
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><title>Routes: the call</title><style nonce="${esc(ctx.nonce)}">${css}</style></head>
+<body><div class="bar"><header class="brand">${LOGO}Routes</header><span class="who">Chat · ${esc(whenLabel(when))}</span>
+<a class="button leave" id="leave" href="${esc(back)}">Leave the call</a></div>
+<div id="call"></div><div class="cover" aria-hidden="true"></div>
+<div id="failed" hidden><p>The video call could not load.</p><a class="button" href="https://meet.jit.si/${esc(room)}" target="_blank" rel="noopener">Open it in a new tab</a></div>
+<script nonce="${esc(ctx.nonce)}">${script}</script></body></html>`;
+}
+
+/** M3: the mentor's short feedback after the call, on its own page. `back` is the booked call's page (M2). */
+export function pageFeedback(ctx: Ctx, back: string, given: boolean): string {
+  const body = given
+    ? `<h1>Thank you</h1><section><p>Thank you for telling us how the chat went.</p></section>`
+    : `<h1>How did the chat go?</h1><form method="post" action="${esc(ctx.base)}/feedback"><fieldset>
+<p>How was it? (1 = bad, 5 = very good)</p><div class="rate">${[1, 2, 3, 4, 5].map((n) => `<label><input type="radio" name="rating" value="${n}" required><span>${n}</span></label>`).join("")}</div>
+<label>What do you take away? (one line, optional)<input type="text" name="learned" maxlength="200"></label>
+<p>Would you meet again?</p><div class="rate"><label><input type="radio" name="secondTalk" value="yes" required><span>Yes</span></label><label><input type="radio" name="secondTalk" value="no"><span>No</span></label></div>
+<p><button type="submit">Send</button></p></fieldset></form>`;
+  return layout(ctx, "Routes: after the chat", `${body}<p><a class="button secondary" href="${esc(back)}">Back to the chat</a></p>`);
+}
+
 /**
  * The page a request link opens: it asks, and the buttons post the answer (a link that answered on GET could be "clicked" by a mail scanner).
  * Two forms: accepting also offers the slots the mentor can talk (checkboxes), declining is one button.
@@ -247,16 +356,6 @@ export const pageOptOutConfirm = (ctx: Ctx): string =>
     "Routes: stop receiving messages?",
     `<h1>Don't want to receive more messages from Routes?</h1><section><p>If you confirm, we will not write to you or call you again.</p>
 <form method="post" action="${esc(ctx.base)}/optout"><p><button type="submit" class="stop">I don't want to receive more messages</button></p></form></section>`,
-    { footer: false },
-  );
-
-/** The page of a meeting link (/reunion/<token>). A placeholder until the meeting room replaces it. No names or contacts. */
-export const pageMeeting = (ctx: Ctx, scheduledFor: string | null): string =>
-  layout(
-    ctx,
-    "Routes: your chat",
-    `<h1>Your chat</h1><section><p>${scheduledFor ? `<strong>${esc(whenLabel(scheduledFor))}</strong> (Madrid time)` : "There is no time yet."}</p>
-<p>The room opens here at the time of the chat.</p></section>`,
     { footer: false },
   );
 
