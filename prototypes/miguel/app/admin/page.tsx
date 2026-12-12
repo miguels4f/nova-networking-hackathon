@@ -2,6 +2,7 @@ import { prewarmBriefs, resetCallsOnly, resetDemo, seedTestGuides, unlock } from
 import { SubmitButton } from "@/components/SubmitButton";
 import { adminEnabled, isAdmin } from "@/lib/admin";
 import { chainStats } from "@/lib/flow";
+import { LIMIT_USD, budgetSpent, readSpend } from "@/lib/spend";
 
 export const dynamic = "force-dynamic";
 
@@ -39,12 +40,20 @@ export default async function AdminPage({ searchParams }: Props) {
   }
 
   const s = chainStats();
+  const spend = readSpend();
   return (
     <>
       <h1>Preparar la demo</h1>
       <p className="muted">
         {s.guides} guías apuntados ({s.realGuides} reales), {s.booked} llamadas reservadas. Los datos viven en
         data/proto-miguel/ (fuera de git).
+      </p>
+      <p className={budgetSpent() ? "error" : "card"}>
+        Gasto estimado en Claude: <b>{spend.usd.toFixed(2)} de {LIMIT_USD} USD</b> ({spend.calls} llamadas).{" "}
+        {budgetSpent()
+          ? "Límite alcanzado: la app usa la plantilla."
+          : "Al acercarse al límite, la app deja de llamar a Claude y usa la plantilla."}{" "}
+        <span className="muted small">Estimado con el uso de cada respuesta; el límite real es el de la Console.</span>
       </p>
       {hecho && (
         <p className="card">

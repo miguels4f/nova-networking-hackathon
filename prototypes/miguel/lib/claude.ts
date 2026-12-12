@@ -5,6 +5,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { STORE_DIR } from "./paths";
+import { budgetSpent, recordUsage } from "./spend";
 import type { Brief, FollowUp } from "./types";
 
 // The only module that talks to Claude. Model ids live here and nowhere else.
@@ -81,6 +82,10 @@ export async function generateBrief(input: BriefInput, guideName?: string): Prom
     return { ...(JSON.parse(fs.readFileSync(file, "utf8")) as Brief), source: "cache" };
   }
 
+  if (budgetSpent()) {
+    console.warn("[claude] spend limit reached, using template");
+    return templateBrief(input, guideName);
+  }
   let client: Anthropic;
   try {
     client = new Anthropic(CLIENT_OPTIONS); // ANTHROPIC_API_KEY or `ant auth login` profile
@@ -101,6 +106,7 @@ export async function generateBrief(input: BriefInput, guideName?: string): Prom
       ],
       output_config: { format: zodOutputFormat(BriefSchema), effort: EFFORT },
     });
+    recordUsage(res.usage);
     if (res.stop_reason !== "end_turn" || !res.parsed_output) {
       console.warn(`[claude] stop_reason=${res.stop_reason}, using template`);
       return templateBrief(input, guideName);
@@ -145,6 +151,7 @@ export function templateFollowUp(input: FollowUpInput): FollowUp {
 }
 
 export async function generateFollowUp(input: FollowUpInput): Promise<FollowUp> {
+  if (budgetSpent()) return templateFollowUp(input);
   try {
     const client = new Anthropic(FOLLOW_UP_OPTIONS);
     const res = await client.messages.parse({
@@ -154,6 +161,7 @@ export async function generateFollowUp(input: FollowUpInput): Promise<FollowUp> 
       messages: [{ role: "user", content: JSON.stringify(input, null, 2) }],
       output_config: { format: zodOutputFormat(FollowUpSchema), effort: "low" },
     });
+    recordUsage(res.usage);
     if (res.stop_reason !== "end_turn" || !res.parsed_output) {
       console.warn(`[claude] follow-up stop_reason=${res.stop_reason}, using template`);
       return templateFollowUp(input);

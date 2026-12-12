@@ -41,6 +41,7 @@ npm run dev -- -H 0.0.0.0      # los demás entran en http://<ip-del-portátil>:
 - **Borrar solo las llamadas**: antes de cada ensayo. Conserva a los guías apuntados y les devuelve sus huecos.
 - **Precalentar briefs**: genera y guarda con Claude el brief de cada protagonista × ruta × guía ofrecido. Hacerlo una vez, cuando ya se hayan apuntado los guías.
 - **Añadir dos guías de prueba (sintéticas)**.
+- **Gasto de Claude**: estimado con el uso de cada respuesta (Opus 5.5: 4 USD por millón de tokens de entrada, 20 de salida). A 95 de 100 USD la app deja de llamar a Claude y usa la plantilla. El tope se cambia con `CLAUDE_SPEND_LIMIT_USD`. El límite real lo pone el límite de gasto del espacio de trabajo en la Console.
 - **Borrar todo**: también a los guías reales; pide escribir BORRAR.
 
 ## Comprobaciones
