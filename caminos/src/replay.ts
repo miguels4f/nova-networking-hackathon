@@ -31,17 +31,20 @@ export const replayFetch: typeof fetch = async (input, init) => {
     return new Response(saved.body, { status: 200, headers: { "content-type": saved.contentType } });
   }
   const max = Number(process.env.DEMO_REPLAY_MAX) || 1500;
-  // Calls in flight count against the cap too (one server process on Railway), and at most 8 at a time.
-  if (!recording() || inFlight >= 8 || (await countReplays().catch(() => max)) + inFlight >= max) {
+  const miss = () => {
     stats.misses++;
     console.warn(`[caminos] demo: no recorded Claude answer (${key.slice(0, 8)}), using the fallback`);
     return new Response(JSON.stringify({ type: "error", error: { type: "invalid_request_error", message: "demo: no recorded answer" } }), {
       status: 400,
       headers: { "content-type": "application/json" },
     });
-  }
+  };
+  // Reserve a slot before any await (one server process on Railway): at most 8 calls in flight, and calls in
+  // flight count against the cap too.
+  if (!recording() || inFlight >= 8) return miss();
   inFlight++;
   try {
+    if ((await countReplays().catch(() => max)) + inFlight > max) return miss();
     const res = await fetch(input, init);
     if (!res.ok) return res;
     const text = await res.text();
