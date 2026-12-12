@@ -27,7 +27,19 @@ export function setSharedDb(db: Db | undefined): void {
 
 const TTL_MS = 60_000;
 const DOWN_MS = 30_000; // after a failed read the app uses its fallback for this long without asking the database again
-const MIN_POOL = 1; // a pool with fewer mentors than this is treated as not filled yet
+/** Fewer complete mentors than this: the pool is not filled yet, the kit serves the demo (POOL_MIN_MENTORS, default 20). */
+const minPool = () => Number(process.env.POOL_MIN_MENTORS ?? 20);
+const READ_TIMEOUT_MS = 3_000; // a database that accepts the connection and then hangs must not hang the seeker
+const NAME_TIMEOUT_MS = 2_000;
+
+/** Rejects after `ms`, so a hanging database turns into the fallback instead of a hanging request. */
+export function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(Object.assign(new Error("pool read timed out"), { code: "POOL_TIMEOUT" })), ms);
+  });
+  return Promise.race([p, timeout]).finally(() => clearTimeout(timer));
+}
 
 type Entry = { at: number; mentors: Mentor[] };
 let cache: Entry | undefined;
@@ -104,8 +116,8 @@ export async function warmMentors(): Promise<void> {
 export async function appMentors(fallback: Mentor[]): Promise<Mentor[]> {
   if (process.env.POOL_DISABLED === "1" || Date.now() < downUntil) return fallback;
   try {
-    const mentors = (await mentorsForApp()).filter((m) => !m.optedOut);
-    if (mentors.length < MIN_POOL) {
+    const mentors = (await withTimeout(mentorsForApp(), READ_TIMEOUT_MS)).filter((m) => !m.optedOut);
+    if (mentors.length < minPool()) {
       warnOnce("[pool] the pool has no mentors yet: using the kit as the fallback");
       return fallback;
     }
@@ -124,6 +136,11 @@ export async function appMentors(fallback: Mentor[]): Promise<Mentor[]> {
  * who did not sign up appear only as counts. Opted-out people: null.
  */
 export async function displayName(id: string): Promise<string | null> {
+  if (Date.now() < downUntil) throw Object.assign(new Error("pool is down"), { code: "POOL_DOWN" }); // caminos shows the neutral label
+  return withTimeout(readDisplayName(id), NAME_TIMEOUT_MS);
+}
+
+async function readDisplayName(id: string): Promise<string | null> {
   const db = await sharedDb();
   if (await personOptedOut(db, id)) return null;
   let name: unknown = null;

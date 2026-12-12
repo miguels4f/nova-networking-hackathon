@@ -111,6 +111,8 @@ no call without a booked time, and no call to a phone that came from a list.
   page up to 10 minutes before it. To rehearse on any day, pin the clock instead:
   `POOL_NOW=2026-12-14T08:55:00+01:00` with the 09:00 slot. The booking page must offer
   `proposeSlots()` through the same env, not a hard-coded list.
+- `POOL_MIN_MENTORS` (default 20): the app keeps using the kit until the pool holds at least this many complete
+  mentors. Mentor reads give up after 3 s and names after 2 s, so a hanging database falls back to the kit.
 - **After the call**: the same path as before: `finishEnrichment`, the mentor confirms the card with
   `confirmEnrichment`, and the person moves from C to B or ready.
 - Phones never reach Claude: `enrich.ts` payloads hold no contacts, `redactContact` runs on every

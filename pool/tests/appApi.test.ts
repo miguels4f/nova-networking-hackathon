@@ -118,6 +118,7 @@ dbDescribe("mentorsForApp keeps serving while it refreshes", () => {
 
 dbDescribe("appMentors: the pool, or the fallback when the pool cannot serve", () => {
   const kit = [{ id: "R001" }] as never[];
+  beforeEach(() => vi.stubEnv("POOL_MIN_MENTORS", "1")); // these tests use pools of one or two mentors
 
   it("the pool's mentors when it has any; people who opted out are left out", async () => {
     const db = await memdb();
@@ -170,3 +171,50 @@ dbDescribe("appMentors: the pool, or the fallback when the pool cannot serve", (
     expect(state.reads).toBe(reads);
   });
 });
+
+dbDescribe("the app never waits on a sick database", () => {
+  const kit = [{ id: "R001" }] as never[];
+
+  it("fewer complete mentors than POOL_MIN_MENTORS (default 20) gives the kit", async () => {
+    const db = await memdb();
+    setSharedDb(db);
+    await importRows(db, [mentorRow("A"), mentorRow("B", { emails: ["b@example.com"] })]);
+    expect(await appMentors(kit)).toBe(kit);
+    vi.stubEnv("POOL_MIN_MENTORS", "2");
+    forgetMentors();
+    expect(await appMentors(kit)).toHaveLength(2);
+  });
+
+  it("a database that accepts the connection and then hangs gives the kit after the timeout, then is skipped", async () => {
+    const db = await memdb();
+    const never = () => new Promise<never>(() => {});
+    setSharedDb({ ...db, all: never, get: never } as unknown as Db);
+    const t0 = Date.now();
+    expect(await appMentors(kit)).toBe(kit);
+    expect(Date.now() - t0).toBeLessThan(5_000);
+    const t1 = Date.now();
+    expect(await appMentors(kit)).toBe(kit); // marked down: no second wait
+    expect(Date.now() - t1).toBeLessThan(100);
+    await expect(displayName("p_x")).rejects.toThrow(); // caminos shows the neutral label
+  });
+
+  it("displayName gives up after its timeout", async () => {
+    const db = await memdb();
+    const never = () => new Promise<never>(() => {});
+    setSharedDb({ ...db, all: never, get: never } as unknown as Db);
+    const t0 = Date.now();
+    await expect(displayName("p_x")).rejects.toThrow(/timed out/);
+    expect(Date.now() - t0).toBeLessThan(4_000);
+  });
+});
+
+describe("handleMentor without a database", () => {
+  it("steps aside, so the app answers its own 404", async () => {
+    vi.stubEnv("DATABASE_URL", "");
+    const { handleMentor } = await import("../src/web");
+    const res = { headersSent: false, writeHead: vi.fn(), end: vi.fn(), setHeader: vi.fn() };
+    expect(await handleMentor({ url: "/mentor/abc", method: "GET", headers: {} } as never, res as never)).toBe(false);
+    expect(res.writeHead).not.toHaveBeenCalled();
+  });
+});
+

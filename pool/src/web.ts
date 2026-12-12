@@ -406,6 +406,8 @@ export async function handleMentor(req: Req, res: Res, db?: Db): Promise<boolean
     return false;
   }
   if (!url.pathname.startsWith(PREFIX)) return false;
+  // No database configured (caminos on the kit only): the mentor pages do not exist, the app answers its own 404.
+  if (!db && !process.env.DATABASE_URL) return false;
   try {
     await route(req, res, db ?? (await sharedDb()), url);
   } catch (err) {
