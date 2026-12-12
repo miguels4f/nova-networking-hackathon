@@ -52,3 +52,20 @@ describe("claude module", () => {
     await expect(askJson("bulk", "sys", { email: "a@b.co" }, {})).rejects.toThrow(/Refusing/);
   });
 });
+
+describe("claude cache", () => {
+  it("treats a missing or corrupt cache file as a miss instead of throwing", async () => {
+    const fs = await import("node:fs");
+    const os = await import("node:os");
+    const path = await import("node:path");
+    const { cached } = await import("../src/claude");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pool-cache-"));
+    const bad = path.join(dir, "bulk-corrupt.json");
+    fs.writeFileSync(bad, "{half");
+    expect(cached(bad)).toBeUndefined();
+    expect(cached(path.join(dir, "missing.json"))).toBeUndefined();
+    const good = path.join(dir, "bulk-good.json");
+    fs.writeFileSync(good, JSON.stringify({ ok: 1 }));
+    expect(cached(good)).toEqual({ ok: 1 });
+  });
+});

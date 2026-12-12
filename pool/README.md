@@ -206,6 +206,10 @@ All in `.env.local` at the repo root (git-ignored; the CLI loads it):
   pool works on raw values.
 - `POOL_SECRET`: any long random string for opt-out hashing; the same value on every laptop that
   shares a store.
+- Optional paths and clock: `POOL_DB` (the store, default `data/pool/pool.sqlite`), `POOL_CACHE`
+  (default `data/cache/pool/`), `KIT_DIR` (default `data/kit_hackathon_networking/json`), `POOL_NOW`
+  (pins the clock for tests and rehearsals), `POOL_CALL_WEEKENDS=1` (weekend call slots, for the
+  Sunday demo).
 - `FLUX_API_KEY`: Pablo's flux.ai key, available to the team if a feature needs it (ask Pablo for it
   privately). The pool does not use it, and profile data may not be sent to it without the team's
   agreement.

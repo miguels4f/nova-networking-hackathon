@@ -22,8 +22,14 @@ export const hasKey = (): boolean => !!process.env.ANTHROPIC_API_KEY;
 const cacheDir = () => process.env.POOL_CACHE ?? path.join(DATA_DIR, "cache", "pool");
 const hash = (x: unknown) => crypto.createHash("sha256").update(JSON.stringify(x)).digest("hex").slice(0, 16);
 
-function cached<T>(file: string): T | undefined {
-  return fs.existsSync(file) ? (JSON.parse(fs.readFileSync(file, "utf8")) as T) : undefined;
+/** A missing, corrupt or half-written cache file is a miss: the call runs again and rewrites it. */
+export function cached<T>(file: string): T | undefined {
+  if (!fs.existsSync(file)) return undefined;
+  try {
+    return JSON.parse(fs.readFileSync(file, "utf8")) as T;
+  } catch {
+    return undefined;
+  }
 }
 
 function store(file: string, value: unknown): void {
