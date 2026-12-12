@@ -381,7 +381,7 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
     if (r.done && missing.length && !end) {
       r = { ...r, done: false, reply: "Before I look for people for you, one more thing. " + askForMissing(profile) };
       turns[turns.length - 1] = { role: "agent", text: r.reply };
-    } else if (!r.done && !missing.length && missingFields(prior).length) {
+    } else if (!r.done && !missing.length && missingFields(prior).length && history.some((t) => t.role === "seeker")) {
       // The profile became complete in this conversation: the agent wraps up instead of asking more (short demo interview).
       r = { ...r, done: true, reply: wrapUp(r.reply) };
       turns[turns.length - 1] = { role: "agent", text: r.reply };

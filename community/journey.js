@@ -169,7 +169,7 @@ async function rjStartFeedback(mentorId) {
     return
   }
   rtSay('seeker', 'I had the chat.')
-  rjFeedbackTurn(false)
+  rjFeedbackTurn(saved.filter((t) => t.role === 'seeker').length >= 3) // three answers already saved: close now
 }
 async function rjFeedbackTurn(end) {
   const fb = rt.fb
