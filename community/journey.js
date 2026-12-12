@@ -106,7 +106,7 @@ async function rjApprove(mentorId) {
     const out = await rtPost('/api/schedule', { requestId: r.requestId, when })
     if (out.ok) {
       Object.assign(r, { status: 'scheduled', slots: [], scheduledFor: out.scheduledFor, meetingUrl: out.meetingUrl })
-      rtSay('agent', `You’re booked with ${r.firstName} for ${rjWhen(out.scheduledFor)} (Madrid time). You’ll each get an email with the time and the link. When you’ve had the chat, come back and tell me how it went.`)
+      rtSay('agent', `You’re booked with ${r.firstName} for ${rjWhen(out.scheduledFor)} (Madrid time). ${rt.auth?.account?.demo ? 'Demo mode: no email is sent.' : 'You’ll each get an email with the time and the link.'} When you’ve had the chat, come back and tell me how it went.`)
     } else if (out.reason === 'already_scheduled') refresh = true
     else if (out.reason === 'not_found' || out.reason === 'unavailable') rt.gone[mentorId] = true
     else if (out.reason === 'bad_slot') {
@@ -147,6 +147,15 @@ function rjItem(x) {
     </div></div>`
   }
   if (x.kind === 'analysis') return rjAnalysisCard(x.mentorId)
+  if (x.kind === 'demoYes') {
+    // Demo mode (demo accounts only): the request never left the app, so the presenter plays the mentor's yes.
+    if (rjReq(x.mentorId)) return '' // already answered: the meeting card took over
+    return `<div class="rtBlock"><div class="panel rtCard rtDemo">
+      <span class="badge">Demo mode</span>
+      <p class="fine">In real life this person gets the agent’s email and answers when they can. Nothing was sent: play their answer.</p>
+      ${action('rjDemoYes:' + x.mentorId, 'Simulate the mentor’s yes', 'check')}
+    </div></div>`
+  }
   return null
 }
 // A mentor said yes and offered times: the seeker approves one (that is what shares their name and email).
@@ -344,6 +353,11 @@ function rjAction(act, id) {
       return true
     case 'rjDone':
       if (!rt.busy && rt.fb) rjFeedbackTurn(true)
+      return true
+    case 'rjDemoYes':
+      rtPost('/api/demo/accept', { mentorId: id })
+        .then((v) => rjApply(v, true))
+        .catch((e) => notify('Could not simulate it: ' + e.message))
       return true
     case 'rjApprove':
       rjApprove(id)

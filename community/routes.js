@@ -692,6 +692,7 @@ async function rtConfirm(id) {
     rt.sentTo[id] = true
     sheet.close()
     rtSay('agent', (r.ok && r.message) || RT_SENT)
+    if (r.ok && rt.auth?.account?.demo) rtSay('agent', '', { kind: 'demoYes', mentorId: id }) // demo mode: stand in for the mentor
   } else {
     sheet.close()
     rtSay('agent', r.reason === 'seeker_cap' ? RT_CAP : "This person can't take requests right now. Try someone else on this route.")
