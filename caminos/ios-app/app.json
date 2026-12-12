@@ -18,6 +18,11 @@
         "NSMicrophoneUsageDescription": "Caminos usa el micrófono para la entrevista por voz y las videollamadas con tu mentor.",
         "NSCameraUsageDescription": "Caminos usa la cámara para que tu mentor pueda verte durante una videollamada."
       }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "ee245d60-3488-46c1-a531-9c905f1bddd8"
+      }
     }
   }
 }
