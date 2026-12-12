@@ -17,6 +17,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   delete process.env.DEMO_REPLAY;
+  delete process.env.DEMO_REPLAY_MAX;
 });
 
 test("a real account calls the API as usual", async () => {
@@ -40,5 +41,12 @@ test("by default the answer is recorded the first time, then replayed without th
   // With DEMO_REPLAY=only a different request is a miss and costs nothing.
   process.env.DEMO_REPLAY = "only";
   expect((await inDemo(true, () => replayFetch(url, init("other")))).status).toBe(400);
+  expect(real).toHaveBeenCalledTimes(1);
+});
+
+test("recording stops at DEMO_REPLAY_MAX: past it a demo miss costs nothing", async () => {
+  process.env.DEMO_REPLAY_MAX = "1";
+  await inDemo(true, () => replayFetch(url, init("first")));
+  expect((await inDemo(true, () => replayFetch(url, init("second")))).status).toBe(400);
   expect(real).toHaveBeenCalledTimes(1);
 });

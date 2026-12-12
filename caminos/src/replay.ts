@@ -3,11 +3,12 @@
 // recorded answers and replayed. The first time a request is seen, Claude answers it and the answer is kept,
 // so each demo answer is paid once (decided by Miguel, Sat 12 Dec). With DEMO_REPLAY=only nothing is ever
 // recorded: a miss fails at once (HTTP 400, no retry) and the route uses its usual fallback (the fixed
-// script, the rules order, the template), so nothing is billed.
+// script, the rules order, the template), so nothing is billed. Demo sign-in is public, so recording stops
+// at DEMO_REPLAY_MAX answers (default 1500): past it, demo misses also fail closed and cost nothing.
 // Real (Google) accounts are untouched: outside a demo scope this is the plain fetch.
 import { AsyncLocalStorage } from "node:async_hooks";
 import crypto from "node:crypto";
-import { getReplay, putReplay } from "./store";
+import { countReplays, getReplay, putReplay } from "./store";
 
 const scope = new AsyncLocalStorage<boolean>();
 
@@ -28,7 +29,8 @@ export const replayFetch: typeof fetch = async (input, init) => {
     stats.hits++;
     return new Response(saved.body, { status: 200, headers: { "content-type": saved.contentType } });
   }
-  if (!recording()) {
+  const max = Number(process.env.DEMO_REPLAY_MAX) || 1500;
+  if (!recording() || (await countReplays().catch(() => max)) >= max) {
     stats.misses++;
     console.warn(`[caminos] demo: no recorded Claude answer (${key.slice(0, 8)}), using the fallback`);
     return new Response(JSON.stringify({ type: "error", error: { type: "invalid_request_error", message: "demo: no recorded answer" } }), {
