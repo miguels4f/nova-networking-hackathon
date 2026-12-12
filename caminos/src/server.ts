@@ -54,7 +54,9 @@ async function body(req: http.IncomingMessage): Promise<any> {
     raw += chunk;
     if (raw.length > 100_000) throw new BadRequest("body too large");
   }
-  return raw ? JSON.parse(raw) : {};
+  const parsed = raw ? JSON.parse(raw) : {};
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new BadRequest("body must be a JSON object");
+  return parsed;
 }
 
 function send(res: http.ServerResponse, status: number, data: unknown, type = "application/json") {

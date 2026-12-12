@@ -35,8 +35,10 @@ their sessions. Both return a session token (HMAC, 7 days; secret `SESSION_SECRE
 and `/api/seeker` and `/api/turn` take the seeker id only from that token. "Salir" signs out.
 
 Google client id: Google Cloud console > APIs & Services > Credentials > Create credentials > OAuth client ID >
-Web application; Authorised JavaScript origins: `http://localhost:5173` (and `http://localhost`). Put it in the
-repo root `.env.local` as `GOOGLE_CLIENT_ID=...` and restart `npm run dev`.
+Web application; Authorised JavaScript origins: `http://localhost:5173` and `http://localhost`. Put it in the
+repo root `.env.local` as `GOOGLE_CLIENT_ID=...` and restart `npm run dev`. Open the app at `http://localhost:5173`,
+not `127.0.0.1` (Google checks the origin). The demo button stays available on the server on purpose: it is the
+fallback when Google's script does not load (venue wifi).
 
 ## Intake interview (part 1 of IDEA.md, the step before Caminos)
 
