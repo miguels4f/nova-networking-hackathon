@@ -14,6 +14,7 @@ import { AskScreen } from "./screens/routes/AskScreen";
 import { CallScreen } from "./screens/call/CallScreen";
 import { PrepScreen } from "./screens/call/PrepScreen";
 import { FeedbackScreen } from "./screens/call/FeedbackScreen";
+import { LiveCallScreen } from "./screens/call/LiveCallScreen";
 
 function screenView(s: Screen) {
   switch (s.name) {
@@ -26,6 +27,7 @@ function screenView(s: Screen) {
     case "call": return <CallScreen requestId={s.requestId} />;
     case "prep": return <PrepScreen requestId={s.requestId} />;
     case "feedback": return <FeedbackScreen requestId={s.requestId} />;
+    case "live": return <LiveCallScreen requestId={s.requestId} />;
   }
 }
 

@@ -7,7 +7,7 @@
   --accent:#003594; --on-accent:#ffffff; --accent-ink:#003594; --accent-soft:#eef3fc;
   --brand:#ffb81c; --on-brand:#141b2d;
   --ok-bg:#e6f4ea; --ok-ink:#1e6b34; --risk-bg:#fdecea; --risk-ink:#a4123f; --on-risk:#ffffff;
-  --call-bg:#000000; --on-call:#ffffff;
+  --call-bg:#040404; --on-call:#ffffff; /* Jitsi's call background */
   --font-body:-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
   --font-head:Georgia, "New York", "Times New Roman", serif; --head-weight:400;
   --fs-xs:12px; --fs-s:14px; --fs-m:16px; --fs-l:20px; --fs-xl:28px; --fs-xxl:36px;
@@ -138,7 +138,8 @@ button:disabled { opacity:.45; cursor:default; }
 .rating input:focus-visible + span, .choice input:focus-visible + span { box-shadow:var(--focus); }
 .choice { display:flex; gap:var(--s2); }
 
-/* Live call (/charla/<id>/llamada): Jitsi in an iframe under a Routes bar; the Routes mark covers Jitsi's logo. */
+/* Live call (/charla/<id>/llamada): Jitsi in an iframe under a Routes bar; a plain box the colour of Jitsi's
+   background covers Jitsi's logo. */
 .live { position:fixed; inset:0; background:var(--call-bg); }
 .live .bar-top { position:absolute; top:0; left:0; right:0; height:56px; display:flex; align-items:center; gap:var(--s3); padding:0 var(--s4); background:var(--top-bg); border-bottom:1px solid var(--line); z-index:3; }
 .live .bar-top .title { display:flex; align-items:center; gap:var(--s2); font:var(--head-weight) var(--fs-l)/1 var(--font-head); }
@@ -146,7 +147,5 @@ button:disabled { opacity:.45; cursor:default; }
 .live .leave { background:var(--risk-ink); border-color:var(--risk-ink); color:var(--on-risk); }
 .live .leave:hover { background:var(--risk-ink); filter:brightness(1.1); }
 .live .frame { position:absolute; top:56px; left:0; right:0; bottom:0; }
-.live .cover { position:absolute; top:56px; left:0; width:180px; height:80px; z-index:2; background:var(--call-bg); color:var(--on-call);
-  display:flex; align-items:center; gap:var(--s2); padding-left:var(--s5); font:var(--head-weight) 18px/1 var(--font-head); }
-.live .cover .avatar { width:24px; height:24px; font-size:13px; }
+.live .cover { position:absolute; top:56px; left:0; width:140px; height:72px; z-index:2; background:var(--call-bg); } /* plain box, no text (Mario, 12 Dec) */
 .live .status { position:absolute; top:56px; left:0; right:0; bottom:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:var(--s3); padding:var(--s5); color:var(--on-call); text-align:center; z-index:1; }

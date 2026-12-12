@@ -24,7 +24,8 @@ export function CallScreen({ requestId }: { requestId: string }) {
                 <When when={whenText(c.when)} role={m.mentorRole} />
                 <div className="btns">
                   <button type="button" className="primary" onClick={() => go({ name: "prep", requestId })}>Preparar la llamada</button>
-                  <a className="btn" href={c.jitsi} target="_blank" rel="noopener">Entrar a la llamada</a>
+                  {/* Decision 672: the call opens inside Routes, on its own screen. */}
+                  <button type="button" onClick={() => go({ name: "live", requestId })}>Entrar a la llamada</button>
                   <a className="btn" href={c.calendar} target="_blank" rel="noopener">Añadir a Google Calendar</a>
                 </div>
                 <p className="note">La llamada es en Jitsi: sin cuenta y sin instalar nada.</p>

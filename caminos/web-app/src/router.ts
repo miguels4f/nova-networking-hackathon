@@ -11,7 +11,8 @@ export type Screen =
   | { name: "ask"; question?: string } //                      /preguntar  (question is not in the path)
   | { name: "call"; requestId: string } //                     /charla/<requestId>          (S1)
   | { name: "prep"; requestId: string } //                     /charla/<requestId>/preparar (S2)
-  | { name: "feedback"; requestId: string }; //                /charla/<requestId>/valoracion (S3)
+  | { name: "feedback"; requestId: string } //                 /charla/<requestId>/valoracion (S3)
+  | { name: "live"; requestId: string }; //                    /charla/<requestId>/llamada (Jitsi inside Routes)
 
 const enc = encodeURIComponent;
 
@@ -26,6 +27,7 @@ export function screenToPath(s: Screen): string {
     case "call": return `/charla/${enc(s.requestId)}`;
     case "prep": return `/charla/${enc(s.requestId)}/preparar`;
     case "feedback": return `/charla/${enc(s.requestId)}/valoracion`;
+    case "live": return `/charla/${enc(s.requestId)}/llamada`;
   }
 }
 
@@ -43,6 +45,7 @@ export function pathToScreen(pathname: string): Screen {
   if (a === "charla" && b) {
     if (c === "preparar") return { name: "prep", requestId: b };
     if (c === "valoracion") return { name: "feedback", requestId: b };
+    if (c === "llamada") return { name: "live", requestId: b };
     return { name: "call", requestId: b };
   }
   return { name: "interview" };
