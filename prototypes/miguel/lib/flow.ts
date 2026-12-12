@@ -196,7 +196,7 @@ export async function book(input: {
     if (dup) return { ok: true, request: dup };
   }
   if (!input.approved) return { ok: false, error: "Revisa la pregunta y confirma que la envías tú." };
-  const question = input.question.trim();
+  const question = input.question.trim().slice(0, 500);
   if (question.length < 10) return { ok: false, error: "La pregunta es demasiado corta." };
 
   const guide = getGuide(input.guideId);

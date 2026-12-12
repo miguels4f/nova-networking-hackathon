@@ -10,7 +10,8 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const start = new Date(r.slotStart);
   const end = new Date(start.getTime() + r.durationMin * 60_000);
   const guide = getGuide(r.guideId)?.firstName ?? "tu guía";
-  const text = (s: string) => s.replace(/[\;,]/g, (c) => `\\${c}`).replace(/\n/g, "\\n");
+  // RFC 5545 escaping; any line break becomes a literal \n so the text cannot add lines.
+  const text = (s: string) => s.replace(/[\\;,]/g, (c) => `\\${c}`).replace(/\r\n|\r|\n/g, "\\n");
   const ics = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",

@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { leaveAsGuide } from "@/app/actions";
 import { GuideChip } from "@/components/Chip";
+import { isMyGuide } from "@/lib/admin";
 import { SubmitButton } from "@/components/SubmitButton";
 import { getGuide } from "@/lib/flow";
 import { when, windowLabel } from "@/lib/format";
@@ -31,7 +32,7 @@ export default async function GuiaAgenda({ params }: { params: Promise<{ id: str
         {g.jump}. Huecos: {g.windows.map(windowLabel).join(", ")}. Tope: {g.capPerMonth} al mes ({thisMonth} de{" "}
         {g.capPerMonth} usadas este mes).
       </p>
-      {g.kind !== "kit" && (
+      {g.kind !== "kit" && (await isMyGuide(g.id)) && (
         <form action={leaveAsGuide}>
           <input type="hidden" name="guideId" value={g.id} />
           <p>

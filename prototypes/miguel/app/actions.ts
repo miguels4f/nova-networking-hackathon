@@ -1,7 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import { requireAdmin, unlockAdmin } from "@/lib/admin";
+import { isMyGuide, rememberMyGuide, requireAdmin, unlockAdmin } from "@/lib/admin";
 import {
   addGuide,
   book,
@@ -36,11 +36,14 @@ export async function joinAsGuide(form: FormData) {
   } catch (e) {
     redirect(`/guia?error=${encodeURIComponent((e as Error).message)}`);
   }
+  await rememberMyGuide(id);
   redirect(`/guia/${id}`);
 }
 
 export async function leaveAsGuide(form: FormData) {
-  removeGuide(str(form, "guideId"));
+  const id = str(form, "guideId");
+  if (!(await isMyGuide(id))) redirect(`/guia/${id}`);
+  removeGuide(id);
   redirect("/guia?borrado=1");
 }
 

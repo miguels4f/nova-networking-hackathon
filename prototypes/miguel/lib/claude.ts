@@ -14,6 +14,8 @@ const EFFORT = "medium" as const;
 const MAX_TOKENS = 16_000;
 // A demo on venue wifi must not hang: fail fast to the template instead.
 const CLIENT_OPTIONS = { timeout: 20_000, maxRetries: 1 };
+// The follow-up renders right after "Me ayudó": shorter wait, no retry, the template is fine.
+const FOLLOW_UP_OPTIONS = { timeout: 12_000, maxRetries: 0 };
 
 const BriefSchema = z.object({
   en_comun: z.array(z.string()).describe("2 o 3 cosas concretas que comparten, sacadas solo de los datos"),
@@ -144,7 +146,7 @@ export function templateFollowUp(input: FollowUpInput): FollowUp {
 
 export async function generateFollowUp(input: FollowUpInput): Promise<FollowUp> {
   try {
-    const client = new Anthropic(CLIENT_OPTIONS);
+    const client = new Anthropic(FOLLOW_UP_OPTIONS);
     const res = await client.messages.parse({
       model: MODEL,
       max_tokens: MAX_TOKENS,

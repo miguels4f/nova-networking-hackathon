@@ -1,6 +1,6 @@
 import { prewarmBriefs, resetCallsOnly, resetDemo, seedTestGuides, unlock } from "@/app/actions";
 import { SubmitButton } from "@/components/SubmitButton";
-import { adminNeedsToken, isAdmin } from "@/lib/admin";
+import { adminEnabled, isAdmin } from "@/lib/admin";
 import { chainStats } from "@/lib/flow";
 
 export const dynamic = "force-dynamic";
@@ -20,7 +20,7 @@ export default async function AdminPage({ searchParams }: Props) {
     return (
       <>
         <h1>Preparar la demo</h1>
-        {adminNeedsToken() ? (
+        {adminEnabled() ? (
           <form action={unlock}>
             {error === "token" && <p className="error">Código incorrecto.</p>}
             <label className="field">
@@ -30,7 +30,9 @@ export default async function AdminPage({ searchParams }: Props) {
             <button type="submit">Entrar</button>
           </form>
         ) : (
-          <p className="card">Esta página solo funciona desde el portátil de la demo (localhost).</p>
+          <p className="card">
+            /admin está apagado. Pon <code>ADMIN_TOKEN=…</code> en <code>prototypes/miguel/.env.local</code> y reinicia.
+          </p>
         )}
       </>
     );

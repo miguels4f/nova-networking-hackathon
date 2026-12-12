@@ -29,11 +29,11 @@ Sin credenciales de Claude la app funciona igual: el brief sale de una plantilla
 ### En la red del local (para que la gente se apunte desde el móvil)
 
 ```bash
-echo "ADMIN_TOKEN=<un código que solo sepa quien presenta>" >> .env.local
+echo "ADMIN_TOKEN=<un código largo que solo sepa quien presenta>" >> .env.local
 npm run dev -- -H 0.0.0.0      # los demás entran en http://<ip-del-portátil>:3000/guia
 ```
 
-`/admin` solo funciona desde el propio portátil (localhost). Si hay `ADMIN_TOKEN`, pide ese código una vez, también en localhost.
+`/admin` necesita `ADMIN_TOKEN`: lo pide una vez y lo recuerda en ese navegador. Sin `ADMIN_TOKEN`, `/admin` está apagado. «Borrarme» solo funciona desde el móvil con el que el guía se apuntó.
 
 ### /admin
 
