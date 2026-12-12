@@ -105,7 +105,8 @@ async function loadSeeker(sid: string) {
   if (st.sessionId === sid) set({ loading: false, loaded: true });
   // No «Empezar» button (style A, decision 670): a new seeker without natural voice gets the first question
   // at once. With voice the seeker picks: «Hablar con el agente» or type. A returning seeker answers the greeting.
-  if (st.sessionId === sid && !st.returning && !st.note && !voice) start();
+  // The agent's first turn greets too, so the local greeting goes: one greeting, not two.
+  if (st.sessionId === sid && !st.returning && !st.note && !voice) { set({ greeting: null }); start(); }
 }
 
 /** The interview is over: show the routes (old explore()). The routes are searched again for the new profile. */
