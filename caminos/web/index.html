@@ -104,6 +104,13 @@
   .who { display:flex; align-items:center; gap:8px; font-size:14px; color:var(--grey); margin:0 0 16px; }
   .who .dot { width:24px; height:24px; border-radius:50%; background:var(--tint); color:var(--blue); display:flex; align-items:center; justify-content:center; font-weight:600; font-size:13px; flex:none; }
   .who button { margin-left:auto; padding:8px 12px; font-size:14px; }
+  /* The call with a mentor who accepted (S1 card, S2 brief, S3 feedback). */
+  .meet .btns { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
+  .meet a.btn { display:inline-flex; align-items:center; padding:9px 14px; border-radius:25px; background:#fff; border:1px solid var(--line); color:var(--blue); font-weight:600; font-size:14px; text-decoration:none; }
+  .meet .prep { margin-top:12px; } .meet .prep b { display:block; font-size:13px; color:var(--grey); margin-top:8px; }
+  .meet form { margin-top:12px; border-top:1px solid #d5e1fc; padding-top:10px; font-size:14px; }
+  .meet form label { margin-right:10px; white-space:nowrap; } .meet form p { margin:8px 0 4px; }
+  .meet form input[type=text] { width:100%; margin-top:4px; }
 </style>
 </head>
 <body>
@@ -509,7 +516,58 @@ async function loadSeeker() {
       ? `Hola de nuevo. Hemos hablado ${n} ${n === 1 ? "vez" : "veces"} y me acuerdo de lo que me contaste. ¿Seguimos hablando, o prefieres ver ya tus caminos?`
       : "Hola, soy tu agente de Routes. Te haré unas preguntas, sin prisa, para conocerte. Después te enseño los caminos reales de gente que empezó donde estás tú, y con quién hablar. Puedes preguntarme cualquier duda por el camino.");
   } catch (e) { fail(e); }
+  showMeetings();
 }
+
+// --- Calls with mentors who accepted (pool/src/meetings.ts). Declines never reach this page. ---
+const whenText = (iso) => new Date(iso).toLocaleString("es-ES", { timeZone: "Europe/Madrid", weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+function prepHtml(p) {
+  return `<b>Qué contar de ti</b>${esc(p.about)}<b>3 preguntas</b><ol>${p.questions.map((q) => `<li>${esc(q)}</li>`).join("")}</ol>
+    <span class="note">${p.by === "claude" ? "Escrito por el agente con tu entrevista y su perfil." : "Plantilla del agente con tu entrevista y su perfil."}</span>`;
+}
+function meetingCard(m) {
+  const c = m.call;
+  if (!c) return `<div class="card meet"><div class="k">Charla aceptada</div><h3>${esc(m.mentorName)} ha aceptado hablar contigo</h3><div class="k">Está eligiendo la hora. Te la enseñamos aquí.</div></div>`;
+  const after = c.feedbackGiven ? `<p class="note">Gracias por contarnos qué tal fue.</p>`
+    : c.feedbackOpen ? `<form class="fbForm" data-id="${esc(m.requestId)}">
+        <p><b>¿Qué tal fue? (1 a 5)</b></p>${[1, 2, 3, 4, 5].map((n) => `<label><input type="radio" name="rating" value="${n}" required> ${n}</label>`).join("")}
+        <p><b>¿Qué has aprendido?</b> (una línea)</p><input type="text" name="learned" maxlength="200">
+        <p><b>¿Quieres una segunda charla?</b></p><label><input type="radio" name="secondTalk" value="yes" required> Sí</label><label><input type="radio" name="secondTalk" value="no"> No</label>
+        <div class="btns"><button class="primary" type="submit">Enviar</button></div></form>` : "";
+  return `<div class="card meet"><div class="k">Charla reservada</div>
+    <h3>${esc(m.mentorName)} ha aceptado hablar contigo</h3>
+    <div>${esc(whenText(c.when))} (30 min)</div>${m.mentorRole ? `<div class="k">${esc(m.mentorRole)}</div>` : ""}
+    <div class="btns">${c.prep ? "" : `<button class="primary prepBtn" data-id="${esc(m.requestId)}">Preparar la llamada</button>`}
+      <a class="btn" href="${esc(c.jitsi)}" target="_blank" rel="noopener">Entrar a la llamada</a>
+      <a class="btn" href="${esc(c.calendar)}" target="_blank" rel="noopener">Añadir a Google Calendar</a></div>
+    <div class="prep">${c.prep ? prepHtml(c.prep) : ""}</div>${after}</div>`;
+}
+async function showMeetings() {
+  let r;
+  try { r = await post("/api/meetings", {}); } catch { return; } // the chat works without it
+  document.querySelectorAll(".rich.meetings").forEach((d) => d.remove());
+  if (!r.meetings.length) return;
+  addRich(r.meetings.map(meetingCard).join("")).classList.add("meetings");
+}
+$("chat").addEventListener("click", async (ev) => {
+  const btn = ev.target.closest(".prepBtn");
+  if (!btn) return;
+  const out = btn.closest(".meet").querySelector(".prep");
+  btn.disabled = true; out.innerHTML = '<p class="note">El agente prepara tu llamada…</p>';
+  try { out.innerHTML = prepHtml(await post("/api/meetings/prep", { requestId: btn.dataset.id })); btn.remove(); }
+  catch (e) { out.innerHTML = ""; btn.disabled = false; fail(e); }
+});
+$("chat").addEventListener("submit", async (ev) => {
+  const f = ev.target.closest(".fbForm");
+  if (!f) return;
+  ev.preventDefault();
+  const d = new FormData(f);
+  f.querySelector("button").disabled = true;
+  try {
+    await post("/api/meetings/feedback", { requestId: f.dataset.id, rating: Number(d.get("rating")), learned: d.get("learned") || "", secondTalk: d.get("secondTalk") });
+    f.outerHTML = '<p class="note">Gracias por contarnos qué tal fue.</p>';
+  } catch (e) { f.querySelector("button").disabled = false; fail(e); }
+});
 $("send").onclick = answer;
 $("text").onkeydown = (e) => { if (e.key === "Enter") answer(); };
 $("mic").onclick = listen;

@@ -11,6 +11,9 @@
 //   POST /api/mentors  { intake, destination, bridge?, claude? }  -> mentors with grounded reasons
 //   POST /api/draft    { intake, destination, bridge?, mentorId, reasons? } -> intro email draft (nothing is sent)
 //   POST /api/ask      { question, history?, intake?, routes? }  -> side guide answer about careers
+//   POST /api/meetings                                           -> the seeker's accepted requests and booked calls (never declines)
+//   POST /api/meetings/prep     { requestId }                    -> the brief for one call (Claude, or the template; stored once)
+//   POST /api/meetings/feedback { requestId, rating, learned, secondTalk } -> the seeker's feedback after the call
 //   POST /api/voice/start { seekerId }                           -> signed URL for an ElevenLabs voice call
 //   POST /api/voice/turns { seekerId, sessionId, history, end? } -> transcript saved + profile extracted
 import fs from "node:fs";
@@ -18,9 +21,10 @@ import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { discover, kitMentors, kitProfile, matchMentors, scoreMentor } from "./index";
-import { appMentors, displayName, handleMentor, warmMentors } from "../../pool/src/index";
+import { appMentors, displayName, feedbackOpen, getMeeting, handleMentor, meetingLinks, readFeedback, recordFeedback, savePrep, seekerMeetings, sharedDb, warmMentors } from "../../pool/src/index";
 import { composeIntro, groundedReasons, introPayload, templateWhy } from "./intro";
-import { askGuide, draftIntroWhy, extractProfile, interviewTurn } from "./claude";
+import { askGuide, draftIntroWhy, extractProfile, interviewTurn, writePrep } from "./claude";
+import { prepPayload, templatePrep } from "./prep";
 import { demoAccount, issueSession, readSession, verifyGoogleToken } from "./auth";
 import { explainTerm } from "./glossary";
 import { dynamicVariables, signedUrl, voiceReady } from "./voice";
@@ -64,10 +68,14 @@ class Unauthorized extends Error {}
 
 function check(b: any, path: string) {
   if (path.startsWith("/api/auth/")) return; // the auth module checks its own input
-  if (["/api/seeker", "/api/turn", "/api/voice/start", "/api/voice/turns"].includes(path)) {
+  if (["/api/seeker", "/api/turn", "/api/voice/start", "/api/voice/turns", "/api/meetings", "/api/meetings/prep", "/api/meetings/feedback"].includes(path)) {
     if (!validId(b?.seekerId)) throw new BadRequest("seekerId is required");
   }
   if (path === "/api/seeker" || path === "/api/voice/start") return;
+  if (path.startsWith("/api/meetings")) {
+    if (path !== "/api/meetings" && (typeof b.requestId !== "string" || !b.requestId || b.requestId.length > 191)) throw new BadRequest("requestId is required");
+    return;
+  }
   if (path === "/api/ask") {
     if (typeof b?.question !== "string" || !b.question.trim() || b.question.length > 500) throw new BadRequest("question (1-500 chars) is required");
     const h = b.history ?? [];
@@ -290,6 +298,54 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
     const shown = await firstNameOf(mentorId);
     return composeIntro(shown === NEUTRAL_NAME ? "" : shown, who, text, String(intake.question ?? ""), by);
   },
+
+  // The call after a mentor accepts (pool/src/meetings.ts). Only accepted requests reach the seeker; without
+  // the database (kit only, or POOL_DISABLED) there are no requests, so the list is empty.
+  "/api/meetings": async ({ seekerId }) => {
+    if (!process.env.DATABASE_URL || process.env.POOL_DISABLED === "1") return { meetings: [] };
+    let list;
+    try { list = await seekerMeetings(await sharedDb(), seekerId); }
+    catch (err) { console.warn(`[caminos] meetings unavailable (${(err as { code?: string }).code ?? "error"})`); return { meetings: [] }; }
+    const pool = await mentorPool();
+    return {
+      meetings: await Promise.all(list.map(async ({ requestId, mentorId, meeting: m }) => {
+        const now = pool.find((x) => x.id === mentorId)?.stages.at(-1);
+        return {
+          requestId,
+          mentorName: await firstNameOf(mentorId),
+          mentorRole: now ? `${now.title}${now.from ? ` desde ${now.from.slice(0, 4)}` : ""}` : "",
+          call: m && { when: m.scheduledFor, ...meetingLinks(m), feedbackOpen: feedbackOpen(m), feedbackGiven: !!m.seekerFeedback, prep: m.prep },
+        };
+      })),
+    };
+  },
+  "/api/meetings/prep": async ({ seekerId, requestId }) => {
+    const db = await sharedDb();
+    const m = await getMeeting(db, requestId);
+    if (!m || m.seekerId !== seekerId) throw new BadRequest("no call booked for this request");
+    if (m.prep) return m.prep;
+    const intake = (await getSeeker(seekerId)).profile;
+    const mentor = (await mentorPool()).find((x) => x.id === m.mentorId);
+    let text = templatePrep(intake, mentor);
+    let by: "claude" | "template" = "template";
+    if (hasKey) {
+      try { text = await writePrep(prepPayload(intake, mentor)); by = "claude"; }
+      catch (err) { console.warn(`[caminos] brief via Claude failed, using the template: ${(err as Error).message}`); }
+    }
+    return savePrep(db, requestId, { ...text, by });
+  },
+  "/api/meetings/feedback": async ({ seekerId, requestId, rating, learned, secondTalk }) => {
+    const db = await sharedDb();
+    const m = await getMeeting(db, requestId);
+    if (!m || m.seekerId !== seekerId) throw new BadRequest("no call booked for this request");
+    try { await recordFeedback(db, requestId, "seeker", readFeedback({ rating, learned, secondTalk })); }
+    catch (err) {
+      const code = (err as Error).message;
+      if (["bad_feedback", "too_early", "already_given"].includes(code)) throw new BadRequest(code);
+      throw err;
+    }
+    return { ok: true };
+  },
 };
 
 http
@@ -324,7 +380,7 @@ http
       if (!req.url!.startsWith("/api/auth/")) {
         const seekerId = readSession(req.headers.authorization?.replace(/^Bearer /, ""));
         if (!seekerId) throw new Unauthorized("sign in first");
-        const seekerRoutes = ["/api/seeker", "/api/turn", "/api/voice/start", "/api/voice/turns"];
+        const seekerRoutes = ["/api/seeker", "/api/turn", "/api/voice/start", "/api/voice/turns", "/api/meetings", "/api/meetings/prep", "/api/meetings/feedback"];
         // The side guide shares the interview's context only when the page asks for it (it sends a sessionId).
         if (seekerRoutes.includes(req.url!) || (req.url === "/api/ask" && b.sessionId !== undefined)) b.seekerId = seekerId;
         else delete b.seekerId;
