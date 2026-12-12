@@ -22,3 +22,4 @@ Happy-path inputs:
 - [ ] Backup video recorded and on the laptop
 - [ ] Three timed run-throughs under 5 minutes
 - [ ] Laptop charged; resolution and font size checked on the projector
+- [ ] Before the demo, sign in to meet.jit.si in the demo Chrome (Mario as moderator): meet.jit.si does not start a call until a moderator has signed in
