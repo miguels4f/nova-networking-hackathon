@@ -81,17 +81,5 @@ headhunter after 55).
   language exchange (R181), candidates or doors to SMEs (R170).
 - Both bin AI-written and templated requests.
 
-## 5. Design constraints that follow
-1. Match on trajectory, not keywords: the same jump, plus the details that make it credible (age
-   band, coming from abroad, starting field, city).
-2. The bridge must vouch: the mutual contact sees the request, accepts, and adds their own line.
-3. Claude coaches, it does not ghostwrite. It critiques the user's draft against what makes people
-   reply (P25: shared tie 81 of 200, a first line that states the ask 51, proof of having read their
-   work 31). Nothing is sent without the user's approval.
-4. Protect the other side: a monthly cap per person, the requester's profile shown before
-   accepting, a one-click no, and reciprocity (everyone in the kit can mentor in something, P22).
-5. Discretion by default: never route through colleagues at the user's current employer.
-6. Every claim about a person traces to a field in the data.
-7. Who pays is open: changers pay little and churn by design. Candidates are companies hiring career
-   changers (referral quality; Nova's clients hire 95% outside published jobs, kickoff) and Nova
-   itself (a member benefit after Gravity's first 3 months).
+## 5. The product
+The product the team chose is in `docs/IDEA.md` (the only product spec). This file only describes the segment and the data.

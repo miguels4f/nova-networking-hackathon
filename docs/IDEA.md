@@ -43,6 +43,34 @@ El kit es la encuesta sintética de 200 personas que nos dio Nova: son datos sim
    - recoge lo que aprendiste y actualiza tu ruta;
    - te da un motivo para una segunda charla, como un mini reto real que te propone el mentor.
 
+## Cómo elegimos al mentor
+
+La información sale de tres sitios.
+
+**1. Antes del contacto: datos de Nova y de la entrevista**
+
+| Señal | De dónde sale | Por qué importa |
+|---|---|---|
+| Empezó donde estás tú y hoy está donde quieres llegar | Trayectoria con fechas (`profile_details`) y estudios | Es la base: «estás donde yo estuve» es el motivo número 1 para contestar a un desconocido (46 de 200, kit) |
+| Misma universidad y carrera | Estudios en Nova | Es la identidad compartida más fuerte |
+| Hizo el salto hace poco (1 a 3 años) | Fecha de inicio del puesto | Aún recuerda cómo lo hizo y suele estar menos saturado |
+| Pasó por el puesto puente que has elegido | Trayectoria cruzada con el camino que elegiste | Puede contarte justo el paso que te toca |
+| Puede responder a tu pregunta concreta | Claude lee las descripciones de sus puestos y tu pregunta | Es lo que un filtro no puede hacer |
+| No está saturado | Cuántas solicitudes le hemos mandado nosotros | En el kit, los 34 que reciben más de 20 mensajes al mes acumulan 22 de los 32 que contratan, y se protegen |
+
+`isOpenToOpportunities` dice si alguien busca trabajo, no si quiere ayudar: no sirve como señal.
+
+**2. Cuando se apunta: lo que dice el mentor.** El onboarding de la primera vez hace tres preguntas: en qué puede ayudar, cuántas charlas al mes acepta y a quién prefiere ayudar.
+
+**3. Después de la reunión: lo que aprendemos.** Si acepta las solicitudes, la valoración de los dos lados y, sobre todo, **si hubo una segunda charla**. Con el tiempo, el orden de los mentores aprende de eso, siempre con tope por mentor.
+
+**Cómo se ordena:**
+1. Filtro duro con Nova: mismo origen y mismo destino, en España o en tu idioma.
+2. Claude ordena los 10 primeros y da los motivos. **Cada motivo cita un dato del perfil**, por ejemplo: «Empezó en iMAT como tú, lleva un año como FDE y pasó por prácticas en consultoría, el puesto puente que elegiste». Los motivos que no citan un dato se eliminan. Esos motivos son también el brief para el buscador y el «por qué te escribimos a ti» del email al mentor.
+3. Se saltan los mentores que ya han llegado a su tope.
+
+Para comprobar que el orden es bueno: el equipo ordena a mano los mentores de 20 buscadores y se compara con el orden del agente («coincide en k de 20»). Cuando haya usuarios, la medida real es el porcentaje de charlas que llegan a una segunda.
+
 ## El diagrama del MVP
 
 ![Diagrama del MVP dibujado por el equipo](img/diagrama-mvp.jpg)
@@ -76,7 +104,7 @@ Cómo se lee:
 - **Hasta el descarte, el buscador trabaja solo con el agente.** Con «Request + brief» empieza la puesta en contacto: el agente escribe al mentor en nombre del buscador.
 - **El mentor solo pasa por el onboarding una vez.** La primera vez, el agente le escribe por mail y el mentor hace un onboarding corto. A partir de la segunda, la solicitud le llega directamente para aceptarla o rechazarla.
 - **Mientras, el buscador espera.** Si el mentor acepta, hay reunión y después los dos dan feedback. Si rechaza, el buscador no se entera.
-- **Fuera del MVP queda el siguiente paso** (líneas discontinuas): mantener el contacto en la comunidad, con ideas de engagement para la universidad.
+- **La comunidad** (líneas discontinuas): en la foto quedó fuera del MVP, pero entra desde el principio, porque es lo que responde a por qué vuelve la gente. Mantiene el contacto y da ideas de engagement para la universidad.
 
 ## Las comunidades: por qué vuelves
 
@@ -97,6 +125,12 @@ Un foro de alumni muere porque depende de que alguien publique. **Esta comunidad
 - **Frente a Boardy y Series** (agentes que presentan a gente): conectan dentro de su propia red, con gente que se apuntó. Nosotros encontramos a quien hizo tu camino con trayectorias reales de Nova y con los alumni de tu universidad, aunque todavía no estén en la plataforma. Y paga la universidad, mientras que Boardy no tenía ingresos en febrero de 2025.
 - **El agente no se hace pasar por ti.** Se presenta como agente y lleva tu pregunta con tus palabras. A la gente le molesta un mensaje de IA que finge ser de una persona (91 de 200 reciben a menudo mensajes que parecen escritos con IA, según el kit). Un agente que dice lo que es resulta otra cosa: así funciona Boardy.
 
+## Por qué ahora
+
+- **Tecnología:** un agente que habla por voz y lee trayectorias reales a través del MCP de Nova no era posible hace dos años.
+- **Pérdida de confianza:** escribir se ha vuelto gratis y todo suena igual. LinkedIn recibe unas 11.000 candidaturas por minuto, y en el kit 91 de 200 reciben a menudo mensajes que parecen escritos con IA. Lo escaso ya no es llegar a alguien, sino que confíe en ti.
+- **El trabajo se consigue por contactos:** en el kit, 69 de 200 dicen que todo va por conocidos.
+
 ## Quién paga y cuánto cuesta
 
 | | |
@@ -106,6 +140,19 @@ Un foro de alumni muere porque depende de que alguien publique. **Esta comunidad
 | **Más adelante** | Outplacement y empresas (cobro por contratación) |
 | **Mercado** | De 20 a 35 años |
 | **Costes** | MCP de Nova (cada contacto revelado cuesta un crédito), envío de emails, servidores e IA |
+
+## Las notas del equipo
+
+![Notas del equipo: métricas, flujo, mercado, quién paga, costes, problema y por qué ahora](img/notas-equipo.jpg)
+
+Lo que dice la foto, y dónde está en este documento:
+
+- **Métricas útiles:** conexiones; reuniones, con valoraciones y encuestas; charlas que llegan a una segunda (parte 5).
+- **Flujo:** Start → Entrevista → Guía (descarte) → Búsqueda de conexiones (requests con brief) (ver «Cómo funciona»).
+- **Propuesta de valor:** conexiones con personas del mismo camino profesional y eliminar el contacto en frío.
+- **Mercado:** de 20 a 35 años. **Quién paga:** universidades, outplacement y Nova. **Costes:** MCP de Nova, servidores e IA.
+- **Problema:** no sabes tu camino y no te atreves; la conexión tiene fricción.
+- **Por qué ahora:** la tecnología y la pérdida de confianza (ver «Por qué ahora»).
 
 ## Objetivo de cada parte
 
@@ -124,8 +171,9 @@ Cada parte puede construirse por separado. Para cada una: qué tiene que consegu
 - **Debe:**
   - enseñar cuánta gente lo hizo, el puesto puente, los años que tardaron y en qué empresas están;
   - usar datos de Nova y de los alumni de tu universidad;
-  - permitir descartar los caminos que no te convencen y elegir con quién quieres hablar.
-- **No debe:** inventarse caminos que no salgan de los datos.
+  - permitir descartar los caminos que no te convencen y elegir con quién quieres hablar;
+  - ordenar los mentores con motivos que citan un dato de su perfil (ver «Cómo elegimos al mentor»).
+- **No debe:** inventarse caminos ni motivos que no salgan de los datos.
 
 **3. Conexiones**
 - **Objetivo:** que hables con la persona adecuada sin tener que atreverte a escribirle en frío.
@@ -145,7 +193,7 @@ Cada parte puede construirse por separado. Para cada una: qué tiene que consegu
   - recoger lo que aprendiste y actualizar tu ruta;
   - darte un motivo para una segunda charla;
   - mantener la comunidad: resumen semanal, preguntas agrupadas, encuentros pequeños y el paso de estudiante a mentor.
-- **No debe:** enviar recordatorios vacíos.
+- **No debe:** enviar recordatorios vacíos ni dar una novedad en el resumen que no salga de un dato real. La gente que no se ha apuntado aparece solo en cifras.
 
 **5. Métricas**
 - **Objetivo:** demostrar que se crean relaciones, no solo contactos.

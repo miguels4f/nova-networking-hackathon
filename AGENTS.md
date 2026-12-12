@@ -9,6 +9,10 @@ Shared instructions for every coding agent (Claude Code, Codex, Cursor) and ever
 - Nova provides a synthetic survey dataset (`resources/kit_hackathon_networking.zip`) and Nova Recruiter's MCP (see below), not a talent search API.
 - Key times: build stops and we submit **Sun 15:30**; demos start **Sun 15:30** (5 min + 3 min Q&A); prizes 18:30. Feature freeze Sun 12:00 (team rule). Venue closes 23:00 Fri, 22:00 Sat.
 
+## The product
+- **`docs/IDEA.md` is the only product spec** (in Spanish; the team's photos are in `docs/img/`). Every agent and every branch builds from it: what the product does, the goal of each part, and the rules.
+- Earlier proposals (Firstline, Vouch, Puente, Standing Yes, the Friday base and its grill-me) were removed on Sat 12 Dec. They live only in git history: do not revive them. If something in another file contradicts `docs/IDEA.md`, `docs/IDEA.md` wins.
+
 ## Hackathon mode (lightweight rules)
 - Commit small and often, straight to `main` is fine. Pull before you push (`git pull --rebase`).
 - No pull-request reviews required. Before pushing a non-trivial change, run the `hackathon-reviewer` agent (`.claude/agents/`).
@@ -20,7 +24,7 @@ Shared instructions for every coding agent (Claude Code, Codex, Cursor) and ever
   3. Nothing published (public repo, deploy, social post) without the whole team agreeing.
 
 ## Stack
-- No app code yet. The Next.js starter (Fri 19:16) was removed on Fri 11 Dec so the team restarts from the agreed base (`docs/meetings/2026-12-11-team-base.md`); it is still in git history (commit `b3dedbc`). Record the new stack in `docs/DECISIONS.md` and here.
+- No app code yet. The Next.js starter (Fri 19:16) was removed on Fri 11 Dec so the team restarts from the product in `docs/IDEA.md`; it is still in git history (commit `b3dedbc`). Record the new stack in `docs/DECISIONS.md` and here.
 - Claude API via `@anthropic-ai/sdk`: keep the client and model ids in one module (default `claude-opus-5-5`). Stream long outputs; always check `stop_reason`.
 
 ## Commands
@@ -28,7 +32,7 @@ None yet: add install, dev and build commands here with the new app.
 Environment (`.env.local`, never committed): `ANTHROPIC_API_KEY`, later `NOVA_API_BASE_URL`, `NOVA_API_KEY`.
 
 ## Layout
-- `docs/` — `BRIEF.md` (challenge + rules), `DECISIONS.md` (what we chose and cut), `PLAN.md` (tasks, created by the `writing-plans` skill), `DEMO.md` (pitch script), `ANALYSIS.md` (what the dataset says), `EVAL.md` (numbers we show and how they were measured), `kickoff/` (transcript of the opening talks), `meetings/` (team meeting transcripts), `research/` (pre-event research on Nova, judging and prior art).
+- `docs/` — `IDEA.md` (the product, the only spec), `img/` (the team's photos), `BRIEF.md` (challenge + rules), `DECISIONS.md` (what we chose and cut), `PLAN.md` (tasks, created by the `writing-plans` skill), `DEMO.md` (pitch script), `ANALYSIS.md` (what the dataset says), `CAREER_CHANGE.md` (the career-changer segment in the data), `EVAL.md` (numbers we show and how they were measured), `kickoff/` (transcript of the opening talks), `research/` (pre-event research on Nova, judging, prior art and LinkedIn data).
 - `resources/` — the organisers' challenge deck and data kit. The credits PDF holds a personal claim link: not in the repo.
 - `.agents/skills/` (also visible as `.claude/skills/`) — team skills, see below.
 - `data/` — local only, git-ignored.
@@ -63,4 +67,4 @@ Agent: `hackathon-reviewer` — fast pre-push review (demo breakers, secrets, pe
 - Plugins and skills: install only what the current step needs; review third-party ones first.
 
 ## Writing
-- Code, comments and docs in English. UI copy in the language the brief asks for (default English).
+- Code, comments and docs in English, except `docs/IDEA.md`, which the team keeps in Spanish. UI copy in the language the brief asks for (default English).
