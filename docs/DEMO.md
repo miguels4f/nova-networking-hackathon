@@ -29,7 +29,7 @@ pool): the interview closed after the 4th answer, Tecnología came first (20 peo
 had 5 aero/engineering-to-AI paths, one ending in Forward Deployed Engineer, and the journey reached
 the community. Timings below are what the app took; the talking is on top.
 
-Setup: Chrome on https://caminos-production.up.railway.app/comunidad/?demo=1, window wider than
+Setup: Chrome on https://caminos-production.up.railway.app/comunidad/index.html?demo=1 (since the merge of Javi's React community, `/comunidad/?demo=1` shows his Founders/Comillas demo instead), window wider than
 1000 px, **Skip sign-in (demo)**. `?demo=1` adds the presenter panel on the right of the phone: one
 button per step below (it starts a new demo user, says the four lines, opens the mentors, asks,
 simulates the mentor's yes, approves, marks the chat done, gives feedback, joins) and buttons to jump
