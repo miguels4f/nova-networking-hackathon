@@ -246,7 +246,25 @@ function saved() {
     ? state.saved.map((id) => (id === 'path' ? feature() : question(Number(id)))).join('')
     : `<div class="empty">${icon('bookmark', 34)}<h2>Save a path or answer</h2><p>Tap the bookmark on ${members[0].first}’s story or a community answer to keep it here.</p>${action('page:Home', 'Go to this week')}</div>`
 }
+// The "Routes" tab shows the caminos chat (served at "/") inside this shell. It only exists when this
+// prototype is served by the caminos server (same origin), not in the standalone Comillas.html / Demo.html.
+const routesAvailable = !paired && /^https?:$/.test(location.protocol) && location.pathname.startsWith('/comunidad')
+let routesFrame
+function showRoutes(on) {
+  root.classList.toggle('routing', on)
+  if (on && !routesFrame) {
+    routesFrame = document.createElement('iframe')
+    routesFrame.id = 'routesFrame'
+    routesFrame.title = 'Routes'
+    routesFrame.src = '/'
+    routesFrame.allow = 'microphone'
+    root.insertBefore(routesFrame, nav)
+  }
+}
 function render() {
+  showRoutes(routesAvailable && page === 'Routes')
+  root.classList.toggle('chatting', page === 'Chat')
+  if (page === 'Routes' && routesAvailable) return paintNav()
   const views = {
     Home: () => (inMain() ? home() : groupHome(currentGroup())),
     People: () => (inMain() ? people() : groupPeople(currentGroup())),
@@ -268,8 +286,12 @@ function render() {
       if (refocus) input.focus({ preventScroll: true })
     }
   }
+  paintNav()
+}
+function paintNav() {
   const tabs = {
     Home: 'house',
+    ...(routesAvailable ? { Routes: 'route' } : {}),
     Circles: 'users',
     Messages: 'messages-square',
     Meetups: 'calendar-days',

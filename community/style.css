@@ -1237,3 +1237,18 @@ select {
   color: var(--ink);
   font: inherit;
 }
+
+/* Routes tab: the caminos chat in an iframe that keeps its state while other tabs are shown */
+#routesFrame {
+  display: none;
+  flex: 1;
+  width: 100%;
+  border: 0;
+  background: #fff;
+}
+#app.routing #routesFrame {
+  display: block;
+}
+#app.routing main {
+  display: none;
+}
