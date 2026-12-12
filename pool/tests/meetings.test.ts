@@ -155,6 +155,7 @@ dbDescribe("mentor pages: book and feedback", () => {
     expect(acceptedPage.body).toContain(`value="${MON_9}"`); // the first weekday slot after Saturday
     expect(acceptedPage.body).toContain(`action="${base}/book"`);
 
+    expect((await hit(db, "GET", `${base}/llamada`)).headers.location).toBe(`${base}?a=accept`); // no call booked yet
     expect((await hit(db, "POST", `${base}/book`, "when=2026-12-14T23:00:00%2B01:00")).headers.location).toBe(`${base}?a=accept&m=bad_slot`);
     const booked = await hit(db, "POST", `${base}/book`, `when=${encodeURIComponent(MON_9)}`);
     expect(booked.headers.location).toBe(`${base}?a=accept&m=booked`);
@@ -162,7 +163,16 @@ dbDescribe("mentor pages: book and feedback", () => {
     const page = await hit(db, "GET", `${base}?a=accept&m=booked`);
     expect(page.body).toContain("Charla reservada");
     expect(page.body).not.toContain("Llamada reservada."); // no banner: the title says it
-    expect(page.body).toMatch(/<a class="button" href="https:\/\/meet\.jit\.si\/Routes-/);
+    // Decision 672: the call opens inside Routes, on /llamada, with Jitsi embedded (no prejoin screen).
+    expect(page.body).toContain(`<a class="button" href="${base}/llamada">Entrar a la llamada</a>`);
+    const live = await hit(db, "GET", `${base}/llamada`);
+    expect(live.status).toBe(200);
+    expect(live.body).toContain("https://meet.jit.si/external_api.js");
+    expect(live.body).toMatch(/"room":"Routes-[0-9a-f]{16}"/);
+    expect(live.body).toContain("prejoinConfig:{enabled:false}");
+    expect(live.body).toContain(`"back":"${base}?a=accept"`);
+    expect(live.body).toContain("Salir de la llamada");
+    expect(live.headers["content-security-policy"]).toContain("frame-src https://meet.jit.si");
     expect(page.body).toContain(`<a class="button secondary" href="https://calendar.google.com/calendar/render?action=TEMPLATE`);
     expect(page.body).not.toContain("Ya hemos hablado"); // before the call
     expect((await hit(db, "GET", `${base}/feedback`)).headers.location).toBe(`${base}?a=accept`);

@@ -267,10 +267,51 @@ export function pageAccepted(ctx: Ctx, v: AcceptedView): string {
         ? `<p><a class="button secondary" href="${esc(ctx.base)}/feedback">Ya hemos hablado</a></p>`
         : `<p class="hint">Después de la charla, vuelve a este enlace para contarnos qué tal. Son tres preguntas.</p>`;
     body = `<h1>Charla reservada</h1><section><p><strong>${esc(whenLabel(m.when))}</strong> (hora de Madrid, 30 minutos)</p>
-<p><a class="button" href="${esc(m.jitsi)}" target="_blank" rel="noopener">Entrar a la llamada</a><a class="button secondary" href="${esc(m.calendar)}" target="_blank" rel="noopener">Añadir a Google Calendar</a></p>
+<p><a class="button" href="${esc(ctx.base)}/llamada">Entrar a la llamada</a><a class="button secondary" href="${esc(m.calendar)}" target="_blank" rel="noopener">Añadir a Google Calendar</a></p>
 <p class="hint">La llamada es en Jitsi: sin cuenta y sin instalar nada.</p>${after}</section>`;
   }
   return layout(ctx, "Routes: gracias por tu respuesta", `${body}<p><a href="${esc(v.profileLink)}">Revisa o completa tu perfil de mentor</a></p>`);
+}
+
+/** The Content-Security-Policy of the live call page: the M2 policy plus meet.jit.si for the script and the iframe. */
+export const liveCallCsp = (nonce: string): string =>
+  `default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}' https://meet.jit.si; frame-src https://meet.jit.si; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`;
+
+/**
+ * The live call for the mentor (/mentor/r/<token>/llamada), decision 672: Jitsi embedded with the meet.jit.si
+ * IFrame API, no prejoin screen, no extension notice, a plain black box over Jitsi's logo (no Routes mark on it:
+ * Mario, 12 Dec), «Salir de la llamada» back to M2 (`back`). Same screen as the seeker's (caminos web-app).
+ * `room` is the stored room name (Routes-<16 hex>), checked again here before it goes into the script.
+ */
+export function pageLiveCall(ctx: Ctx, room: string, when: string, back: string): string {
+  if (!/^[\w-]+$/.test(room)) throw new Error("bad room");
+  const css = `${CSS}
+html,body{height:100%}body{background:var(--call-bg)}
+.bar{position:fixed;top:0;left:0;right:0;height:56px;display:flex;align-items:center;gap:var(--s3);padding:0 var(--s4);background:var(--bg);border-bottom:1px solid var(--line);z-index:3}
+.bar header.brand{margin:0}.bar .who{flex:1;min-width:0;font-size:var(--fs-s);color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bar a.leave{margin:0;background:var(--risk-ink);border-color:var(--risk-ink);color:var(--on-risk)}
+#call{position:fixed;top:56px;left:0;right:0;bottom:0}
+.cover{position:fixed;top:56px;left:0;width:140px;height:72px;background:#040404;z-index:2}
+#failed{position:fixed;top:56px;left:0;right:0;bottom:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--s3);color:#fff;z-index:1}`;
+  const opts = JSON.stringify({ room, back });
+  const script = `(function(){var o=${opts};var api=null;
+function leave(){try{if(api)api.dispose()}catch(e){}location.href=o.back}
+document.getElementById("leave").addEventListener("click",function(e){e.preventDefault();leave()});
+var s=document.createElement("script");s.src="https://meet.jit.si/external_api.js";s.nonce=${JSON.stringify(ctx.nonce)};
+s.onerror=function(){document.getElementById("failed").hidden=false};
+s.onload=function(){api=new JitsiMeetExternalAPI("meet.jit.si",{roomName:o.room,parentNode:document.getElementById("call"),width:"100%",height:"100%",
+configOverwrite:{prejoinConfig:{enabled:false},disableDeepLinking:true,chromeExtensionBanner:null,startWithAudioMuted:false,startWithVideoMuted:false,
+toolbarButtons:["microphone","camera","desktop","chat","tileview","hangup"]},
+interfaceConfigOverwrite:{SHOW_JITSI_WATERMARK:false,SHOW_PROMOTIONAL_CLOSE_PAGE:false,MOBILE_APP_PROMO:false,SHOW_CHROME_EXTENSION_BANNER:false}});
+api.addListener("readyToClose",leave)};document.head.appendChild(s)})();`.replace(/</g, "\\u003c");
+  return `<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><title>Routes: la charla</title><style nonce="${esc(ctx.nonce)}">${css}</style></head>
+<body><div class="bar"><header class="brand"><i aria-hidden="true">R</i>Routes</header><span class="who">Charla · ${esc(whenLabel(when))}</span>
+<a class="button leave" id="leave" href="${esc(back)}">Salir de la llamada</a></div>
+<div id="call"></div><div class="cover" aria-hidden="true"></div>
+<div id="failed" hidden><p>No se ha podido cargar la videollamada.</p><a class="button" href="https://meet.jit.si/${esc(room)}" target="_blank" rel="noopener">Abrirla en otra pestaña</a></div>
+<script nonce="${esc(ctx.nonce)}">${script}</script></body></html>`;
 }
 
 /** M3: the mentor's short feedback after the call, on its own page. `back` is the booked call's page (M2). */

@@ -29,6 +29,7 @@ import { CALLS_PER_MONTH, type DraftCard } from "./types";
 //   GET  /mentor/r/<token>?a=accept|decline   the question page (changes nothing: mail scanners open links)
 //   POST /mentor/r/<token>/answer        { a: accept|decline } -> answer a request (setRequestStatus)
 //   POST /mentor/r/<token>/book          { when } -> book the call of an accepted request (bookMeeting), back to the page
+//   GET  /mentor/r/<token>/llamada       the live call inside Routes (Jitsi embedded), from «Entrar a la llamada» (decision 672)
 //   GET  /mentor/r/<token>/feedback      the after-call feedback page (M3), from the "Ya hemos hablado" button
 //   POST /mentor/r/<token>/feedback      { rating, learned, secondTalk } -> the mentor's feedback after the call (recordFeedback)
 //   POST /mentor/r/<token>/optout        opt out from a request email
@@ -63,14 +64,15 @@ const FLASH: Record<string, Flash> = {
 // ---------------------------------------------------------------------------------------------
 // Responses
 
-const html = (res: Res, status: number, body: string, nonce: string): void => {
+/** `csp`: a page's own policy (only the live call page, which loads Jitsi); default: nonce scripts and styles only. */
+const html = (res: Res, status: number, body: string, nonce: string, csp?: string): void => {
   res.writeHead(status, {
     "content-type": "text/html; charset=utf-8",
     "cache-control": "no-store",
     "referrer-policy": "no-referrer", // the token is in the URL
     "x-content-type-options": "nosniff",
     "x-robots-tag": "noindex",
-    "content-security-policy": `default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`,
+    "content-security-policy": csp ?? `default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`,
   });
   res.end(body);
 };
@@ -367,6 +369,14 @@ async function requestRoute(req: Req, res: Res, db: Db, url: URL, secret: string
     const code = url.searchParams.get("m");
     if (code === "feedback_invalid") ctx.flash = FLASH[code];
     return html(res, 200, pages.pageFeedback(ctx, `${base}?a=accept`, !!m.mentorFeedback), nonce);
+  }
+
+  // The live call inside Routes (decision 672): Jitsi embedded, only for a booked call of this request.
+  if (segs.length === 3 && segs[2] === "llamada" && req.method === "GET") {
+    if (await personOptedOut(db, row.mentor_id)) return html(res, 200, pages.pageOptedOut(ctx), nonce);
+    const m = row.status === "accepted" ? await getMeeting(db, t.id) : null;
+    if (!m) return toPage(row.status === "accepted" ? "" : "unavailable");
+    return html(res, 200, pages.pageLiveCall(ctx, m.room, m.scheduledFor, `${base}?a=accept`), nonce, pages.liveCallCsp(nonce));
   }
 
   // After accepting: book the call (M1 -> M2) and save the mentor's feedback after it (M3).
