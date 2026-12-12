@@ -1,15 +1,12 @@
 // The guided journey in the Routes tab, after "Request intro" (caminos/src/journey.ts):
-// the mentor answers from their own page; the agent tells the seeker only about a yes and books the
-// chat; after the chat the seeker tells the agent how it went (and may add the transcript); the
+// the mentor answers by email (the pool); the agent tells the seeker only about a yes, the seeker approves
+// one of the offered times, and the call (30 minutes) is booked; after the chat the seeker tells the agent how it went (and may add the transcript); the
 // agent shows what it learned; then the seeker joins the community of what they want to become,
 // which unlocks the rest of this app (the career circle, renamed). Until then only the agent shows.
 // Uses routes.js (rt, rtPost, rtSay…) and app.js helpers at call time.
 
 Object.assign(rt, {
-  asked: [], // every mentor the seeker asked, including declines they never see
-  swaps: [],
-  swapping: {},
-  known: {}, // mentorId -> last status seen, to announce changes once
+  asked: [], // the mentors in the seeker's visible requests (a waiting or declined one is never listed)
   community: null,
   posts: [],
   feed: null,
@@ -23,65 +20,48 @@ const journeyLocked = () => routesAvailable && !rt.community
 function rjApply(v, announce = true) {
   if (!rt.auth || !v || !Array.isArray(v.requests)) return // a late answer after sign-out changes nothing
   // Store the new state first, then speak: the cards read it when they paint.
-  const accepted = v.requests.filter((r) => rt.known[r.mentorId] === 'sent' && r.status === 'accepted')
-  for (const r of v.requests) {
-    rt.known[r.mentorId] = r.status
-    if (r.meeting?.analysis) rt.analyses[r.mentorId] = r.meeting.analysis
-  }
-  rt.requests = v.requests
+  for (const r of v.requests) if (r.meeting?.analysis) rt.analyses[r.mentorId] = r.meeting.analysis
+  rt.requests = v.requests.filter((r) => r.status !== 'sent') // nothing waiting is shown, legacy requests included
   rt.asked = v.asked || rt.asked
-  rt.swaps = v.swaps || []
   rt.posts = v.posts || []
   const joinedNow = !rt.community && v.community
   rt.community = v.community || null
   if (rt.community) rjApplyCommunity()
+  // The server lists only what the seeker may see: a waiting, declined or expired request never appears, so the
+  // first sight of one is an accept (or a booking made elsewhere). One card per mentor, drawn from the live state.
   if (announce)
-    for (const r of accepted) {
-      rtSay('agent', `Good news: ${r.firstName} said yes. Your chat is booked for ${r.slot}. I’ll send you both the details. When you’ve had it, come back and tell me how it went.`)
-      rtSay('agent', '', { kind: 'meeting', mentorId: r.mentorId })
-      notify(r.firstName + ' accepted · ' + r.slot)
-    }
+    for (const r of v.requests)
+      if ((r.status === 'accepted' || r.status === 'scheduled') && rjShowMeeting(r.mentorId) && r.status === 'accepted')
+        notify(rjCap(r.firstName) + ' accepted to talk with you')
   if (joinedNow) render()
   else if (page === 'Routes') paintRoutes()
-  if (announce) for (const s of rt.swaps) rjSwap(s)
   rjPolling()
 }
 
-// A no is never shown: the agent quietly proposes someone else from the same route.
-async function rjSwap(s) {
-  if (rt.swapping[s.mentorId]) return
-  rt.swapping[s.mentorId] = true
-  try {
-    const who = rt.auth?.token
-    const ms = await rtPost('/api/mentors', { intake: rt.intake, destination: s.destination, bridge: s.bridge || undefined, claude: false })
-    if (rt.auth?.token !== who) return
-    const next = ms.filter((m) => !rt.asked.includes(m.id)).slice(0, 1)
-    if (next.length) {
-      const dest = rt.routes.find((it) => it.destination === s.destination) || { destination: s.destination, bridge: s.bridge ? { title: s.bridge } : null }
-      for (const m of next) rt.mentors[m.id] = { m, dest }
-      rtSay('agent', `While you wait, here’s someone else who made a similar move and could help you:`)
-      rtSay('agent', '', { kind: 'mentors', ms: next })
-    }
-    const v = await rtPost('/api/request/swapped', { mentorId: s.mentorId })
-    if (rt.auth?.token === who) rjApply(v, false)
-  } catch {
-    rt.swapping[s.mentorId] = false
-  }
+/** Adds the chat card of this mentor to the conversation unless it is already there. */
+function rjShowMeeting(mentorId) {
+  if (rt.log.some((x) => x.kind === 'meeting' && x.mentorId === mentorId)) return false
+  rtSay('agent', '', { kind: 'meeting', mentorId })
+  return true
 }
 
-// Ask the server again while an answer is pending (the mentor answers on their own page).
+// Ask the server again for the whole session: a waiting request is invisible to the seeker, so there is no
+// "waiting" state to stop on. Only while the tab is visible.
 function rjPolling() {
-  const waiting = rt.auth && (rt.requests.some((r) => r.status === 'sent') || rt.swaps.length)
-  if (waiting && !rt.poll)
-    rt.poll = setInterval(async () => {
-      if (!rt.auth) return rjStopPolling()
-      const who = rt.auth.token
-      try {
-        const v = await rtPost('/api/seeker', {})
-        if (rt.auth?.token === who) rjApply(v) // the same person is still signed in
-      } catch {}
-    }, 5000)
-  if (!waiting) rjStopPolling()
+  if (!rt.auth) return rjStopPolling()
+  if (rt.poll) return
+  rt.poll = setInterval(async () => {
+    if (!rt.auth) return rjStopPolling()
+    if (document.hidden) return
+    const who = rt.auth.token
+    try {
+      const v = await rtPost('/api/seeker', {})
+      const seen = JSON.stringify([v.requests, v.community, v.posts])
+      if (seen === rt.lastPoll) return // nothing changed: do not repaint the screen
+      rt.lastPoll = seen
+      if (rt.auth?.token === who) rjApply(v) // the same person is still signed in
+    } catch {}
+  }, 15000)
 }
 function rjStopPolling() {
   clearInterval(rt.poll)
@@ -91,17 +71,64 @@ function rjStopPolling() {
 /** After sign-in or reload: pick up the journey where it was. */
 function rjResume() {
   for (const r of rt.requests) {
-    if (r.status === 'accepted') {
-      rtSay('agent', `Your chat with ${r.firstName} is booked for ${r.slot}. When you’ve had it, tell me how it went.`)
-      rtSay('agent', '', { kind: 'meeting', mentorId: r.mentorId })
-    } else if (r.status === 'met' && !r.meeting?.analysis) {
+    if (r.status === 'accepted' || r.status === 'scheduled') rjShowMeeting(r.mentorId)
+    else if (r.status === 'met' && !r.meeting?.analysis) {
       rtSay('agent', `You had your chat with ${r.firstName}. Shall we go over how it went?`)
-      rtSay('agent', '', { kind: 'meeting', mentorId: r.mentorId })
+      rjShowMeeting(r.mentorId)
     } else if (r.status === 'met' && !rt.community) rtSay('agent', '', { kind: 'analysis', mentorId: r.mentorId })
   }
 }
+const rjCap = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s) // "your mentor" starts a sentence
 const rjStatusLabel = (r) =>
-  ({ sent: 'Waiting for an answer', accepted: 'Chat booked · ' + (r.slot || ''), met: r.meeting?.analysis ? 'Chat done · conclusions ready' : 'Chat done' })[r.status] || 'Waiting for an answer'
+  ({ sent: 'Waiting for an answer', accepted: r.via === 'pool' ? 'Pick a time' : 'Booked', scheduled: 'Booked', met: r.meeting?.analysis ? 'Chat done · conclusions ready' : 'Chat done' })[r.status] || 'Waiting for an answer'
+
+// --- booking: the mentor offered times, the seeker approves one ----------------------------------------
+const rjMadrid = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Madrid', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false })
+/** An ISO time as "Mon 14 Dec, 09:00" in Madrid time; anything unreadable is shown as it came. */
+const rjWhen = (iso) => {
+  const d = new Date(iso)
+  return isNaN(d) ? String(iso || '') : rjMadrid.format(d)
+}
+async function rjRefresh() {
+  try {
+    rjApply(await rtPost('/api/seeker', {}))
+  } catch {}
+}
+async function rjApprove(mentorId) {
+  const r = rjReq(mentorId)
+  const offered = r?.slots || [] // past slots drop out between polls: wrap like the card does
+  const when = offered[(rt.slotIx[mentorId] || 0) % (offered.length || 1)]
+  if (!r || !r.requestId || !when || rt.sched[mentorId] || rt.gone[mentorId]) return
+  rt.sched[mentorId] = true
+  delete rt.cardNote[mentorId]
+  let refresh = false
+  try {
+    const out = await rtPost('/api/schedule', { requestId: r.requestId, when })
+    if (out.ok) {
+      Object.assign(r, { status: 'scheduled', slots: [], scheduledFor: out.scheduledFor, meetingUrl: out.meetingUrl })
+      rtSay('agent', `You’re booked with ${r.firstName} for ${rjWhen(out.scheduledFor)} (Madrid time). You’ll each get an email with the time and the link. When you’ve had the chat, come back and tell me how it went.`)
+    } else if (out.reason === 'already_scheduled') refresh = true
+    else if (out.reason === 'not_found' || out.reason === 'unavailable') rt.gone[mentorId] = true
+    else if (out.reason === 'bad_slot') {
+      rt.cardNote[mentorId] = 'That time is no longer available; pick another.'
+      rt.slotIx[mentorId] = 0
+      refresh = true
+    } else if (out.reason === 'seeker_cap') rt.cardNote[mentorId] = RT_CAP
+  } catch (e) {
+    notify('Could not book it: ' + e.message)
+  } finally {
+    rt.sched[mentorId] = false
+  }
+  if (page === 'Routes') paintRoutes()
+  if (refresh) rjRefresh()
+}
+function rjOtherTime(mentorId) {
+  const r = rjReq(mentorId)
+  if (!r?.slots?.length || rt.sched[mentorId]) return
+  rt.slotIx[mentorId] = ((rt.slotIx[mentorId] || 0) + 1) % r.slots.length
+  delete rt.cardNote[mentorId]
+  if (page === 'Routes') paintRoutes()
+}
 
 // --- chat items --------------------------------------------------------------------------------
 const rjReq = (id) => rt.requests.find((r) => r.mentorId === id)
@@ -109,21 +136,35 @@ function rjItem(x) {
   if (x.kind === 'meeting') {
     const r = rjReq(x.mentorId)
     if (!r) return ''
+    if (r.status === 'accepted' && r.via === 'pool') return rjProposalCard(r) // a legacy accept already carries its time
     const met = r.status === 'met'
+    const when = r.scheduledFor ? rjWhen(r.scheduledFor) + ' (Madrid time)' : r.slot || ''
+    const url = /^https?:\/\//.test(r.meetingUrl || '') ? r.meetingUrl : ''
     return `<div class="rtBlock"><div class="panel rtCard">
-      <div class="row">${rtInitials(r.firstName)}<span class="identity"><strong>Chat with ${esc(r.firstName)}</strong><small>${esc(r.slot || '')} · 20 minutes</small></span><span class="badge">${met ? 'Done' : 'Booked'}</span></div>
-      <p class="fine">Your question: “${esc(r.question)}”</p>
+      <div class="row">${rtInitials(r.firstName)}<span class="identity"><strong>Chat with ${esc(r.firstName)}</strong><small>Booked: ${esc(when)} · 30 minutes</small></span><span class="badge">${met ? 'Done' : 'Booked'}</span></div>
+      ${url && !met ? `<a class="secondary rtLink" href="${esc(url)}" target="_blank" rel="noopener">Join the call ${icon('arrow-up-right', 17)}</a>` : ''}
       ${r.meeting?.analysis ? action('rjShow:' + r.mentorId, 'See what you learned', 'sparkles', 'secondary') : rt.fb?.mentorId === r.mentorId ? '' : action('rjMet:' + r.mentorId, met ? 'Tell the agent how it went' : 'I had the chat', 'message-circle-plus')}
     </div></div>`
   }
   if (x.kind === 'analysis') return rjAnalysisCard(x.mentorId)
-  if (x.kind === 'link') {
-    const r = rjReq(x.mentorId)
-    if (!r?.mentorLink) return ''
-    return `<div class="rtBlock"><div class="panel rtCard"><p class="fine">${icon('mail', 15)} In the real product the agent emails ${esc(r.firstName)}. For the demo, open ${esc(r.firstName)}’s page, ideally on another phone:</p>
-      <a class="secondary rtLink" href="${esc(r.mentorLink)}" target="_blank" rel="noopener">Open as ${esc(r.firstName)} ${icon('arrow-up-right', 17)}</a></div></div>`
-  }
   return null
+}
+// A mentor said yes and offered times: the seeker approves one (that is what shares their name and email).
+function rjProposalCard(r) {
+  const gone = rt.gone[r.mentorId]
+  const slots = r.slots || []
+  const ix = (rt.slotIx[r.mentorId] || 0) % (slots.length || 1)
+  const note = rt.cardNote[r.mentorId]
+  return `<div class="rtBlock"><div class="panel rtCard">
+    <div class="row">${rtInitials(r.firstName)}<span class="identity"><strong>${esc(rjCap(r.firstName))} accepted to talk with you!</strong><small>${gone ? 'No longer available' : slots.length ? esc(rjWhen(slots[ix])) + ' (Madrid time) · 30 minutes' : 'These times have passed.'}</small></span></div>
+    ${
+      gone
+        ? '<p class="fine">This chat is no longer available.</p>'
+        : `<p class="fine">Approving shares your name and email with this person.</p>
+    ${note ? `<p class="fine">${esc(note)}</p>` : ''}
+    ${slots.length ? `<div class="rtActions rtRow">${action('rjApprove:' + r.mentorId, 'Approve', 'check')}${slots.length > 1 ? action('rjOther:' + r.mentorId, 'Another time', 'clock', 'secondary') : ''}</div>` : ''}`
+    }
+  </div></div>`
 }
 function rjAnalysisCard(mentorId) {
   const r = rjReq(mentorId)
@@ -302,6 +343,12 @@ function rjAction(act, id) {
       return true
     case 'rjDone':
       if (!rt.busy && rt.fb) rjFeedbackTurn(true)
+      return true
+    case 'rjApprove':
+      rjApprove(id)
+      return true
+    case 'rjOther':
+      rjOtherTime(id)
       return true
     case 'rjShow':
       rtSay('agent', '', { kind: 'analysis', mentorId: id })

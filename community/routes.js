@@ -49,6 +49,11 @@ const rt = {
   mentors: {}, // mentorId -> { m, dest }
   drafts: {}, // mentorId -> draft from /api/draft, or 'loading'
   requests: [],
+  sentTo: {}, // mentorId -> true once the seeker sent an intro (a waiting request is never listed back)
+  slotIx: {}, // mentorId -> which offered time the card shows
+  sched: {}, // mentorId -> true while /api/schedule runs
+  gone: {}, // mentorId -> true when the chat can no longer be booked
+  cardNote: {}, // mentorId -> a one-line note on the proposal card
   busy: false,
   ending: false,
   started: false,
@@ -147,13 +152,13 @@ function rtMentorsBlock(ms) {
       <div class="row">${rtInitials(m.firstName)}<span class="identity"><strong>${esc(m.firstName)}</strong><small>Got there ${rtYears(m.yearsSinceArrival)} ago${m.now ? ' · ' + esc(m.now) : ''}</small></span></div>
       <span class="rtRoute">${m.path.filter((t, i) => t !== m.path[i - 1]).map(rtTerm).join(icon('arrow-right', 14))}</span>
       <ul class="rtReasons">${m.reasons.map((r) => `<li title="From the profile: ${esc(r.field)}">${esc(r.text)}</li>`).join('')}</ul>
-      ${rt.requests.some((x) => x.mentorId === m.id) ? action('rSaved:' + m.id, 'View my request', 'check', 'secondary') : action('routesAsk:' + m.id, 'Ask for a chat', 'message-circle-plus')}
+      ${rt.requests.some((x) => x.mentorId === m.id) ? action('rSaved:' + m.id, 'View my request', 'check', 'secondary') : rt.sentTo[m.id] ? `<button class="secondary" disabled>Request sent${icon('check', 17)}</button>` : action('routesAsk:' + m.id, 'Ask for a chat', 'message-circle-plus')}
     </div>`,
     )
     .join('')
 }
 function rtItem(x) {
-  const j = rjItem(x) // the journey's cards: meeting, analysis, mentor link (journey.js)
+  const j = rjItem(x) // the journey's cards: meeting, analysis (journey.js)
   if (j != null) return j
   if (x.kind === 'routes') return `<div class="rtBlock">${rtRoutesBlock(x.its)}</div>`
   if (x.kind === 'mentors') return `<div class="rtBlock">${rtMentorsBlock(x.ms)}</div>`
@@ -287,7 +292,7 @@ function rtSignOut(note = '') {
   if (window.google?.accounts?.id) google.accounts.id.disableAutoSelect()
   rtStore.set('caminos.auth', null)
   rjStopPolling()
-  Object.assign(rt, { auth: null, phase: 'signin', loaded: false, note, log: [], history: [], guide: [], routes: [], requests: [], asked: [], swaps: [], known: {}, community: null, posts: [], feed: null, fb: null, analyses: {}, complete: false, routesFailed: false, sessions: 0, intake: {}, started: false, busy: false, ending: false, text: '', sessionId: rtUuid() })
+  Object.assign(rt, { auth: null, phase: 'signin', loaded: false, note, log: [], history: [], guide: [], routes: [], requests: [], asked: [], sentTo: {}, slotIx: {}, sched: {}, gone: {}, cardNote: {}, community: null, posts: [], feed: null, fb: null, analyses: {}, complete: false, routesFailed: false, sessions: 0, intake: {}, started: false, busy: false, ending: false, text: '', sessionId: rtUuid() })
   render() // locks the app again: only the agent until the next person joins a community
 }
 async function rtEnter() {
@@ -311,7 +316,6 @@ async function rtEnter() {
       rtTurn() // the agent opens the conversation (on a return, it asks only for what is missing)
     } else paintRoutes()
     if (fresh) rjResume()
-    for (const s of rt.swaps) rjSwap(s)
     render()
   } catch (e) {
     if (rt.auth) rtSay('agent', 'I can’t reach the server right now (' + e.message + '). Try again in a moment.')
@@ -579,34 +583,51 @@ async function rtVoiceSync(end = false) {
   return ok
 }
 
-// --- asking for a chat: the same request sheet as the rest of the app ---------------------------
+// --- asking for a chat: the agent writes the intro, the seeker only reads it and sends it -----------
+// The server's own words (caminos/src/server.ts SENT_MESSAGE): the same every time, never a count.
+const RT_SENT = "I'm contacting profiles. I'll let you know as soon as someone replies."
+const RT_CAP = 'You already have 10 chats booked in the last two weeks. You can ask for more in a few days.'
+// The seeker's Google photo only from Google's own image hosts; anything else shows the initial.
+function rtPhoto(u) {
+  try {
+    const x = new URL(u)
+    return x.protocol === 'https:' && /^lh[3-6]\.googleusercontent\.com$/.test(x.hostname) ? x.href : ''
+  } catch {
+    return ''
+  }
+}
+/** The email as the mentor gets it: who is asking, then subject, intro, why, what you have in common and the ask. */
+function rtDraftCard(d, destination) {
+  const s = d.seeker || {}
+  const photo = rtPhoto(s.picture)
+  const avatar = photo
+    ? `<img class="avatar" style="--size:40px" src="${esc(photo)}" alt="" referrerpolicy="no-referrer">`
+    : rtInitials(s.firstName)
+  const cited = Array.isArray(d.cited) ? d.cited : []
+  return `<div class="panel rtCard">
+    <div class="row">${avatar}<span class="identity"><strong>${esc(s.firstName || '')}</strong>${s.line ? `<small>${esc(s.line)}</small>` : ''}${s.studies ? `<small>${esc(s.studies)}</small>` : ''}</span></div>
+    <p class="fine">Wants to reach ${esc(s.destination || destination)}</p>
+    <p class="copy"><b>${esc(d.subject)}</b></p>
+    <p class="copy rtEmail">${esc(d.intro)}</p>
+    <p class="copy rtEmail">${esc(d.why)}</p>
+    ${cited.length ? `<h3>In common</h3><ul class="rtReasons">${cited.map((c) => `<li>${esc(c.text)}</li>`).join('')}</ul>` : ''}
+    <p class="copy rtEmail">${esc(d.ask)}</p>
+  </div>`
+}
 function routesView(type, id) {
   const j = rjView(type, id)
   if (j) return j
   const entry = rt.mentors[id]
-  if (type === 'routesAsk' && entry) {
-    const { m } = entry
-    return [
-      'Ask ' + esc(m.firstName),
-      `<div class="row">${rtInitials(m.firstName)}<span class="identity"><strong>${esc(m.firstName)}</strong><small>${esc(m.path.join(' → '))}</small></span></div>
-      <form id="routesQuestion" data-id="${esc(id)}"><label>Your question<textarea maxlength="500" name="body" required placeholder="What did you…">${esc(rt.intake.question || '')}</textarea></label>
-      <p class="fine">The Routes agent writes to ${esc(m.firstName)} as an agent, explains what you have in common and shares your exact words. You only hear back if ${esc(m.firstName)} accepts.</p>
-      <button class="primary">Preview the intro ${icon('arrow-right', 17)}</button></form>`,
-    ]
-  }
   if (type === 'routesDraft' && entry) {
     const d = rt.drafts[id]
     if (d === 'loading') return ['Your intro', '<p class="fine rtTyping">Writing the intro…</p>']
-    if (!d?.subject) return ['Your intro', `<p>${esc(d?.error || 'Could not write the intro.')}</p>${action('back', 'Back', '', 'secondary')}`]
+    if (!d?.subject) return ['Your intro', `<p>${esc(d?.error || 'Could not write the intro.')}</p>${action('close', 'Close', '', 'secondary')}`]
+    const seen = [d.seeker?.firstName && 'your name', rtPhoto(d.seeker?.picture) && 'your Google photo'].filter(Boolean).join(' and ')
     return [
-      'Your intro to ' + esc(d.to),
-      `<p class="fine">${icon('mail', 15)} Subject: ${esc(d.subject)}</p>
-      <p class="copy rtEmail">${esc(d.top)}</p>
-      <p class="copy rtQuote">${esc(d.question)}</p>
-      <p class="copy rtEmail">${esc(d.bottom)}</p>
-      ${action('rConfirm:' + id, 'Request intro', 'send')}
-      ${action('back', 'Edit my question', '', 'secondary')}
-      <small class="center">Demo · No email is sent</small>`,
+      'Your intro' + (d.to ? ' to ' + esc(d.to) : ''),
+      `<p class="fine">${icon('mail', 15)} This is how the email will reach them.${seen ? " They'll see " + seen + '.' : ''}</p>
+      ${rtDraftCard(d, entry.dest.destination)}
+      ${action('rConfirm:' + id, 'Request intro', 'send')}`,
     ]
   }
   if (type === 'routesRequest') {
@@ -615,46 +636,54 @@ function routesView(type, id) {
     return [
       'My request',
       `<div class="row">${rtInitials(r.firstName)}<span class="identity"><strong>${esc(r.firstName)}</strong><small>${esc(r.destination)} · via the Routes agent</small></span></div>
-      <p class="copy">${esc(r.question)}</p>
+      ${r.via !== 'pool' && r.question ? `<p class="copy">${esc(r.question)}</p>` : ''}
       <p class="fine">Sent on ${new Date(r.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} · ${esc(rjStatusLabel(r))}</p>
       <h3>The intro</h3><p class="fine rtEmail">${esc(r.email)}</p>`,
     ]
   }
   return null
 }
-function routesSubmit(form, data) {
-  if (rjSubmit(form, data)) return true
-  if (form.id !== 'routesQuestion') return false
-  const id = form.dataset.id
+// "Ask for a chat": the agent writes the intro from the stored interview (nothing is typed here); the sheet shows it.
+function rtDraft(id) {
   const entry = rt.mentors[id]
-  rt.intake = { ...rt.intake, question: data.body.trim() }
+  if (!entry) return
+  if (rt.drafts[id] === 'loading') return openSheet('routesDraft:' + id) // a second tap shows the draft being written
   rt.drafts[id] = 'loading'
   openSheet('routesDraft:' + id)
-  rtPost('/api/draft', { intake: rt.intake, destination: entry.dest.destination, bridge: entry.dest.bridge?.title, mentorId: id, reasons: entry.m.reasons })
+  rtPost('/api/draft', { destination: entry.dest.destination, bridge: entry.dest.bridge?.title ?? null, mentorId: id })
     .then((d) => (rt.drafts[id] = d))
     .catch((e) => (rt.drafts[id] = { error: 'Could not write the intro: ' + e.message }))
     .then(() => {
       if (sheet.open && historyStack.at(-1) === 'routesDraft:' + id) openSheet('routesDraft:' + id, true)
     })
-  return true
+}
+function routesSubmit(form, data) {
+  return rjSubmit(form, data)
 }
 async function rtConfirm(id) {
   const entry = rt.mentors[id]
   const d = rt.drafts[id]
   if (!entry || !d?.subject || rt.confirming) return
   rt.confirming = true
+  let r
   try {
-    const r = await rtPost('/api/request', { intake: rt.intake, destination: entry.dest.destination, bridge: entry.dest.bridge?.title, mentorId: id, reasons: entry.m.reasons, question: d.question })
-    rjApply(r, false)
+    // Exactly what the draft returned (the signature covers it); `to` and `by` are not part of the request.
+    r = await rtPost('/api/request', { mentorId: id, subject: d.subject, intro: d.intro, why: d.why, ask: d.ask, seeker: d.seeker, cited: d.cited, sig: d.sig })
   } catch (e) {
-    return notify('Could not save the request: ' + e.message)
+    return notify('Could not send the request: ' + e.message) // the draft changed or the interview is not finished: the button stays usable
   } finally {
     rt.confirming = false
   }
-  sheet.close()
-  notify('Intro saved to My requests · Demo')
-  rtSay('agent', `Done. I’ll write to ${entry.m.firstName} for you, as an agent and with your exact words. You’ll only hear back if ${entry.m.firstName} says yes; if not, I’ll suggest someone else.`)
-  rtSay('agent', '', { kind: 'link', mentorId: id })
+  if (r.ok || r.reason === 'already_asked') {
+    // Same words either way: nothing says whether this person already answered.
+    if (r.ok) rjApply(r, false)
+    rt.sentTo[id] = true
+    sheet.close()
+    rtSay('agent', (r.ok && r.message) || RT_SENT)
+  } else {
+    sheet.close()
+    rtSay('agent', r.reason === 'seeker_cap' ? RT_CAP : "This person can't take requests right now. Try someone else on this route.")
+  }
   render()
 }
 
@@ -686,6 +715,9 @@ function routesAction(act, id) {
       return true
     case 'rSignOut':
       rtSignOut()
+      return true
+    case 'routesAsk':
+      rtDraft(id)
       return true
     case 'rConfirm':
       rtConfirm(id)

@@ -1503,3 +1503,7 @@ select {
     animation: none;
   }
 }
+img.avatar {
+  object-fit: cover;
+  background: none; /* a photo that fails to load must not show the sprite of stock faces */
+}
