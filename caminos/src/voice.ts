@@ -78,7 +78,7 @@ const spoken = (p: SeekerFile["profile"]) => ({
 export function dynamicVariables(f: SeekerFile) {
   const past = f.sessions.filter((s) => s.turns.length > 1);
   const asides = asidesText(f, 6);
-  const panel = asides ? ` Dudas que te ha preguntado en el panel lateral (también eras tú):\n${asides}` : "";
+  const panel = asides ? ` Dudas que te ha preguntado en el chat:\n${asides}` : "";
   if (!past.length) return { primer_mensaje: FIRST_TIME, contexto_previo: `Es su primera conversación.${panel}` };
   const p = f.profile;
   const known = [p.currentRole && `trabaja como ${p.currentRole}`, p.dislikes && `no le gusta ${p.dislikes}`, p.motivation && `quiere ${p.motivation}`]

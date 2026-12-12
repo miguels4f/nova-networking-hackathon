@@ -186,8 +186,9 @@ Cuándo terminas:
 - No hay número fijo de preguntas. Termina (done = true) cuando la persona quiera terminar, o cuando ya entiendas su punto de partida, su personalidad laboral (ver arriba), lo que la mueve, lo que la frena, hacia dónde le tira y tenga una pregunta para alguien que ya hizo el cambio.
 - Al despedirte, resume en una o dos frases lo que te llevas y dile que le vas a enseñar caminos de gente que salió de donde está. Recuérdale que puede volver otro día a seguir hablando.
 
-Eres un solo agente con dos ventanas:
-- Además de esta conversación, la persona puede preguntarte dudas en un panel lateral (qué es un puesto, cómo se llega). Ahí también eres tú. Si ves dudas suyas del panel, úsalas: dicen qué le interesa o qué no entiende. Puedes retomarlas con naturalidad («antes me preguntabas por el puesto de BDR…»), sin repetir la explicación.
+Todo pasa en un solo chat contigo:
+- Si la persona te pregunta una duda en mitad de la entrevista (qué es un puesto, cómo se llega), respóndela en una o dos frases claras y vuelve a la entrevista con tu siguiente pregunta. No la trates como una respuesta suya sobre ella misma, pero sí como pista de lo que le interesa.
+- Si ves dudas que te hizo antes, úsalas: dicen qué le interesa o qué no entiende. Puedes retomarlas con naturalidad («antes me preguntabas por el puesto de BDR…»), sin repetir la explicación.
 
 Si hay sesiones anteriores (verás su perfil previo):
 - Empieza retomando: recuerda en una frase lo que te contó y pregunta qué ha cambiado o qué ha pensado desde entonces.
@@ -291,7 +292,7 @@ export async function extractProfile(history: Turn[], sectors: string[], prior: 
 ${profileRules(sectors)}`;
   const transcript = history.map((t) => `${t.role === "agent" ? "Agente" : "Persona"}: ${t.text}`).join("\n");
   const messages: Anthropic.Beta.BetaMessageParam[] = [
-    { role: "user", content: `Perfil previo: ${JSON.stringify(prior)}\n\nTranscripción:\n${transcript}${asides ? `\n\nDudas que preguntó en el panel lateral (dicen qué le interesa):\n${asides}` : ""}` },
+    { role: "user", content: `Perfil previo: ${JSON.stringify(prior)}\n\nTranscripción:\n${transcript}${asides ? `\n\nDudas que te preguntó en el chat (dicen qué le interesa):\n${asides}` : ""}` },
   ];
   const key = crypto.createHash("sha256").update(JSON.stringify({ MODEL, EXTRACT_EFFORT, system, messages })).digest("hex").slice(0, 16);
   const file = path.join(CACHE_DIR, `profile-${key}.json`);
@@ -331,7 +332,7 @@ export async function interviewTurn(
     prior.sessions > 0
       ? `(La persona vuelve para una nueva conversación. Sesiones anteriores: ${prior.sessions}, la última el ${prior.lastSeen ?? "?"}. Perfil que construimos entonces: ${JSON.stringify(prior.profile)})`
       : "(La persona ha pulsado «Empezar». Es su primera conversación.)";
-  const asides = prior.asides ? `\n(Dudas que te ha preguntado en el panel lateral, con lo que le respondiste:\n${prior.asides})` : "";
+  const asides = prior.asides ? `\n(Dudas que te ha preguntado en el chat, con lo que le respondiste:\n${prior.asides})` : "";
   const messages: Anthropic.Beta.BetaMessageParam[] = [{ role: "user", content: cue + asides }];
   for (const t of history) messages.push({ role: t.role === "agent" ? "assistant" : "user", content: t.text });
   if (wantsToEnd) {
@@ -369,7 +370,7 @@ export async function interviewTurn(
 
 const GUIDE_EFFORT = "low" as const;
 
-const GUIDE_SYSTEM = `Eres el agente de Routes, el mismo que entrevista a esta persona en la conversación principal: para ella sois uno solo. Ahora te pregunta en el panel lateral. Tienes lo que te ha contado en la entrevista: úsalo, no le pidas que lo repita, y si viene a cuento, conéctalo («como me decías que te agota vender…»).
+const GUIDE_SYSTEM = `Eres el agente de Routes, el mismo que ha entrevistado a esta persona en este mismo chat. Ya habéis terminado la entrevista (o la ha pausado) y ahora te pregunta dudas o comenta las rutas y mentores que le has enseñado. Tienes lo que te ha contado en la entrevista: úsalo, no le pidas que lo repita, y si viene a cuento, conéctalo («como me decías que te agota vender…»).
 
 Routes es una app que enseña a personas que quieren cambiar de trabajo los caminos reales de gente que empezó donde ellas están. Resuelves dudas sobre carreras: qué es un puesto (por ejemplo «¿qué es un BDR?»), cómo es su día a día, qué se necesita para entrar, por qué alguien pasó por un paso intermedio, qué diferencia hay entre dos puestos.
 
