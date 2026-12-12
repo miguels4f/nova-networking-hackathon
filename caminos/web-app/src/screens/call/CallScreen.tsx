@@ -17,7 +17,7 @@ export function CallScreen({ requestId }: { requestId: string }) {
         <MeetingGate state={state} reload={reload}>
           {(m) => {
             const c = m.call;
-            if (!c) return <NoTimeYet m={m} />;
+            if (!c) return <NoTimeYet m={m} onBooked={reload} />;
             return (
               <MeetCard>
                 <h2>{m.mentorName} ha aceptado hablar contigo</h2>

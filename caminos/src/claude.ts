@@ -171,18 +171,18 @@ export async function rerank(
 
 // ---------------------------------------------------------------------------------------------
 // The intro email to a mentor (docs/IDEA.md, step 4). Claude writes only the subject and the
-// "why we're writing to you" paragraph; intro.ts puts the seeker's question in verbatim, so the
-// model can never reword it. Nothing is sent: the page shows the draft.
+// "why we're writing to you" paragraph; intro.ts writes the rest (intro line, ask, seeker card), and draft.ts never
+// lets a name, an email or a phone reach this call (introPayload). Nothing is sent here: the page shows the draft.
 
 const INTRO_SYSTEM = `You write, on behalf of the Routes agent, the middle paragraph of an email to a professional (the mentor) asking for a short chat with a person who wants to make a job change like the one the mentor made.
 
 I give you her details (starting point, destination and why she wants to change), the mentor's (their jobs, their path, what they can help with), and the mentor's profile facts that the two have in common (sharedFacts). Some of this data is in Spanish (job titles, sectors, quoted text): you may quote it as it is, but write everything you produce in English.
 
 Return:
-- subject: the subject line, short and concrete, with nobody's name (e.g. "From nurse to the health industry: a 20-minute chat?").
-- why: 2 or 3 sentences, in the first person singular ("I'm writing to you because...") and addressed to the mentor as "you", explaining why I am writing to them and what the two have in common. The greeting already says who she is and where she wants to get to: do not repeat that, start with what connects them. Use only facts from the data, invent nothing. Refer to her as "this person", with no name. Do not say what she will ask or request: her question comes right after, as it is.
+- subject: the subject line, short and concrete, with nobody's name (e.g. "From nurse to the health industry: a 30-minute chat?").
+- why: 2 or 3 sentences, in the first person singular ("I'm writing to you because...") and addressed to the mentor as "you", explaining why I am writing to them and what the two have in common. The greeting already says who she is and where she wants to get to: do not repeat that, start with what connects them. Use only facts from the data, invent nothing. Refer to her as "this person", with no name. Do not say what she will ask or request: the request for a 30-minute chat comes right after, written apart.
 
-Rules: do not share personal details about her that the chat does not need (health, family, money), even if you have them; her starting point, destination and reason for the change are enough. Do not include her question: it goes separately, as it is. Warm, direct tone, no flattery and no marketing phrases.`;
+Rules: do not share personal details about her that the chat does not need (health, family, money), even if you have them; her starting point, destination and reason for the change are enough. Warm, direct tone, no flattery and no marketing phrases.`;
 
 const INTRO_SCHEMA = {
   type: "object",

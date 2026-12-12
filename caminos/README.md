@@ -116,9 +116,10 @@ voices; say so if a judge asks.
 The server also serves `community/` at `/comunidad/`. There the bottom bar has a **Routes** tab
 (`community/routes.js`): the same agent chat, drawn with the community app's components. Google
 sign-in is asked only in that tab; the other tabs open once the seeker joins a community (see the journey below).
-"Ask for a chat" opens the app's request sheet: the seeker's question (verbatim), the intro draft
-(`/api/draft`), then "Request intro" saves it on the seeker's record (`POST /api/request`, one per
-mentor, at most 5, nothing is sent). Saved requests show in My requests and in Messages. The tab
+"Ask for a chat" opens the app's request sheet. Today the tab still sends the legacy request shape (the seeker's question,
+the old draft preview, then "Request intro" saves it on the seeker's record, one per mentor, at most 5, nothing is sent);
+the new shape that emails the mentor is in "Mentor email flow (for the Routes tab)" below. Saved requests show in My requests
+and in Messages. The tab
 exists only when served by caminos: the standalone `Comillas.html` / `Demo.html` exports leave it out.
 There are no buttons around the conversation: the agent opens it, and the seeker answers by typing or with the mic.
 During the interview the mic is the ElevenLabs natural voice when `ELEVENLABS_*` is configured (a spoken conversation;
@@ -138,14 +139,16 @@ join a community:
    to avoid may stay empty). There is no "finish" button in the chat; the model is told what is still
    missing, a goodbye before that becomes the next missing question (a field asked twice with no answer
    passes as "(no answer)", so nobody gets stuck), `/api/turn` and `/api/seeker`
-   return `complete`, and `/api/request` refuses an incomplete profile. After "Request intro" the chat shows a demo
-   link to the mentor's page (in the product, the intro email carries it).
-2. **The mentor answers** at `/mentor?t=<token>` (`web/mentor.html`, no account; the token is an HMAC
-   of seeker + mentor, `auth.ts`): yes with one of three times, "Not now", or "Don't send me more
-   requests". The seeker's page asks `/api/seeker` every 5 s while a request is open.
-3. **Only a yes reaches the seeker**: the agent announces the booked time. A no or an opt-out is never
-   shown; the agent quietly offers another mentor of the same route (`swaps`, then
-   `POST /api/request/swapped`).
+   return `complete`, and `/api/request` refuses an incomplete profile.
+2. **The mentor answers** on the pool's pages only (`/mentor/r/<token>`, the links in the intro email): accept with the
+   times they can talk, decline, or stop all messages. Opt-outs live only in the pool (`pool_suppression`). The seeker's
+   page asks `/api/seeker` every 5 s while a request is open; the server copies the pool's state onto the seeker's
+   record (`syncFromPool`, `src/journey.ts`).
+3. **Only a yes reaches the seeker**: the agent shows the mentor's times, the seeker approves one (`/api/schedule`) and
+   each side gets its own email with the time and the meeting link. A decline, an opt-out or an expiry is never shown
+   (the request just keeps "waiting") and the agent never swaps in another mentor (`swaps` is always empty).
+   Legacy requests (the old shape) still use the old mentor page, `/mentor?t=<token>` (`web/mentor.html`), until the
+   Routes tab moves to the new shape; that page refuses pool requests.
 4. **After the chat**, "I had the chat" starts a feedback chat (`/api/meeting/feedback`, Haiku; four
    fixed questions without an API key). The seeker can add the transcript (pasted, or a .txt/.vtt/.srt
    file read in the browser).
@@ -159,8 +162,86 @@ join a community:
 
 Stored on the seeker's record (`requests[].status/slot/meeting`, `community`, `posts`); match learnings
 are stored but not yet used by the ranking.
-A mentor gets at most 3 requests waiting for an answer at once (all seekers together), and after
-"Don't send me more requests" they are left out of every match (`mentorLoad`, `src/store.ts`).
+Caps and opt-outs come from the pool export only (`requestsThisMonth`, `capPerMonth`, `optedOut` per mentor; the pool's
+`recordRequest` also applies the seeker cap and the 30-day pair rule). The seeker's record holds no opt-out and no load.
+
+## Mentor email flow (for the Routes tab)
+
+Decided Sat 12 Dec (Pablo, Miguel agreed): the pool is the whole MENTOR side, the guided journey is the SEEKER side.
+Every route needs `authorization: Bearer <token>`; the seeker id always comes from the token, never from the body.
+Everything the users read is English; kit data (job titles, sectors) stays as it is. Calls last 30 minutes.
+
+**1. The draft: `POST /api/draft`**
+
+```jsonc
+// request
+{ "destination": "Tecnología", "bridge": "Analista de datos", "mentorId": "p_123" }   // bridge optional (string or null)
+// response 200
+{
+  "to": "Lucía",                    // the mentor's first name a seeker may see, "" when there is none
+  "subject": "Ana, from gestora de banca to tecnología: a 30-minute chat?",
+  "intro": "I'm the Routes agent, an AI assistant that connects people who want to change jobs with people who already made that move. Ana would like to talk to you.",
+  "why": "I'm writing to you because you started as «…», where Ana is today, and moved into … It's exactly the path Ana is considering.",
+  "ask": "Could you spare 30 minutes for a chat? …",
+  "seeker": { "firstName": "Ana", "picture": "https://lh3.googleusercontent.com/…", "line": "Gestora de banca · Madrid", "studies": "Grado en ADE", "destination": "Tecnología" },
+  "cited": [{ "text": "…", "field": "stages[0].title", "value": "…" }],   // at most 3
+  "by": "claude",                   // or "template"
+  "sig": "…"                        // signs everything but to and by
+}
+// 400 { "error": "finish the interview first" | "this mentor is no longer available" | "this mentor does not match this destination" | "this draft cannot be sent" }
+```
+
+The draft is built from the seeker's stored interview and the server's own match reasons only; the page sends no text.
+Show it as a card (photo or initial, first name, line, studies, destination) with intro, why and ask. The proposal card
+must say: **"Approving shares your name and email with this person."**
+
+**2. Send: `POST /api/request`** with the draft exactly as received (any change is a 400 "the draft changed, ask for it again"):
+
+```jsonc
+// request
+{ "mentorId": "p_123", "subject": "…", "intro": "…", "why": "…", "ask": "…", "seeker": { … }, "cited": [ … ], "sig": "…" }
+// response 200
+{ "ok": true, "message": "I'm contacting profiles. I'll let you know as soon as someone replies.",
+  "requests": [ … ], "swaps": [], "asked": ["p_123", …], "community": null, "posts": [] }   // the same journey as /api/seeker
+{ "ok": false, "reason": "already_asked" | "seeker_cap" | "unavailable" }
+```
+
+The pool records the request (its caps, the seeker cap and the 30-day pair rule) and the mentor gets the intro email
+(only addresses on `EMAIL_ALLOWLIST`; never a Nova profile during the hackathon; otherwise a dry run). The seeker's record
+gets the journey entry (`via: "pool"`), keyed by `mentorId`. The answer is the same whether the mail went, was a dry run or
+failed. A kit mentor or no `DATABASE_URL` is a dry run: nothing in the pool, the journey entry is still saved.
+After sending, show: **"I'm contacting profiles. I'll let you know as soon as someone replies."** (the `message` field).
+
+**3. Updates: `POST /api/updates`** `{}` → only the requests a mentor accepted:
+
+```jsonc
+[{ "requestId": "r_ab12cd34ef56", "mentorFirstName": "Lucía", "slots": ["2026-12-14T09:00:00+01:00", …],
+   "proposal": "2026-12-14T09:00:00+01:00", "scheduledFor": null, "meetingUrl": null }]   // [] without DATABASE_URL
+```
+
+`/api/seeker` carries the same state per request in `requests[]`: `status` is `"sent"` (waiting), `"accepted"` (with
+`slots`, `requestId`), `"scheduled"` (with `scheduledFor`, `slot` as text, `meetingUrl`) or `"met"`; plus `via`
+(`"pool"` or `"legacy"`). **Declines never appear**: a declined, expired or opted-out request stays `"sent"`, and nothing
+is swapped (`swaps` is always `[]`; `POST /api/request/swapped` is a no-op kept so today's tab does not error).
+
+**4. Schedule: `POST /api/schedule`**
+
+```jsonc
+// request: one of the offered slots, as received
+{ "requestId": "r_ab12cd34ef56", "when": "2026-12-14T09:00:00+01:00" }
+// response 200
+{ "ok": true, "scheduledFor": "2026-12-14T09:00:00+01:00", "meetingUrl": "https://…/reunion/…" }
+{ "ok": false, "reason": "not_found" | "unavailable" | "already_scheduled" | "bad_slot" | "seeker_cap" }   // unavailable also without DATABASE_URL
+```
+
+Each side gets its own email with the time and the meeting link (no `/mentor/` link in either). Then "I had the chat"
+(`/api/meeting/met`) works as before: it needs `"scheduled"`.
+
+**To remove once the Routes tab uses the new shape:** the legacy request path (`legacyRequest` and the `intake` branch of
+`/api/draft` with its `top`/`question`/`bottom` fields, in `src/server.ts`; the open-request cap `MAX_REQUESTS`) and the old
+mentor page (`web/mentor.html`, `GET /mentor`, `/api/mentor/view`, `/api/mentor/answer`, `mentorToken`/`readMentorToken`
+in `src/auth.ts`, `mentorSlots`/`answerRequest` in `src/journey.ts`, `demoMentorLink` and `mentorLink`), and
+`/api/request/swapped` with `swaps`.
 
 ## The mentor pool contract (for Drakit0's pool)
 
@@ -191,7 +272,7 @@ are served by `pool/` from this server; the links are signed. Env vars: `PUBLIC_
 `POOL_CALL_WEEKENDS=1` (weekend call slots, for the Sunday demo), `POOL_DB_SSL` (`off`, `on` or `insecure`; `*.railway.internal`
 is encrypted without a certificate check by default, a remote host is verified: use `insecure` from a laptop through the public
 proxy, or `POOL_DB_CA`), `POOL_SECRET` (leave it unset: the secret then lives in the database and everyone shares it; if set, the
-same value on Railway and on every laptop). With `DATABASE_URL` set the mentor pool comes from the pool's MySQL (people who opted
+same value on Railway and on every laptop). Less common ones: `PORT` and `HOST` (where the server listens; default 5173 on 127.0.0.1, all interfaces on Railway), `KIT_DIR` (the kit's json folder; default `data/kit_hackathon_networking/json`, read when the server starts), `DATABASE_SSL=off` (the seeker store's TLS to MySQL; otherwise encrypted without a certificate check), `RAILWAY_ENVIRONMENT` (set by Railway; the server then listens on all interfaces), `ANTHROPIC_AUTH_TOKEN` (instead of `ANTHROPIC_API_KEY`), `CAMINOS_CACHE` and `CAMINOS_NOW` (model cache folder and a pinned clock, for tests and rehearsals), `INTERVIEW_DIR` (where seeker files go without a database), `POOL_DATA_DIR` (the pool's Nova data folder, for a git worktree). With `DATABASE_URL` set the mentor pool comes from the pool's MySQL (people who opted
 out are left out), otherwise from the kit; the kit is also the fallback when the database is unreachable, the pool has no complete
 mentor yet, or `POOL_DISABLED=1`. See `pool/README.md`.
 
@@ -200,12 +281,10 @@ mentor yet, or `POOL_DISABLED=1`. See `pool/README.md`.
 - Caps: this module skips a mentor at `capPerMonth` or `optedOut`, but the app owns the counts
   (`requestsThisMonth`) and the per-seeker request limit. The kit has no caps.
 - A reason must quote a real field value, but its wording is not checked against that value.
-- Demo shortcuts in the journey: a demo account's chat shows the mentor's signed link (so one person
-  can play both sides; Google accounts only with `DEMO_MENTOR_LINK=1`; a real product sends it only by
-  email), so a demo account can also opt a mentor out for everyone; open requests unanswered for 14
-  days stop counting against a mentor's cap; `/api/seeker` lists who was asked (a
-  decline can be inferred in the browser's dev tools, never in the UI), and joining a community is
-  not checked on the server against a finished chat.
+- Demo shortcuts in the legacy journey: a demo account's chat shows the old mentor page's signed link for a legacy
+  request (so one person can play both sides; Google accounts only with `DEMO_MENTOR_LINK=1`), so a demo account can
+  also opt a pool mentor out (it is recorded in `pool_suppression`); joining a community is not checked on the server
+  against a finished chat.
 
 - The kit is small: destinations hold 1 to 4 stories, so bridge roles rarely reach 2. Nova profiles
   will fill this in through the same `Mentor` type.

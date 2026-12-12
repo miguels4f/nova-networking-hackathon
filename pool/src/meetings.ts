@@ -1,13 +1,13 @@
 import crypto from "node:crypto";
-import { checkSlot } from "./booking";
 import { all, clock, get, logEvent, run, tx, type Db } from "./db";
 import { recordMeeting } from "./requests";
 import { personOptedOut } from "./suppression";
 
 // The call between a seeker and a mentor who accepted the request (docs/IDEA.md, "Cómo funciona" 4-5).
-// The mentor picks a slot on the accept page; both sides get a Jitsi link and a Google Calendar template
-// link (no Calendar API, nothing is sent). After the call each side gives a short feedback, kept as a
-// metric only. The seeker only ever sees accepted requests.
+// Booking is main's flow (requests.ts): the mentor offers slots when accepting, the seeker approves one
+// (scheduleRequest -> pool_request.scheduled_for). This module adds the call itself on top: a pool_meeting row
+// per scheduled request with the Jitsi room (the call opens inside Routes, decision 672), the seeker's brief and
+// a short feedback per side after the call, kept as a metric only. The seeker only ever sees accepted requests.
 
 export const MEETING_MIN = 30;
 
@@ -56,35 +56,26 @@ const toMeeting = (r: Row): Meeting => ({
   mentorFeedback: parse<Feedback>(r.mentor_feedback),
 });
 
-export async function getMeeting(db: Db, requestId: string): Promise<Meeting | null> {
-  const r = await get<Row>(db, "SELECT * FROM pool_meeting WHERE request_id = ?", requestId);
-  return r ? toMeeting(r) : null;
-}
-
 /**
- * The mentor books the call for an accepted request. `when` must be a valid slot (checkSlot). One call per
- * request: a second booking throws 'already_booked'. Throws 'not_accepted' when the request is not accepted.
+ * The call of one request, or null when the request is not accepted or has no approved slot yet. The first read
+ * after the seeker approved a slot (requests.ts scheduleRequest) creates the call: a pool_meeting row with a
+ * random Jitsi room at the approved time. INSERT IGNORE: two first reads at once make one row.
  */
-export async function bookMeeting(db: Db, requestId: string, when: string, at: Date = clock()): Promise<Meeting> {
-  const scheduledFor = checkSlot(when, at);
-  return tx(db, async (db) => {
-    const req = await get<{ seeker_id: string; mentor_id: string; status: string }>(db, "SELECT seeker_id, mentor_id, status FROM pool_request WHERE id = ? FOR UPDATE", requestId);
-    if (!req || req.status !== "accepted") throw new Error("not_accepted");
-    if (await get(db, "SELECT 1 AS x FROM pool_meeting WHERE request_id = ?", requestId)) throw new Error("already_booked");
-    const room = `Routes-${crypto.randomBytes(8).toString("hex")}`;
-    await run(
-      db,
-      "INSERT INTO pool_meeting (request_id, seeker_id, mentor_id, scheduled_for, room, booked_at) VALUES (?, ?, ?, ?, ?, ?)",
-      requestId,
-      req.seeker_id,
-      req.mentor_id,
-      scheduledFor,
-      room,
-      at.toISOString(),
-    );
-    await logEvent(db, "meeting_booked", { personId: req.mentor_id, data: { requestId, scheduledFor } });
-    return (await getMeeting(db, requestId))!;
-  });
+export async function getMeeting(db: Db, requestId: string, at: Date = clock()): Promise<Meeting | null> {
+  const r = await get<Row>(db, "SELECT * FROM pool_meeting WHERE request_id = ?", requestId);
+  if (r) return toMeeting(r);
+  const req = await get<{ seeker_id: string; mentor_id: string; scheduled_for: string | null }>(
+    db, "SELECT seeker_id, mentor_id, scheduled_for FROM pool_request WHERE id = ? AND status = 'accepted'", requestId);
+  if (!req?.scheduled_for) return null;
+  const room = `Routes-${crypto.randomBytes(8).toString("hex")}`;
+  const added = await run(
+    db,
+    "INSERT IGNORE INTO pool_meeting (request_id, seeker_id, mentor_id, scheduled_for, room, booked_at) VALUES (?, ?, ?, ?, ?, ?)",
+    requestId, req.seeker_id, req.mentor_id, req.scheduled_for, room, at.toISOString(),
+  );
+  if (added.affectedRows) await logEvent(db, "meeting_booked", { personId: req.mentor_id, data: { requestId, scheduledFor: req.scheduled_for } });
+  const made = await get<Row>(db, "SELECT * FROM pool_meeting WHERE request_id = ?", requestId);
+  return made ? toMeeting(made) : null;
 }
 
 const gcalTime = (ms: number) => new Date(ms).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
@@ -107,13 +98,18 @@ export function meetingLinks(m: Pick<Meeting, "scheduledFor" | "room">, title = 
 export const feedbackOpen = (m: Pick<Meeting, "scheduledFor">, at: Date = clock()): boolean =>
   process.env.POOL_FEEDBACK_EARLY === "1" || at.getTime() >= Date.parse(m.scheduledFor);
 
-export type SeekerMeeting = { requestId: string; mentorId: string; meeting: Meeting | null };
+/** `slots`: what the mentor offered when accepting (the seeker approves one: requests.ts scheduleRequest); still in the future only. */
+export type SeekerMeeting = { requestId: string; mentorId: string; slots: string[]; meeting: Meeting | null };
 
 /** The seeker's accepted requests, newest first, with the booked call if there is one. Declined, expired and open requests never show, nor mentors who opted out since. */
-export async function seekerMeetings(db: Db, seekerId: string): Promise<SeekerMeeting[]> {
-  const rows = await all<{ id: string; mentor_id: string }>(db, "SELECT id, mentor_id FROM pool_request WHERE seeker_id = ? AND status = 'accepted' ORDER BY answered_at DESC, created_at DESC LIMIT 10", seekerId);
+export async function seekerMeetings(db: Db, seekerId: string, at: Date = clock()): Promise<SeekerMeeting[]> {
+  const rows = await all<{ id: string; mentor_id: string; slots: string | null }>(db, "SELECT id, mentor_id, slots FROM pool_request WHERE seeker_id = ? AND status = 'accepted' ORDER BY answered_at DESC, created_at DESC LIMIT 10", seekerId);
   const out: SeekerMeeting[] = [];
-  for (const r of rows) if (!(await personOptedOut(db, r.mentor_id))) out.push({ requestId: r.id, mentorId: r.mentor_id, meeting: await getMeeting(db, r.id) });
+  for (const r of rows) {
+    if (await personOptedOut(db, r.mentor_id)) continue;
+    const slots = (parse<string[]>(r.slots) ?? []).filter((s) => typeof s === "string" && Date.parse(s) > at.getTime());
+    out.push({ requestId: r.id, mentorId: r.mentor_id, slots, meeting: await getMeeting(db, r.id, at) });
+  }
   return out;
 }
 

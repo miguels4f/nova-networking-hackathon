@@ -20,5 +20,6 @@ export * from "./meetings";
 export * from "./report";
 export * from "./mock";
 export * from "./links";
+export * from "./outreach";
 export * from "./appApi";
 export * from "./web";

@@ -137,8 +137,11 @@ hablar contigo», the time (`whenText`, Europe/Madrid, «(30 min)»), mentor rol
 llamada» (→ S2), «Entrar a la llamada» (→ live call screen, inside Routes), «Añadir a Google Calendar» (new
 tab); links styled as buttons. No green «Llamada reservada.» banner. No form on this screen. A button «Ya hemos hablado» → S3
 (shown when `feedbackOpen` and not `feedbackGiven`; after feedback: note «Gracias por contarnos qué tal fue.»).
-A button back to the agent (interview). Accepted, no time yet: «<Name> ha aceptado hablar contigo» + «Está
-eligiendo la hora. Te la enseñamos aquí.»
+A button back to the agent (interview). Accepted, no time yet (main's booking flow: the mentor offered times
+when accepting): «<Name> ha aceptado hablar contigo», «Elige una de las horas que te propone…» and one button
+«Aprobar <hora>» per offered time (`/api/meetings` → `slots`; `POST /api/schedule { requestId, when }`, each side
+then gets an email with the time and the `/reunion/<token>` link); after approving, S1 shows the booked call.
+The call (`pool_meeting`: Jitsi room, brief, feedback) exists from the first read after the approval.
 
 **S2 preparation** (`/charla/<requestId>/preparar`). Own screen with «Volver» to S1. «Qué contar de ti» + text,
 «3 preguntas» + list. No grey «Plantilla del agente…» line. Loading «El agente prepara tu llamada…».

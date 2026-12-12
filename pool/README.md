@@ -123,7 +123,7 @@ no call without a booked time, and no call to a phone that came from a list.
 
 ## Mentor pages (`/mentor/`)
 
-Server-rendered Spanish pages, product name "Routes", no accounts: a mentor opens a signed link from an email.
+Server-rendered English pages (`lang="en"`; stored choices such as help types keep their Spanish values and show English labels), product name "Routes", no accounts: a mentor opens a signed link from an email.
 `handleMentor(req, res)` (`src/web.ts`) serves everything under `/mentor/` and returns `false` for any other URL;
 `caminos/src/server.ts` calls it first. For working on the pages alone: `npm run dev:mentor` (127.0.0.1:5174,
 `POOL_PORT` and `POOL_HOST` override), and `npx tsx src/cli.ts link <personId>` prints a mentor's link (a secret: do
@@ -132,21 +132,82 @@ not paste it anywhere public; set `PUBLIC_URL=http://127.0.0.1:5174` to point it
 | URL | What |
 |---|---|
 | `GET /mentor/<token>` | The person's page by state. Opted out: says so. Level B: what we know plus the three questions, prefilled (`POST /confirm` -> `confirmB`). Level C: what is missing, slots from `proposeSlots` (`POOL_CALL_WEEKENDS` honoured), phone and consent (`POST /book` -> `bookCompletionCall`, channel `web_voice`). Booked: the time, change or cancel; when `startCall` allows it, "Empezar llamada". Ready: thanks and a pause option (`POST /calls`) |
-| `POST /mentor/<token>/call/start`, `/call/turn`, `/call/finish`, `/call/confirm` | The browser call: `startCall`, `enrichTurn`, `finishEnrichment` (without a key, or if the API fails, the card is what the pool already knows, to edit by hand), `confirmEnrichment`. Voice is the Web Speech API (SpeechRecognition es-ES, speechSynthesis); the text box always works. The call page never shows the phone and never sends an enrichment id |
-| `GET /mentor/r/<token>?a=accept\|decline` | Asks "accept or decline?" with two buttons and changes nothing (mail scanners open every link in a mail before the person does). An answered request shows its answer, an opted-out mentor sees the opt-out page |
-| `POST /mentor/r/<token>/answer` | `a=accept` or `a=decline`: `setRequestStatus` on a pending request, then a thank-you (an answered request is never flipped by a second answer; an opted-out mentor cannot answer). Declining needs no reason |
-| `POST /mentor/<token>/optout`, `POST /mentor/r/<token>/optout` | `optOut` with origin `stop_link`. Every page has the "No quiero recibir más mensajes" button and one line saying who we are (an AI agent), where the data came from and how to opt out |
+| `POST /mentor/<token>/call/start`, `/call/turn`, `/call/finish`, `/call/confirm` | The browser call: `startCall`, `enrichTurn`, `finishEnrichment` (without a key, or if the API fails, the card is what the pool already knows, to edit by hand), `confirmEnrichment`. Voice is the Web Speech API (SpeechRecognition and speechSynthesis in en-GB; the agent speaks English); the text box always works. The call page never shows the phone and never sends an enrichment id |
+| `GET /mentor/r/<token>?a=accept\|decline` | Asks "accept or decline?" in two separate forms and changes nothing (mail scanners open every link in a mail before the person does). The accept form says that we share the mentor's name and email with the seeker and email both with the time and the link, and offers `proposeSlots(clock(), 24)` (`POOL_CALL_WEEKENDS` honoured) as checkboxes `slot`, legend "The chat lasts 30 minutes."; the decline form is one button. An answered request shows its answer, an opted-out mentor sees the opt-out page |
+| `POST /mentor/r/<token>/answer` | `a=accept` with the ticked `slot` values: `acceptRequest`; a `SlotError` shows the ask page again with the reason ("Marca al menos un hueco.", "Elige como mucho 6 huecos.", "Alguno de los huecos ya no vale; elige otro.") and the request stays pending. Ticked slots that are now in the past are dropped; only when none is left does the page ask again ("Los huecos que marcaste ya han pasado; elige otros.", the request stays pending). `a=decline`: `declineRequest`, no slot, no reason. An answered request is never flipped by a second answer; the "Revisa o completa tu perfil de mentor" link (the `m` token) shows only right after the mentor's own first answer, never when an answered request is opened again; an opted-out mentor cannot answer |
+| `GET /mentor/<token>/optout`, `GET /mentor/r/<token>/optout` | The stop link a mail carries. Shows "Don't want to receive more messages from Routes?" and ONE button that POSTs to the same URL. A GET never opts anyone out: mail scanners prefetch every link |
+| `POST /mentor/<token>/optout`, `POST /mentor/r/<token>/optout` | `optOut` with origin `stop_link`. Every page has the "I don't want to receive more messages" button and one line saying who we are (an AI agent), where the data came from and how to opt out |
+| `GET /reunion/<token>` | `handleMeeting(req, res, db?)` (same contract as `handleMentor`: `false` for other URLs and without a database). The meeting page for the two people: "Your chat", the scheduled time (Madrid time) or "There is no time yet.", and "The room opens here at the time of the chat." No names or contacts. A placeholder until the meeting room replaces it. Only a `v` token of an accepted request opens it; anything else is the same 404. The caller (`caminos/src/server.ts`) must call `handleMeeting` as it calls `handleMentor`; `npm run dev:mentor` does |
 
-Links (`src/links.ts`): `token = base64url("m:<personId>" or "r:<requestId>") + "." + base64url(HMAC-SHA256)`, signed with
+Links (`src/links.ts`): `token = base64url("m:<personId>", "r:<requestId>" or "v:<requestId>") + "." + base64url(HMAC-SHA256)`, signed with
 a key derived from the pool secret (`POOL_SECRET`, or the one in `pool_meta`; leave `POOL_SECRET` unset so the app and every
-laptop share the database's secret, or set the same value everywhere, or links and opt-outs stop matching). A wrong signature, a request token on a mentor route (or the reverse) or an unknown id is the same 404.
+laptop share the database's secret, or set the same value everywhere, or links and opt-outs stop matching). A wrong signature, a request token on a mentor route (or the reverse) or an unknown id is the same 404. The third kind, `v`, is a meeting link: it opens `/reunion/` and is a 404 on every `/mentor/` route, and an `m` or `r` token is a 404 on `/reunion/`.
 They do not expire. For the teammate who sends the emails (both are async because the secret may be in the database):
 
 ```ts
-import { mentorLink, requestLink } from "../pool/src/index";
+import { mentorLink, requestLink, stopLink, meetingLink, readMeetingToken } from "../pool/src/index";
 await mentorLink(db, personId);              // <PUBLIC_URL>/mentor/<token>
 await requestLink(db, requestId, "accept");  // <PUBLIC_URL>/mentor/r/<token>?a=accept   (or "decline")
+await stopLink(db, requestId);               // <PUBLIC_URL>/mentor/r/<token>/optout   (GET asks, the button POSTs)
+await meetingLink(db, requestId);            // <PUBLIC_URL>/reunion/<v token>
+await readMeetingToken(db, token);           // the request id, or null (malformed, wrong signature, not a v token)
 ```
+
+### What the email sender needs about a mentor (`src/outreach.ts`)
+
+`mentorContact(db, personId)` returns `{ email, firstName, sources, novaSource, optedOut, firstTime, contactOrigin }`:
+`email` is the first of the person's emails that is not suppressed (oldest first), or `null`; `sources` are the source ids
+(`kit`, `nova`, `mentor`, `community:<slug>`); `novaSource` says Nova is one of them (the first mail carries the Art. 14
+notice); `optedOut` means send nothing; `firstTime` is true while the completeness level is not `ready` (the mail takes the
+mentor to the short onboarding); `contactOrigin` is the English sentence for the first email, chosen from the source of the
+chosen email and the legal basis of that source's record: `mentor` ("you gave it to us on Routes"), a community with
+`consent` ("you gave it to us to take part in Routes (<community>)"), another community ("you are part of <community>, which
+shared it with Routes"), `kit` (the synthetic survey), `nova` ("your professional profile on Nova"), otherwise "an alumni
+community". `dataSources(db, personId)` (the footer's "your data comes from") lives here too.
+
+### Requests, the pair rule, the seeker cap and scheduling (`src/requests.ts`)
+
+The flow of `docs/IDEA.md` step 4: the seeker's request goes to the mentor, the mentor accepts with the slots that suit them, the
+seeker approves one, and each gets the time and the meeting link in their own email.
+
+```ts
+await recordRequest(db, { seekerId, mentorId, message?, cited? });         // -> request id, or throws RequestRefused
+await declineRequest(db, requestId);                                       // the mentor declines -> true, or false when nothing changed
+await acceptRequest(db, requestId, slots, { now?, weekends? });            // the mentor: 1 to 6 slots -> true, or false when nothing changed
+await seekerUpdates(db, seekerId, at = clock());                           // what the seeker may hear: accepted requests only
+await scheduleRequest(db, { requestId, seekerId, when, now? });            // the seeker approves a slot
+await seekerMeetingsInWindow(db, seekerId, at = clock());                  // scheduled in the last SEEKER_WINDOW_DAYS
+```
+
+- **Refusals** (`RequestRefused.reason`), checked in this order: `unknown_mentor`, `already_asked`, `opted_out`, `seeker_cap`,
+  `at_cap`. The pair rule (Pablo, 12 Dec): a seeker may ask the same mentor again after `PAIR_WINDOW_DAYS = 30` days, whatever
+  the earlier answer was; a request from this seeker to this mentor created in the last 30 days (`created_at` after
+  `daysAgo(30)`: 29 days ago blocks, 30 or 31 do not) is `already_asked`, and it comes before `opted_out`, so a repeat ask inside
+  the month always gets `already_asked`, whatever the mentor did since. `recordRequest` runs the pair check and the insert in one
+  transaction that locks the seeker's rows (`SELECT ... FOR UPDATE`; a deadlock between two requests is retried), so two requests
+  for the same pair at once cannot both pass. The seeker cap: `SEEKER_CAP = 10` scheduled meetings in any `SEEKER_WINDOW_DAYS = 14` days
+  (`pool_request.scheduled_at` within the last 14 days). A request that is not scheduled (pending, declined, accepted but
+  not scheduled) never counts. `at_cap` is the mentor's own cap (`mentorCaps`).
+- **Accepting**: each slot goes through `checkSlot` (`src/booking.ts`): `checkSlot(when, { now?, weekends?, horizonDays? })`
+  returns the Madrid ISO of the instant (as `proposeSlots` writes it) or throws `bad_time`, `time_in_past`, `too_far` (default
+  14 days), `outside_window` (09:00 to 20:00 Madrid; weekends only with `POOL_CALL_WEEKENDS=1` or `weekends`) or `off_grid` (not on
+  the half hour). `acceptRequest` throws `SlotError` (`code`: `no_slots`, `too_many_slots` for more than 6 distinct,
+  `bad_slot` for any slot `checkSlot` refuses), stores the distinct slots in `pool_request.slots` (JSON, ascending) and logs
+  `accepted`. The update is conditional on `status = 'sent'`, so a second answer returns `false` and changes nothing.
+  `declineRequest` is the same for a decline (conditional on `status = 'sent'`, the `declined` event only when a row changed),
+  so a late decline never overwrites an accept. `setRequestStatus` still exists for expiry.
+- **What the seeker hears**: `seekerUpdates` returns only `accepted` rows as `{ requestId, mentorId, slots (future only,
+  ascending), scheduledFor }`, oldest answer first. A decline never reaches the seeker (`docs/IDEA.md`, Reglas: doble
+  aceptación): sent, declined and expired rows are neither returned nor hinted at.
+- **Scheduling**: `scheduleRequest` runs in one transaction (it locks the seeker's rows, so two at once cannot both pass the
+  cap). A missing request, another seeker's and one that is not `accepted` all throw the same `ScheduleError('not_found')`, so a
+  declined request is indistinguishable from a missing one. Then: mentor opted out, `unavailable`; the same slot again returns
+  the existing result with `already: true`, another slot is `already_scheduled`; a `when` that is not among the stored slots
+  (instants are compared) or is not in the future, `bad_slot`; the seeker at the cap, `seeker_cap`. Otherwise it stores
+  `scheduled_for` (the stored slot string) and `scheduled_at` (the UTC instant of the approval), logs `meeting_scheduled`
+  (ids only) and returns `{ requestId, mentorId, scheduledFor, already: false }`.
+- **Columns** (`schema.sql` and the migration in `db.ts`): `pool_request.slots` TEXT, `scheduled_for` and `scheduled_at`
+  VARCHAR(191), index `request_seeker (seeker_id, created_at)`. An existing database gets them when it is opened.
 
 Pages are escaped everywhere, POST bodies are limited to 64 KB and validated, responses carry a nonce-based CSP and
 `Referrer-Policy: no-referrer` (the token is in the URL). Nothing in a log holds a name, email or phone.
@@ -190,6 +251,7 @@ did not sign up appear only as counts).
 - **Nova** (`src/sources/nova.ts`): JSON saved from Nova Recruiter MCP searches run in Claude Code
   (the MCP needs OAuth, so the app does not call it live). Provisional field names until someone
   checks the real shape.
+- **Nova CSV** (`src/sources/novaCsv.ts`): `data/nova/nova_profiles.csv`, Nova Recruiter profiles exported to CSV (git-ignored; 1,000 rows on 12 Dec). Ingest reads it with the same legal basis (`legitimate_interest`) and the same internal shape as the JSON. The source key is `profile_id`; a profile that is also in a saved JSON search is imported once, from the CSV. Only `profile_id`, `full_name`, `location`, `experiences` and `educations` are read; every other column (links, salary, open-to flags, notes, blacklist, percentages, skills, languages, descriptions, headline) never reaches the store. `experiences` is `title @ company (YYYY-MM-YYYY-MM|YYYY-MM-present) location :: description`, entries joined by `; `; `educations` is `degree @ school (YYYY-MM-YYYY-MM)`, entries joined by `; `, either date may be empty. A row without `profile_id`, or with a repeated one, is skipped and counted. The CSV is add-or-update only: someone who leaves it stays in the store until opted out. `POOL_DATA_DIR` points the Nova readers at another data folder (default `data/` at the repo root).
 - **Mock files** (`src/mock.ts`, `npm run mock`): seeded, writes synthetic exports into `data/`: a
   fictional university's alumni (part overlaid on kit people, part new people with only a current
   job, so level C), a fictional colegio list with no jobs (level C), a few complete mentors for the

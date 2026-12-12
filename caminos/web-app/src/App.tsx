@@ -44,7 +44,8 @@ export function App() {
     api.meetings().then(({ meetings }) => {
       setMeetings(meetings);
       if (location.pathname !== screenToPath({ name: "interview" })) return;
-      const next = meetings.filter((m) => m.call && !m.call.feedbackGiven).sort((a, b) => a.call!.when.localeCompare(b.call!.when))[0];
+      const next = meetings.filter((m) => m.call && !m.call.feedbackGiven).sort((a, b) => a.call!.when.localeCompare(b.call!.when))[0]
+        ?? meetings.find((m) => !m.call && m.slots.length > 0); // a mentor offered times: the seeker approves one on S1
       if (next) router.replace({ name: "call", requestId: next.requestId });
     }).catch(() => setMeetings([])); // the app works without calls
   }, [auth]); // eslint-disable-line react-hooks/exhaustive-deps

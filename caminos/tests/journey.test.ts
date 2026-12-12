@@ -1,9 +1,9 @@
 // The guided journey after an intro request: mentor answer, meeting, feedback, community.
 import { describe, expect, it } from "vitest";
-import { emptyIntake, recordRequest, type SeekerFile } from "../src/interview";
+import { emptyIntake, recordRequest, statusOf, type SeekerFile } from "../src/interview";
 import {
   JourneyError, addPost, answerRequest, communityFeed, feedbackScriptTurn, joinCommunity, markMet, markSwapped, mentorSlots,
-  pendingSwaps, recordFeedback, recordTranscript, seekerView, templateAnalysis,
+  pendingSwaps, recordFeedback, recordTranscript, seekerView, syncFromPool, templateAnalysis,
 } from "../src/journey";
 import { groundAdvice } from "../src/claude";
 import { mentorToken, readMentorToken } from "../src/auth";
@@ -11,14 +11,24 @@ import { mentorToken, readMentorToken } from "../src/auth";
 const req = (mentorId: string) => ({ mentorId, firstName: "Ana", destination: "Salud", question: "How did you start?", subject: "s", email: "Hello Ana\n\nHow did you start?\n\nBye" });
 const base = (): SeekerFile => recordRequest({ id: "demo-12345678", profile: emptyIntake(), sessions: [] }, req("R001"));
 
-describe("mentor answer", () => {
-  it("accepts with a time, and a declined request is never shown to the seeker", () => {
+describe("mentor answer (legacy requests only)", () => {
+  it("accepts with a time; a decline is never shown to the seeker and nobody is swapped in", () => {
     const ok = answerRequest(base(), "R001", "accept", "Tue 15 Dec · 18:30 CET");
-    expect(seekerView(ok)[0]).toMatchObject({ status: "accepted", slot: "Tue 15 Dec · 18:30 CET" });
-    const no = answerRequest(base(), "R001", "decline");
-    expect(seekerView(no)).toEqual([]);
-    expect(pendingSwaps(no).map((r) => r.mentorId)).toEqual(["R001"]);
-    expect(pendingSwaps(markSwapped(no, "R001"))).toEqual([]);
+    expect(seekerView(ok)[0]).toMatchObject({ status: "accepted", slot: "Tue 15 Dec · 18:30 CET", via: "legacy" });
+    for (const answer of ["decline", "optout"] as const) {
+      const no = answerRequest(base(), "R001", answer);
+      expect(seekerView(no)).toHaveLength(1);
+      expect(seekerView(no)[0].status).toBe("sent"); // looks like a request still waiting
+      expect(statusOf(no.requests![0])).toBe("sent");
+      expect(JSON.stringify(seekerView(no))).not.toMatch(/declined|optout/);
+      expect(pendingSwaps(no)).toEqual([]);
+      expect(markSwapped(no, "R001")).toBe(no); // a no-op
+    }
+  });
+  it("refuses a pool request: the mentor answers it on the pool's pages only", () => {
+    const f = recordRequest({ id: "demo-12345678", profile: emptyIntake(), sessions: [] }, { ...req("P1"), via: "pool", poolRequestId: "r_1" });
+    expect(() => answerRequest(f, "P1", "accept", "Tue")).toThrow(JourneyError);
+    expect(() => answerRequest(f, "P1", "decline")).toThrow(JourneyError);
   });
   it("answers only once, and accepting needs a time", () => {
     expect(() => answerRequest(base(), "R001", "accept")).toThrow(JourneyError);
@@ -91,25 +101,28 @@ describe("community", () => {
   });
 });
 
-describe("mentor load across seekers", () => {
-  it("counts open requests and remembers an opt-out", async () => {
-    const fs = await import("node:fs");
-    const os = await import("node:os");
-    const path = await import("node:path");
-    const { saveSeeker } = await import("../src/interview");
-    const { mentorLoad } = await import("../src/store");
-    const before = { dir: process.env.INTERVIEW_DIR, db: process.env.DATABASE_URL };
-    process.env.INTERVIEW_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "caminos-load-"));
-    delete process.env.DATABASE_URL;
-    try {
-      saveSeeker(base());
-      saveSeeker(answerRequest(recordRequest({ id: "demo-87654321", profile: emptyIntake(), sessions: [] }, req("R001")), "R001", "optout"));
-      const load = await mentorLoad();
-      expect(load.get("R001")).toEqual({ open: 1, optedOut: true });
-    } finally {
-      if (before.dir === undefined) delete process.env.INTERVIEW_DIR;
-      else process.env.INTERVIEW_DIR = before.dir;
-      if (before.db !== undefined) process.env.DATABASE_URL = before.db;
-    }
+describe("pool requests on the seeker's record", () => {
+  const pool = (): SeekerFile => recordRequest({ id: "demo-12345678", profile: emptyIntake(), sessions: [] }, { ...req("P1"), via: "pool", poolRequestId: "r_1" });
+  it("waiting while the pool reports nothing (sent, declined and expired all look the same)", () => {
+    const f = syncFromPool(pool(), [{ requestId: "r_other", slots: [], scheduledFor: null, meetingUrl: null }]);
+    expect(seekerView(f)[0]).toMatchObject({ status: "sent", via: "pool", requestId: "r_1", slots: [], scheduledFor: null, meetingUrl: null });
+    expect(() => markMet(f, "P1")).toThrow(JourneyError);
+  });
+  it("accepted with the mentor's slots, then scheduled with the time and the meeting link, then met", () => {
+    const slots = ["2026-12-14T08:00:00.000Z", "2026-12-14T08:30:00.000Z"];
+    const acc = syncFromPool(pool(), [{ requestId: "r_1", slots, scheduledFor: null, meetingUrl: null }]);
+    expect(seekerView(acc)[0]).toMatchObject({ status: "accepted", slots, scheduledFor: null });
+    expect(() => markMet(acc, "P1")).toThrow(JourneyError); // no approved slot yet
+    const sch = syncFromPool(acc, [{ requestId: "r_1", slots, scheduledFor: slots[1], meetingUrl: "https://app.test/reunion/tok" }]);
+    expect(seekerView(sch)[0]).toMatchObject({ status: "scheduled", slots: [], scheduledFor: slots[1], meetingUrl: "https://app.test/reunion/tok", slot: "Monday 14 December, 09:30 (Madrid time)" });
+    const met = markMet(sch, "P1");
+    expect(seekerView(met)[0].status).toBe("met");
+    expect(syncFromPool(met, [{ requestId: "r_1", slots, scheduledFor: slots[1], meetingUrl: "x" }]).requests![0].status).toBe("met");
+  });
+  it("a pool request has no open cap on the seeker's file (the pool's caps decide)", () => {
+    let f: SeekerFile = { id: "demo-12345678", profile: emptyIntake(), sessions: [] };
+    for (let i = 0; i < 8; i++) f = recordRequest(f, { ...req(`P${i}`), via: "pool" });
+    expect(f.requests).toHaveLength(8);
+    expect(() => recordRequest(f, req("L1"))).not.toThrow(); // legacy cap counts legacy requests only
   });
 });

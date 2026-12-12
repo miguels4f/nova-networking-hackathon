@@ -98,6 +98,8 @@ export type Meeting = {
   requestId: string;
   mentorName: string;
   mentorRole: string;
+  /** The times the mentor offered when accepting; the seeker approves one (POST /api/schedule). Empty once booked. */
+  slots: string[];
   call: null | {
     when: string; // ISO time
     jitsi: string;

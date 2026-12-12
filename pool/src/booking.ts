@@ -79,17 +79,19 @@ function parseWhen(when: string): number {
 }
 
 /**
- * A time someone picked from proposeSlots, checked the same way as a completion call: ISO 8601 with an
- * offset, in the future, within 60 days, inside the calling window. Returns the Madrid ISO in whole minutes.
- * Throws bad_time, time_in_past, too_far or outside_window. Used by the seeker-mentor meetings (meetings.ts).
+ * One slot a mentor offers (requests.ts, acceptRequest): the Madrid ISO of the instant, as proposeSlots writes it.
+ * Throws an Error whose message is bad_time (not a real ISO 8601 time with an offset), time_in_past, too_far (more than
+ * `horizonDays` ahead, default 14), outside_window (09:00 to 20:00 Madrid, weekdays unless POOL_CALL_WEEKENDS=1 or
+ * `weekends`) or off_grid (not on the half hour).
  */
-export function checkSlot(when: string, at: Date = clock(), weekends?: boolean): string {
-  const parsed = parseWhen(when);
-  if (Number.isNaN(parsed)) throw new Error("bad_time");
-  const t = Math.floor(parsed / MIN) * MIN;
-  if (t <= at.getTime()) throw new Error("time_in_past");
-  if (t - at.getTime() > HORIZON_MS) throw new Error("too_far");
-  if (!inWindow(t, weekendsAllowed(weekends))) throw new Error("outside_window");
+export function checkSlot(when: string, opts: { now?: Date; weekends?: boolean; horizonDays?: number } = {}): string {
+  const at = (opts.now ?? clock()).getTime();
+  const t = parseWhen(when);
+  if (Number.isNaN(t)) throw new Error("bad_time");
+  if (t <= at) throw new Error("time_in_past");
+  if (t - at > (opts.horizonDays ?? 14) * DAY_MS) throw new Error("too_far");
+  if (!inWindow(t, weekendsAllowed(opts.weekends))) throw new Error("outside_window");
+  if (t % SLOT_MS !== 0) throw new Error("off_grid");
   return inMadrid(t).iso;
 }
 

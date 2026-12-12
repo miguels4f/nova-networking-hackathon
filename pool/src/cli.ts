@@ -12,6 +12,7 @@ import { recordRequest } from "./requests";
 import { poolStatus } from "./report";
 import { kitExists, kitRows } from "./sources/kit";
 import { NOVA_COMMUNITY, NOVA_DIR, novaRows } from "./sources/nova";
+import { novaCsvExists, novaCsvRows } from "./sources/novaCsv";
 import { availableMappings, readMapping } from "./sources/table";
 import { optOut } from "./suppression";
 import type { CommunityDef } from "./types";
@@ -55,7 +56,21 @@ async function ingest(db: Db): Promise<void> {
   }
   for (const m of missing) console.log(`community:${m.community.id}: file ${m.file} not found, skipped`);
 
-  if (fs.existsSync(NOVA_DIR)) report("nova", await importRows(db, novaRows(), [NOVA_COMMUNITY]));
+  // A profile in both the saved JSON and the CSV (same profile_id) is imported once, from the CSV: importing both would
+  // rewrite the person's education with each reader's wording on every ingest and undo its normalisation.
+  const csv = novaCsvExists() ? novaCsvRows() : null;
+  const inCsv = new Set((csv?.rows ?? []).map((r) => r.sourceKey));
+  if (fs.existsSync(NOVA_DIR)) {
+    const json = novaRows();
+    const onlyJson = json.filter((r) => !inCsv.has(r.sourceKey));
+    report("nova", await importRows(db, onlyJson, [NOVA_COMMUNITY]), json.length > onlyJson.length ? `, ${json.length - onlyJson.length} left to the CSV` : "");
+  }
+  if (csv) {
+    // The CSV goes after the saved JSON; a profile in both (same profile_id) merges into one person.
+    const { noId, duplicateId } = csv.skipped;
+    const skips = [noId && `${noId} without profile_id`, duplicateId && `${duplicateId} duplicate profile_id`].filter(Boolean).join(", ");
+    report("nova csv", await importRows(db, csv.rows, [NOVA_COMMUNITY]), `, ${csv.read} read, ${skips ? `skipped ${skips}` : "none skipped"}, ${csv.noStages} without stages, ${csv.noEducation} without education`);
+  }
 
   const useClaude = hasKey();
   const n = await normalizeStore(db, { useClaude });

@@ -40,7 +40,7 @@ function show(v) {
   if (v.status === "declined") return done("No problem. They won't receive any rejection, and we won't write to you again about this request.");
   if (v.status === "optout") return done("Done. We won't send you any more requests.");
   $("page").innerHTML = `
-    <span class="badge">Routes · request for a 20-minute chat</span>
+    <span class="badge">Routes · request for a 30-minute chat</span>
     <h1>Someone is making the move you made</h1>
     <div class="mail">${esc(v.email.replace(v.question, "").replace(/\n{3,}/g, "\n\n"))}</div>
     <h3>Their question for you, in their own words</h3>

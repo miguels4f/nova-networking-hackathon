@@ -39,12 +39,17 @@ export type Session = {
   priorProfile: Intake; // the profile when this session started
 };
 
-/** Everything we keep about one seeker: their sessions and the profile they add up to. */
+/** The Google account's address, first name and (optional) profile picture URL: kept to email the seeker the call's date and to show
+ *  the mentor who is asking. It never goes to Claude. Demo accounts have none. */
+export type Contact = { email: string; firstName: string; picture?: string };
+
+/** Everything we keep about one seeker: their sessions and the profile they add up to, plus `contact` (see Contact) and the journey. */
 export type SeekerFile = {
   id: string;
   profile: Intake;
   sessions: Session[];
   asides?: Aside[];
+  contact?: Contact;
   requests?: IntroRequest[];
   displayName?: string; // first name shown on community posts
   community?: { name: string; joinedAt: string }; // see journey.ts
@@ -52,9 +57,13 @@ export type SeekerFile = {
 };
 
 /**
- * A chat the seeker asked the agent to request (docs/IDEA.md, step 4), and what happened next
- * (journey.ts): sent -> accepted (with a slot) -> met -> feedback and analysis; or declined /
- * optout, which the seeker never sees. One per mentor.
+ * A chat the seeker asked the agent to request (docs/IDEA.md, step 4), and what happened next (journey.ts). One per mentor.
+ * - via "pool": the request is a pool_request row (pool caps, 30-day pair rule) and the mentor got the intro email; the
+ *   mentor answers only on the pool's pages. Its state comes from the pool (syncFromPool): sent -> accepted (the mentor's
+ *   slots) -> scheduled (the slot the seeker approved, the meeting link) -> met -> feedback and analysis. A decline or an
+ *   expiry is never copied here: the record just stays "sent".
+ * - no via (DEPRECATED legacy, the old request shape): saved here only, nothing sent; the mentor answered on
+ *   caminos/web/mentor.html: sent -> accepted (with a slot) -> met, or declined / optout, which the seeker never sees.
  */
 export type IntroRequest = {
   at: string;
@@ -67,12 +76,19 @@ export type IntroRequest = {
   email: string;
   reasons?: string[]; // why the agent matched them: checked against the meeting later
   status?: RequestStatus; // missing = "sent" (requests saved before statuses existed)
-  slot?: string; // the time the mentor picked
+  slot?: string; // legacy: the time the mentor picked; pool: the approved slot, as text
   answeredAt?: string;
-  swapped?: boolean; // declined/optout and the agent already proposed someone else
+  swapped?: boolean; // legacy field, no longer set: the agent never swaps in another mentor
   meeting?: Meeting;
+  via?: "pool";
+  poolRequestId?: string; // the pool_request id; missing for a pool request that was a dry run (kit mentor, no database)
+  slots?: string[]; // pool: the slots the mentor offered (ISO), while the seeker has not approved one
+  scheduledFor?: string; // pool: the approved slot (ISO)
+  meetingUrl?: string; // pool: the meeting page (/reunion/<token>)
 };
-export type RequestStatus = "sent" | "accepted" | "declined" | "optout" | "met";
+export type RequestStatus = "sent" | "accepted" | "scheduled" | "declined" | "optout" | "met";
+/** What the seeker may see of a request's status: never a decline or an opt-out. */
+export type SeekerStatus = "sent" | "accepted" | "scheduled" | "met";
 export type Meeting = { metAt: string; feedback: Turn[]; feedbackDone?: boolean; transcript?: string; analysis?: MeetingAnalysis };
 export type MeetingAnalysis = {
   targetRole: string; // what the seeker wants to become: names the community
@@ -85,16 +101,29 @@ export type MeetingAnalysis = {
 };
 export type Post = { id: string; at: string; kind: "tip" | "progress"; text: string };
 
-/** Open requests a seeker can have at once (IDEA.md: limits per seeker). */
+/** Open legacy requests a seeker can have at once (IDEA.md: limits per seeker). Pool requests follow the pool's caps instead. */
 export const MAX_REQUESTS = 5;
 
-export const statusOf = (r: IntroRequest): RequestStatus => r.status ?? "sent";
+/** The stored status, declines included: for the server's own checks only, never for the seeker. */
+export const rawStatus = (r: IntroRequest): RequestStatus => r.status ?? "sent";
 
+/** The status the seeker may see: a declined or opted-out request looks like one still waiting (docs/IDEA.md, Reglas: double opt-in). */
+export const statusOf = (r: IntroRequest): SeekerStatus => {
+  const s = rawStatus(r);
+  return s === "declined" || s === "optout" ? "sent" : s;
+};
+
+/**
+ * Saves a request on the seeker's file. Throws RangeError when the seeker already has an answered request (accepted,
+ * scheduled, met; for legacy also declined or opted out) with this mentor, or (legacy only) MAX_REQUESTS open ones.
+ * A pool request has no open cap here: the pool's caps and pair rule decide, and a pool record the mentor never
+ * accepted stays "sent", so it never blocks a new request the pool allows.
+ */
 export function recordRequest(f: SeekerFile, r: Omit<IntroRequest, "at">): SeekerFile {
   const old = (f.requests ?? []).find((x) => x.mentorId === r.mentorId);
-  if (old && statusOf(old) !== "sent") throw new RangeError("you already asked this person");
+  if (old && rawStatus(old) !== "sent") throw new RangeError("you already asked this person");
   const others = (f.requests ?? []).filter((x) => x.mentorId !== r.mentorId);
-  if (others.filter((x) => statusOf(x) === "sent").length >= MAX_REQUESTS) throw new RangeError(`at most ${MAX_REQUESTS} open requests`);
+  if (r.via !== "pool" && others.filter((x) => x.via !== "pool" && rawStatus(x) === "sent").length >= MAX_REQUESTS) throw new RangeError(`at most ${MAX_REQUESTS} open requests`);
   return { ...f, requests: [...others, { ...r, status: "sent", at: new Date().toISOString() }] };
 }
 
@@ -277,15 +306,25 @@ export function scriptTurn(
   return { reply: (answers.length === 0 && returning ? "Hi again. I am missing a couple of things. " : "") + ask, done: false, intake };
 }
 
+/** A current role that only says the person is a student ("estudiante", "student", "Student of X", "estudiante de X"). */
+const STUDENT = /^(an?\s+)?(estudiante|student)(\s+(de|of)\b.*)?$/i;
+
+/** The kit's name for the iMAT degree: a seeker who writes "iMAT" means it. */
+export const IMAT_DEGREE = "Grado en Ingeniería Matemática e Inteligencia Artificial (iMAT)";
+const expandEducation = (e: string) => (/\bimat\b/i.test(e) ? IMAT_DEGREE : e);
+
 /** The interview's profile as a Seeker for discover() and matchMentors(). */
 export function toSeeker(partial: Partial<Intake>): Seeker {
   const intake = { ...emptyIntake(), ...partial };
   const role = intake.currentRole.replace(/^(i am|i'm|i work (as|in|at|for)|i study|soy|trabajo (como|de|en)|estudio)\s+(an?\s+)?/i, "").trim();
+  // A student has no job to start from: the origin is their studies alone (no title, no area).
+  const student = STUDENT.test(role);
+  const education = expandEducation(intake.education.trim());
   return {
     origin: {
-      title: role || undefined,
-      area: intake.sector || undefined,
-      education: intake.education || undefined,
+      title: (!student && role) || undefined,
+      area: (!student && intake.sector) || undefined,
+      education: education || undefined,
     },
     city: intake.city || undefined,
     destinationHint: [intake.destinationHint, intake.likes].filter(Boolean).join(". ") || undefined,

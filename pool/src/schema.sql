@@ -165,8 +165,12 @@ CREATE TABLE IF NOT EXISTS pool_request (
   status VARCHAR(16) NOT NULL,
   created_at VARCHAR(191) NOT NULL,
   answered_at VARCHAR(191),
+  slots TEXT,                           -- JSON array: the slot starts the mentor offered when accepting (Madrid ISO with offset)
+  scheduled_for VARCHAR(191),           -- the slot the seeker approved, same format; NULL = not scheduled (requests.ts)
+  scheduled_at VARCHAR(191),            -- the UTC instant (full ISO) when the seeker approved it: the seeker cap counts these
   PRIMARY KEY (id),
   KEY request_mentor (mentor_id, created_at),
+  KEY request_seeker (seeker_id, created_at),
   CONSTRAINT request_mentor_fk FOREIGN KEY (mentor_id) REFERENCES pool_person (id),
   CONSTRAINT request_status CHECK (status IN ('sent','accepted','declined','expired'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
@@ -194,8 +198,8 @@ CREATE TABLE IF NOT EXISTS pool_event (
   type VARCHAR(64) NOT NULL,            -- imported, skipped_opted_out, normalised, enrichment_started,
                                         -- enriched, confirmed, opted_out, request_sent, accepted,
                                         -- declined, expired, meeting_held, role_switch, call_booked,
-                                        -- call_rebooked, call_cancelled (booking.ts), meeting_booked,
-                                        -- feedback (meetings.ts)
+                                        -- call_rebooked, call_cancelled (booking.ts), meeting_scheduled (requests.ts),
+                                        -- meeting_booked, feedback (meetings.ts)
   person_id VARCHAR(191),
   community_id VARCHAR(191),
   data TEXT,                            -- JSON, never names or contacts

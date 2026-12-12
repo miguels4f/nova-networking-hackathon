@@ -1,9 +1,11 @@
-// The guided journey after the intro request (docs/IDEA.md, steps 4-5): the mentor answers from
-// their own page (link in the intro email), the meeting happens, the seeker tells the agent how it
-// went (and may add the transcript), the agent draws conclusions, and the seeker joins the
-// community of what they want to become. Pure functions over the seeker's record; server.ts saves.
+// The guided journey after the intro request (docs/IDEA.md, steps 4-5), the SEEKER side: the mentor answers on the pool's
+// pages (pool/src/web.ts, link in the intro email) and the pool's state is copied onto the seeker's record (syncFromPool);
+// the meeting happens, the seeker tells the agent how it went (and may add the transcript), the agent draws conclusions,
+// and the seeker joins the community of what they want to become. Pure functions over the seeker's record; server.ts saves.
+// A decline never reaches the seeker and the agent never swaps in another mentor (docs/DECISIONS.md, 12 Dec).
 import crypto from "node:crypto";
-import { statusOf, type IntroRequest, type MeetingAnalysis, type Post, type SeekerFile, type Turn } from "./interview";
+import { rawStatus, statusOf, type IntroRequest, type MeetingAnalysis, type Post, type SeekerFile, type Turn } from "./interview";
+import { whenText } from "./mailText";
 
 export class JourneyError extends Error {}
 
@@ -17,7 +19,7 @@ const update = (f: SeekerFile, mentorId: string, change: (r: IntroRequest) => In
   requests: (f.requests ?? []).map((r) => (r.mentorId === mentorId ? change(r) : r)),
 });
 
-/** Three times the mentor can pick from: the next weekdays, early evening or lunchtime (Madrid). */
+/** DEPRECATED (legacy requests only): three times the mentor picked from on caminos/web/mentor.html. Pool mentors offer their own slots. */
 export function mentorSlots(now = new Date()): string[] {
   const out: string[] = [];
   const d = new Date(now);
@@ -32,26 +34,31 @@ export function mentorSlots(now = new Date()): string[] {
   return out;
 }
 
-/** The mentor's answer. Only an open request can be answered; a declined one is never shown to the seeker. */
+/**
+ * DEPRECATED (legacy requests only): the mentor's answer on caminos/web/mentor.html. Only an open legacy request can be
+ * answered; a pool request is answered only on the pool's pages. A decline is never shown to the seeker.
+ */
 export function answerRequest(f: SeekerFile, mentorId: string, answer: "accept" | "decline" | "optout", slot?: string, now = new Date()): SeekerFile {
   const r = find(f, mentorId);
-  if (statusOf(r) !== "sent") throw new JourneyError("this request was already answered");
+  if (r.via === "pool") throw new JourneyError("this request is answered on the mentor's own page");
+  if (rawStatus(r) !== "sent") throw new JourneyError("this request was already answered");
   if (answer === "accept" && (typeof slot !== "string" || !slot.trim() || slot.length > 80)) throw new JourneyError("pick a time");
   const status = answer === "accept" ? "accepted" : answer === "decline" ? "declined" : "optout";
   return update(f, mentorId, (x) => ({ ...x, status, slot: answer === "accept" ? slot!.trim() : undefined, answeredAt: now.toISOString() }));
 }
 
-/** The seeker says the chat took place: the feedback conversation can start. */
+/** The seeker says the chat took place: the feedback conversation can start. A pool request must have an approved slot. */
 export function markMet(f: SeekerFile, mentorId: string, now = new Date()): SeekerFile {
   const r = find(f, mentorId);
-  if (statusOf(r) === "met") return f;
-  if (statusOf(r) !== "accepted") throw new JourneyError("this chat is not booked");
+  const s = rawStatus(r);
+  if (s === "met") return f;
+  if (!(s === "scheduled" || (s === "accepted" && r.via !== "pool"))) throw new JourneyError("this chat is not booked");
   return update(f, mentorId, (x) => ({ ...x, status: "met", meeting: { metAt: now.toISOString(), feedback: [] } }));
 }
 
 function met(f: SeekerFile, mentorId: string) {
   const r = find(f, mentorId);
-  if (statusOf(r) !== "met" || !r.meeting) throw new JourneyError("tell me first that the chat took place");
+  if (rawStatus(r) !== "met" || !r.meeting) throw new JourneyError("tell me first that the chat took place");
   return r;
 }
 
@@ -76,17 +83,46 @@ export function recordAnalysis(f: SeekerFile, mentorId: string, analysis: Meetin
   return update(f, mentorId, (x) => ({ ...x, meeting: { ...x.meeting!, analysis: { ...analysis, targetRole } } }));
 }
 
-/** Declined or opted-out requests the agent has not yet replaced with another suggestion. */
-export const pendingSwaps = (f: SeekerFile) =>
-  (f.requests ?? []).filter((r) => (statusOf(r) === "declined" || statusOf(r) === "optout") && !r.swapped);
+/**
+ * The agent never swaps in another mentor after a decline (a decline must not reach the seeker, not even as a swap):
+ * always empty. Kept so the current Routes tab, which still reads `swaps`, does not break.
+ */
+export const pendingSwaps = (_f: SeekerFile): IntroRequest[] => [];
 
-export const markSwapped = (f: SeekerFile, mentorId: string): SeekerFile => update(f, mentorId, (x) => ({ ...x, swapped: true }));
+/** DEPRECATED no-op behind /api/request/swapped (kept so the current Routes tab does not error): changes nothing. */
+export const markSwapped = (f: SeekerFile, _mentorId: string): SeekerFile => f;
 
-/** What the seeker may see of their requests: never a decline (IDEA.md: double opt-in). */
+/** One accepted pool request as the pool reports it to the seeker (outreach.ts seekerUpdatesView). */
+export type PoolUpdate = { requestId: string; slots: string[]; scheduledFor: string | null; meetingUrl: string | null };
+
+/**
+ * Copies the pool's state onto the seeker's pool requests: accepted with the mentor's slots, or scheduled with the approved
+ * time and the meeting link. The pool only reports accepted requests, so a sent, declined or expired one stays "sent" here
+ * (all look the same). A request already "met" keeps its own state. Legacy requests are left alone.
+ */
+export function syncFromPool(f: SeekerFile, updates: PoolUpdate[]): SeekerFile {
+  if (!updates.length || !(f.requests ?? []).some((r) => r.via === "pool")) return f;
+  const byId = new Map(updates.map((u) => [u.requestId, u]));
+  return {
+    ...f,
+    requests: (f.requests ?? []).map((r) => {
+      const u = r.via === "pool" && r.poolRequestId ? byId.get(r.poolRequestId) : undefined;
+      if (!u || rawStatus(r) === "met") return r;
+      if (u.scheduledFor)
+        return { ...r, status: "scheduled", slots: undefined, scheduledFor: u.scheduledFor, slot: `${whenText(u.scheduledFor)} (Madrid time)`, meetingUrl: u.meetingUrl ?? undefined };
+      return { ...r, status: "accepted", slots: u.slots };
+    }),
+  };
+}
+
+/**
+ * What the seeker may see of their requests: never a decline or an opt-out, legacy included (statusOf shows them as
+ * "sent", waiting). A pool request shows the mentor's slots once accepted, the time and the meeting link once scheduled.
+ */
 export function seekerView(f: SeekerFile) {
-  return (f.requests ?? [])
-    .filter((r) => statusOf(r) !== "declined" && statusOf(r) !== "optout")
-    .map((r) => ({
+  return (f.requests ?? []).map((r) => {
+    const status = statusOf(r);
+    return {
       mentorId: r.mentorId,
       firstName: r.firstName,
       destination: r.destination,
@@ -94,10 +130,17 @@ export function seekerView(f: SeekerFile) {
       subject: r.subject,
       email: r.email,
       at: r.at,
-      status: statusOf(r),
-      slot: r.slot,
+      status,
+      // A legacy decline keeps no slot; a waiting request shows none.
+      slot: status === "sent" ? undefined : r.slot,
+      via: r.via === "pool" ? ("pool" as const) : ("legacy" as const),
+      requestId: r.via === "pool" ? (r.poolRequestId ?? null) : null,
+      slots: r.via === "pool" && status === "accepted" ? (r.slots ?? []) : [],
+      scheduledFor: r.via === "pool" && (status === "scheduled" || status === "met") ? (r.scheduledFor ?? null) : null,
+      meetingUrl: r.via === "pool" && (status === "scheduled" || status === "met") ? (r.meetingUrl ?? null) : null,
       meeting: r.meeting ? { metAt: r.meeting.metAt, feedback: r.meeting.feedback, feedbackDone: !!r.meeting.feedbackDone, hasTranscript: !!r.meeting.transcript, analysis: r.meeting.analysis } : undefined,
-    }));
+    };
+  });
 }
 
 /** Community names are job titles: one community per title, whatever the capitals or spaces. */

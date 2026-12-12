@@ -37,7 +37,7 @@ export function InterviewScreen() {
         {meeting && (
           <div className="btns">
             <button type="button" className="primary" onClick={() => router.go({ name: "call", requestId: meeting.requestId })}>
-              Tu charla con {meeting.mentorName} · {meeting.call ? whenText(meeting.call.when) : "está eligiendo la hora"}
+              Tu charla con {meeting.mentorName} · {meeting.call ? whenText(meeting.call.when) : meeting.slots.length ? "elige la hora" : "aún sin hora"}
             </button>
           </div>
         )}

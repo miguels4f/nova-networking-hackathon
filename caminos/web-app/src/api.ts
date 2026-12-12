@@ -66,6 +66,9 @@ export const api = {
       sessionId,
     }),
   meetings: () => post<{ meetings: Meeting[] }>("/api/meetings", {}),
+  /** The seeker approves one of the mentor's slots (main's flow): each side gets an email with the time and the link. */
+  schedule: (requestId: string, when: string) =>
+    post<{ ok: true; scheduledFor: string; meetingUrl: string } | { ok: false; reason: string }>("/api/schedule", { requestId, when }),
   prep: (requestId: string) => post<Prep>("/api/meetings/prep", { requestId }),
   feedback: (requestId: string, rating: number, learned: string, secondTalk: "yes" | "no") =>
     post<{ ok: true }>("/api/meetings/feedback", { requestId, rating, learned, secondTalk }),

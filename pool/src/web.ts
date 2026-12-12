@@ -3,14 +3,15 @@ import type http from "node:http";
 import { forgetMentors, sharedDb } from "./appApi";
 import { bookCompletionCall, cancelCall, proposeSlots, startCall } from "./booking";
 import { chooseStages, completeness } from "./completeness";
-import { all, clock, get, getSecret, type Db } from "./db";
+import { clock, get, getSecret, type Db } from "./db";
 import { CALL_EARLY_MS, CALL_LATE_MS, checkCallTime, confirmEnrichment, enrichTurn, finishEnrichment } from "./enrich";
-import { makeToken, readToken } from "./links";
+import { makeToken, readMeetingToken, readToken } from "./links";
 import { bPage, confirmB } from "./onboarding";
+import { dataSources, personFirstName } from "./outreach";
 import { educationEntries } from "./mentors";
 import * as pages from "./pages";
-import { bookMeeting, feedbackOpen, getMeeting, meetingLinks, readFeedback, recordFeedback } from "./meetings";
-import { setRequestStatus } from "./requests";
+import { feedbackOpen, getMeeting, meetingLinks, readFeedback, recordFeedback } from "./meetings";
+import { SlotError, acceptRequest, declineRequest } from "./requests";
 import { optOut, personOptedOut } from "./suppression";
 import { CALLS_PER_MONTH, type DraftCard } from "./types";
 
@@ -27,14 +28,17 @@ import { CALLS_PER_MONTH, type DraftCard } from "./types";
 //   POST /mentor/<token>/call/finish     -> the draft card (finishEnrichment, or the known data without a key)
 //   POST /mentor/<token>/call/confirm    { card } -> saved (confirmEnrichment)
 //   GET  /mentor/r/<token>?a=accept|decline   the question page (changes nothing: mail scanners open links)
-//   POST /mentor/r/<token>/answer        { a: accept|decline } -> answer a request (setRequestStatus)
-//   POST /mentor/r/<token>/book          { when } -> book the call of an accepted request (bookMeeting), back to the page
-//   GET  /mentor/r/<token>/llamada       the live call inside Routes (Jitsi embedded), from «Entrar a la llamada» (decision 672)
-//   GET  /mentor/r/<token>/feedback      the after-call feedback page (M3), from the "Ya hemos hablado" button
+//   POST /mentor/r/<token>/answer        { a: accept, slot: [...] } (acceptRequest) or { a: decline } (declineRequest)
+//   GET  /mentor/r/<token>?a=accept      once the seeker approved a slot: the booked chat (M2: time, Join the call, Calendar)
+//   GET  /mentor/r/<token>/llamada       the live call inside Routes (Jitsi embedded), from «Join the call» (decision 672)
+//   GET  /mentor/r/<token>/feedback      the after-call feedback page (M3), from the "We have talked" button
 //   POST /mentor/r/<token>/feedback      { rating, learned, secondTalk } -> the mentor's feedback after the call (recordFeedback)
+//   GET  /mentor/<token>/optout and /mentor/r/<token>/optout   a confirmation page (changes nothing)
 //   POST /mentor/r/<token>/optout        opt out from a request email
+// handleMeeting serves GET /reunion/<v token>: the page of one meeting (a placeholder until the meeting room exists).
 
 const PREFIX = "/mentor/";
+const MEETING_PREFIX = "/reunion/";
 const MAX_BODY = 64 * 1024;
 
 class HttpError extends Error {
@@ -49,17 +53,27 @@ type Flash = { kind: "ok" | "error"; text: string };
 
 // Fixed messages, chosen by a short code in the redirect: the page never echoes the query string.
 const FLASH: Record<string, Flash> = {
-  saved: { kind: "ok", text: "Listo, hemos guardado tus respuestas. Gracias." },
-  booked: { kind: "ok", text: "Llamada reservada." },
-  cancelled: { kind: "ok", text: "Hemos cancelado tu llamada." },
-  invalid: { kind: "error", text: "Revisa tus respuestas: marca al menos una forma de ayudar o escribe un tema, elige cuántas charlas al mes y a quién prefieres ayudar." },
-  bad_phone: { kind: "error", text: "El teléfono no parece válido. Escríbelo con prefijo (+34) o con sus 9 dígitos." },
-  bad_slot: { kind: "error", text: "Esa hora ya no está disponible. Elige otra." },
-  phone_in_use: { kind: "error", text: "Ese teléfono no se puede usar. Prueba con otro." },
-  consent: { kind: "error", text: "Necesitamos que aceptes que usemos tu teléfono para la llamada que agendas." },
-  unavailable: { kind: "error", text: "Eso no está disponible ahora." },
-  feedback_invalid: { kind: "error", text: "Elige una nota del 1 al 5 y si os veríais otra vez. Lo que te llevas cabe en una línea." },
+  saved: { kind: "ok", text: "Done, we have saved your answers. Thank you." },
+  booked: { kind: "ok", text: "Call booked." },
+  cancelled: { kind: "ok", text: "We have cancelled your call." },
+  invalid: { kind: "error", text: "Check your answers: tick at least one way to help or write a topic, and choose how many chats a month and whom you prefer to help." },
+  bad_phone: { kind: "error", text: "That phone number does not look valid. Write it with the prefix (+34) or with its 9 digits." },
+  bad_slot: { kind: "error", text: "That time is no longer available. Choose another one." },
+  phone_in_use: { kind: "error", text: "That phone number cannot be used. Try another one." },
+  consent: { kind: "error", text: "We need you to agree that we use your phone for the call you are booking." },
+  unavailable: { kind: "error", text: "That is not available right now." },
+  feedback_invalid: { kind: "error", text: "Choose a rating from 1 to 5 and whether you would meet again. What you take away fits in one line." },
 };
+
+// Why a mentor's slots were refused when accepting (acceptRequest).
+const SLOT_FLASH: Record<SlotError["code"], Flash> = {
+  no_slots: { kind: "error", text: "Tick at least one time." },
+  too_many_slots: { kind: "error", text: "Choose at most 6 times." },
+  bad_slot: { kind: "error", text: "One of the times is no longer valid; choose another one." },
+};
+const PAST_FLASH: Flash = { kind: "error", text: "The times you ticked have already passed; choose others." };
+// How many slots the accept page offers (the mentor marks up to 6 of them).
+const ASK_SLOTS = 24;
 
 // ---------------------------------------------------------------------------------------------
 // Responses
@@ -135,26 +149,6 @@ const list = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is st
 // ---------------------------------------------------------------------------------------------
 // The person's data
 
-const KIT_LABEL = "la encuesta de ejemplo de Nova (datos sintéticos)";
-
-/** Where the data about this person came from, in words, for the footer. */
-async function dataSources(db: Db, personId: string): Promise<string[]> {
-  const out = new Set<string>();
-  for (const { source } of await all<{ source: string }>(db, "SELECT source FROM pool_source_record WHERE person_id = ?", personId)) {
-    if (source === "kit") out.add(KIT_LABEL);
-    else if (source === "nova") out.add("perfiles profesionales de Nova");
-    else if (source === "mentor") out.add("tus propias respuestas");
-    else if (source.startsWith("community:")) {
-      const c = await get<{ name: string }>(db, "SELECT name FROM pool_community WHERE id = ?", source.slice("community:".length));
-      out.add(c ? `la comunidad ${c.name}` : "una comunidad de antiguos alumnos");
-    }
-  }
-  return [...out];
-}
-
-const firstName = async (db: Db, personId: string): Promise<string | null> =>
-  ((await get<{ name: string | null }>(db, "SELECT name FROM pool_person WHERE id = ?", personId))?.name ?? "").trim().split(/\s+/)[0] || null;
-
 type BookedRow = { id: number; channel: string; scheduled_for: string; transcript: string };
 
 const openBooking = (db: Db, personId: string) =>
@@ -177,7 +171,7 @@ async function showPerson(res: Res, db: Db, token: string, personId: string, fla
     nonce,
     base: `${PREFIX}${token}`,
     sources: await dataSources(db, personId),
-    firstName: await firstName(db, personId),
+    firstName: await personFirstName(db, personId),
     flash: flashCode ? FLASH[flashCode] : undefined,
   };
   if (await personOptedOut(db, personId)) return html(res, 200, pages.pageOptedOut(ctx), nonce);
@@ -205,10 +199,10 @@ async function showPerson(res: Res, db: Db, token: string, personId: string, fla
 }
 
 const CALL_ERRORS: Record<string, [number, string]> = {
-  not_booked: [409, "No tienes ninguna llamada reservada."],
-  too_early: [409, `Todavía no es la hora de tu llamada. Puedes empezar ${CALL_EARLY_MS / 60_000} minutos antes.`],
-  too_late: [409, `La hora de tu llamada ya pasó (hasta ${CALL_LATE_MS / 60_000} minutos después). Reserva otra.`],
-  opted_out: [403, "Nos pediste que no te escribiéramos más."],
+  not_booked: [409, "You have no call booked."],
+  too_early: [409, `It is not time for your call yet. You can start ${CALL_EARLY_MS / 60_000} minutes before.`],
+  too_late: [409, `The time of your call has passed (up to ${CALL_LATE_MS / 60_000} minutes after). Book another one.`],
+  opted_out: [403, "You asked us not to write to you again."],
 };
 
 async function personPost(req: Req, res: Res, db: Db, token: string, personId: string, action: string): Promise<void> {
@@ -300,7 +294,7 @@ function readCard(v: unknown): DraftCard {
 
 async function callApi(req: Req, res: Res, db: Db, personId: string, action: string): Promise<void> {
   const fail = (code: string) => {
-    const [status, error] = CALL_ERRORS[code] ?? [500, "Algo ha fallado."];
+    const [status, error] = CALL_ERRORS[code] ?? [500, "Something went wrong."];
     return json(res, status, { error, code });
   };
   const e = await openBooking(db, personId);
@@ -349,6 +343,8 @@ async function requestRoute(req: Req, res: Res, db: Db, url: URL, secret: string
   const ctx: pages.Ctx = { nonce, base, sources: await dataSources(db, row.mentor_id), firstName: null };
 
   if (segs.length === 3 && segs[2] === "optout") {
+    // A GET only asks: mail scanners open every link, so opting out is the POST of the button on this page.
+    if (req.method === "GET") return html(res, 200, pages.pageOptOutConfirm(ctx), nonce);
     if (req.method !== "POST") throw new HttpError(405, "method not allowed");
     await optOut(db, { personId: row.mentor_id }, "stop_link");
     forgetMentors();
@@ -361,17 +357,29 @@ async function requestRoute(req: Req, res: Res, db: Db, url: URL, secret: string
   const toFeedback = (code: string) => redirect(res, `${base}/feedback${code ? `?m=${code}` : ""}`);
 
   // M3, the mentor's feedback after the call, is its own page: GET shows the form (or the thanks), POST saves it.
-  if (segs.length === 3 && segs[2] === "feedback" && req.method === "GET") {
+  if (segs.length === 3 && segs[2] === "feedback") {
     if (await personOptedOut(db, row.mentor_id)) return html(res, 200, pages.pageOptedOut(ctx), nonce);
     const m = row.status === "accepted" ? await getMeeting(db, t.id) : null;
     if (!m) return toPage(row.status === "accepted" ? "" : "unavailable");
-    if (!m.mentorFeedback && !feedbackOpen(m)) return toPage("");
-    const code = url.searchParams.get("m");
-    if (code === "feedback_invalid") ctx.flash = FLASH[code];
-    return html(res, 200, pages.pageFeedback(ctx, `${base}?a=accept`, !!m.mentorFeedback), nonce);
+    if (req.method === "GET") {
+      if (!m.mentorFeedback && !feedbackOpen(m)) return toPage("");
+      const code = url.searchParams.get("m");
+      if (code === "feedback_invalid") ctx.flash = FLASH[code];
+      return html(res, 200, pages.pageFeedback(ctx, `${base}?a=accept`, !!m.mentorFeedback), nonce);
+    }
+    if (req.method !== "POST") throw new HttpError(405, "method not allowed");
+    try {
+      await recordFeedback(db, t.id, "mentor", readFeedback(await readBody(req)));
+    } catch (err) {
+      const code = (err as Error).message;
+      if (code === "bad_feedback") return toFeedback("feedback_invalid");
+      if (code === "already_given") return toFeedback("");
+      return toPage("unavailable");
+    }
+    return toFeedback("");
   }
 
-  // The live call inside Routes (decision 672): Jitsi embedded, only for a booked call of this request.
+  // The live call inside Routes (decision 672): Jitsi embedded, only for a call the seeker has scheduled.
   if (segs.length === 3 && segs[2] === "llamada" && req.method === "GET") {
     if (await personOptedOut(db, row.mentor_id)) return html(res, 200, pages.pageOptedOut(ctx), nonce);
     const m = row.status === "accepted" ? await getMeeting(db, t.id) : null;
@@ -379,37 +387,16 @@ async function requestRoute(req: Req, res: Res, db: Db, url: URL, secret: string
     return html(res, 200, pages.pageLiveCall(ctx, m.room, m.scheduledFor, `${base}?a=accept`), nonce, pages.liveCallCsp(nonce));
   }
 
-  // After accepting: book the call (M1 -> M2) and save the mentor's feedback after it (M3).
-  if (segs.length === 3 && (segs[2] === "book" || segs[2] === "feedback")) {
-    if (req.method !== "POST") throw new HttpError(405, "method not allowed");
-    if (await personOptedOut(db, row.mentor_id)) return html(res, 200, pages.pageOptedOut(ctx), nonce);
-    if (row.status !== "accepted") return toPage("unavailable");
-    const body = await readBody(req);
-    try {
-      if (segs[2] === "book") await bookMeeting(db, t.id, str(body.when, 40));
-      else await recordFeedback(db, t.id, "mentor", readFeedback(body));
-    } catch (err) {
-      const code = (err as Error).message;
-      if (code === "bad_feedback") return toFeedback("feedback_invalid");
-      if (code === "already_given") return toFeedback("");
-      if (code === "already_booked") return toPage("");
-      return toPage(segs[2] === "book" ? "bad_slot" : "unavailable");
-    }
-    return segs[2] === "book" ? toPage("booked") : toFeedback("");
-  }
+  // An accepted request: the booked chat (M2) once the seeker approved a slot, else the thanks of main's flow
+  // ("when this person picks one of your times, you will both get an email").
   const showAccepted = async (already: boolean): Promise<void> => {
     if (await personOptedOut(db, row.mentor_id)) return html(res, 200, pages.pageOptedOut(ctx), nonce);
     const m = await getMeeting(db, t.id);
-    const code = url.searchParams.get("m");
-    // No banner for "booked": the page title "Charla reservada" already says it (Mario's review, M2).
-    if (code && code !== "booked" && Object.hasOwn(FLASH, code)) ctx.flash = FLASH[code];
-    const view: pages.AcceptedView = {
-      already,
-      profileLink: profile,
-      slots: m ? [] : proposeSlots(clock(), 6),
-      meeting: m && { when: m.scheduledFor, ...meetingLinks(m), feedbackOpen: feedbackOpen(m), feedbackGiven: !!m.mentorFeedback },
-    };
-    return html(res, 200, pages.pageAccepted(ctx, view), nonce);
+    if (!m) return html(res, 200, pages.pageRequest(ctx, "accepted", already, profile), nonce);
+    return html(res, 200, pages.pageBooked(ctx, {
+      when: m.scheduledFor, joinUrl: `${base}/llamada`, calendar: meetingLinks(m).calendar,
+      feedbackUrl: `${base}/feedback`, feedbackOpen: feedbackOpen(m), feedbackGiven: !!m.mentorFeedback, profileLink: profile,
+    }), nonce);
   };
 
   // Opening a link only asks. Mail scanners and previewers fetch every GET link before the person clicks, so
@@ -421,19 +408,40 @@ async function requestRoute(req: Req, res: Res, db: Db, url: URL, secret: string
     if (row.status === "accepted") return showAccepted(true);
     if (row.status !== "sent") return html(res, 200, pages.pageRequest(ctx, outcome(), answered, profile), nonce);
     if (await personOptedOut(db, row.mentor_id)) return html(res, 200, pages.pageOptedOut(ctx), nonce);
-    return html(res, 200, pages.pageRequestAsk(ctx, a), nonce);
+    return html(res, 200, pages.pageRequestAsk(ctx, a, proposeSlots(clock(), ASK_SLOTS)), nonce);
   }
   if (segs.length !== 3 || segs[2] !== "answer") throw new HttpError(404, "not found");
   if (req.method !== "POST") throw new HttpError(405, "method not allowed");
-  const a = String((await readBody(req)).a ?? "");
+  const body = await readBody(req);
+  const a = String(body.a ?? "");
   if (a !== "accept" && a !== "decline") throw new HttpError(400, "bad answer");
   // Only a pending request changes; a second answer never flips one already given.
   if (row.status === "accepted") return showAccepted(true);
   if (row.status !== "sent") return html(res, 200, pages.pageRequest(ctx, outcome(), answered, profile), nonce);
   // Someone who opted out answers nothing (no contact after "no more messages"): the request stays open and expires.
   if (await personOptedOut(db, row.mentor_id)) return html(res, 200, pages.pageOptedOut(ctx), nonce);
-  await setRequestStatus(db, t.id, a === "accept" ? "accepted" : "declined");
-  if (a === "accept") return showAccepted(false);
+  // Somebody answered between the read above and now (a double click): show what the request says now.
+  const answeredMeanwhile = async () => {
+    const now = (await get<{ status: string }>(db, "SELECT status FROM pool_request WHERE id = ?", t.id))?.status;
+    const done = now === "accepted" || now === "declined";
+    return html(res, 200, pages.pageRequest(ctx, done ? now : "expired", done, profile), nonce);
+  };
+  if (a === "accept") {
+    // Slots that passed while the page was open are dropped; only when none is left does the mentor choose again.
+    const marked = list(body.slot);
+    const at = clock().getTime();
+    const slots = marked.filter((s) => !(Date.parse(s) <= at));
+    if (marked.length && !slots.length) return html(res, 200, pages.pageRequestAsk({ ...ctx, flash: PAST_FLASH }, "accept", proposeSlots(clock(), ASK_SLOTS)), nonce);
+    try {
+      if (!(await acceptRequest(db, t.id, slots))) return answeredMeanwhile();
+    } catch (err) {
+      if (!(err instanceof SlotError)) throw err;
+      // The request stays open: ask again, with fresh slots and the reason.
+      return html(res, 200, pages.pageRequestAsk({ ...ctx, flash: SLOT_FLASH[err.code] }, "accept", proposeSlots(clock(), ASK_SLOTS)), nonce);
+    }
+    return html(res, 200, pages.pageRequest(ctx, "accepted", false, profile), nonce);
+  }
+  if (!(await declineRequest(db, t.id))) return answeredMeanwhile();
   return html(res, 200, pages.pageRequest(ctx, "declined", false, profile), nonce);
 }
 
@@ -454,8 +462,26 @@ async function route(req: Req, res: Res, db: Db, url: URL): Promise<void> {
     const m = url.searchParams.get("m");
     return showPerson(res, db, segs[0], personId, m && Object.hasOwn(FLASH, m) ? m : null);
   }
+  if (segs.length === 2 && segs[1] === "optout" && req.method === "GET") {
+    const nonce = newNonce();
+    return html(res, 200, pages.pageOptOutConfirm({ nonce, base: `${PREFIX}${segs[0]}`, sources: [], firstName: null }), nonce);
+  }
   if (req.method !== "POST") throw new HttpError(405, "method not allowed");
   return personPost(req, res, db, segs[0], personId, segs.slice(1).join("/"));
+}
+
+/** The error page or JSON for a failed request. No names, emails or phones in logs: only what kind of failure it was. */
+function fail(res: Res, err: unknown, isJson: boolean, tag: string): void {
+  if (res.headersSent) return;
+  if (err instanceof HttpError) {
+    if (isJson) json(res, err.status, { error: err.status === 404 ? "Not found." : "Invalid request." });
+    else if (err.status === 404) plainPage(res, 404, "Link not valid", "This link is not valid or is incomplete. Use the link in the message you received.");
+    else plainPage(res, err.status, err.status === 405 ? "Not available" : "Invalid request", "We could not handle this request.");
+  } else {
+    console.error(`[${tag}] ${(err as { code?: string }).code ?? (err as Error).name}${process.env.POOL_DEBUG === "1" ? `: ${(err as Error).message}` : ""}`);
+    if (isJson) json(res, 500, { error: "Something went wrong. Please try again." });
+    else plainPage(res, 500, "Something went wrong", "Please try again in a few minutes.");
+  }
 }
 
 /**
@@ -475,18 +501,45 @@ export async function handleMentor(req: Req, res: Res, db?: Db): Promise<boolean
   try {
     await route(req, res, db ?? (await sharedDb()), url);
   } catch (err) {
-    if (res.headersSent) return true;
-    const isJson = url.pathname.includes("/call/");
-    if (err instanceof HttpError) {
-      if (isJson) json(res, err.status, { error: err.status === 404 ? "No encontrado." : "Petición no válida." });
-      else if (err.status === 404) plainPage(res, 404, "Enlace no válido", "Este enlace no es válido o está incompleto. Usa el enlace del mensaje que recibiste.");
-      else plainPage(res, err.status, err.status === 405 ? "No disponible" : "Petición no válida", "No hemos podido atender esta petición.");
-    } else {
-      // No names, emails or phones in logs: only what kind of failure it was.
-      console.error(`[mentor] ${(err as { code?: string }).code ?? (err as Error).name}${process.env.POOL_DEBUG === "1" ? `: ${(err as Error).message}` : ""}`);
-      if (isJson) json(res, 500, { error: "Algo ha fallado. Inténtalo de nuevo." });
-      else plainPage(res, 500, "Algo ha fallado", "Inténtalo de nuevo en unos minutos.");
-    }
+    fail(res, err, url.pathname.includes("/call/"), "mentor");
+  }
+  return true;
+}
+
+/**
+ * GET /reunion/<v token>: the page of one meeting, for the two people who got the link in the email. Returns false for
+ * any other URL, and when there is no DATABASE_URL and no `db` (like handleMentor). A bad token is the same 404 page.
+ * It shows the time, «Join the call» and «Add to Google Calendar», no names or contacts (it does not know which of the
+ * two opens it, so no feedback button). GET /reunion/<v token>/llamada is the call itself, inside Routes (decision 672).
+ */
+export async function handleMeeting(req: Req, res: Res, db?: Db): Promise<boolean> {
+  let url: URL;
+  try {
+    url = new URL(req.url ?? "/", "http://localhost");
+  } catch {
+    return false;
+  }
+  if (!url.pathname.startsWith(MEETING_PREFIX)) return false;
+  if (!db && !process.env.DATABASE_URL) return false;
+  try {
+    const conn = db ?? (await sharedDb());
+    const segs = url.pathname.slice(MEETING_PREFIX.length).split("/");
+    if (segs[segs.length - 1] === "") segs.pop();
+    if (segs.length !== 1 && !(segs.length === 2 && segs[1] === "llamada")) throw new HttpError(404, "not found");
+    if (req.method !== "GET") throw new HttpError(405, "method not allowed");
+    const requestId = await readMeetingToken(conn, segs[0]);
+    // Only an accepted request has a meeting: a declined or pending one answers like a missing one.
+    const row = requestId ? await get<{ scheduled_for: string | null }>(conn, "SELECT scheduled_for FROM pool_request WHERE id = ? AND status = 'accepted'", requestId) : undefined;
+    if (!row) throw new HttpError(404, "not found");
+    const nonce = newNonce();
+    const ctx: pages.Ctx = { nonce, base: "", sources: [], firstName: null };
+    const page = `${MEETING_PREFIX}${segs[0]}`;
+    const m = await getMeeting(conn, requestId!);
+    if (!m) html(res, 200, pages.pageMessage(ctx, "Your chat", "There is no time yet. When one is chosen, you will both get an email."), nonce);
+    else if (segs.length === 2) html(res, 200, pages.pageLiveCall(ctx, m.room, m.scheduledFor, page), nonce, pages.liveCallCsp(nonce));
+    else html(res, 200, pages.pageBooked(ctx, { when: m.scheduledFor, joinUrl: `${page}/llamada`, calendar: meetingLinks(m).calendar, feedbackUrl: null, feedbackOpen: false, feedbackGiven: false, profileLink: null }), nonce);
+  } catch (err) {
+    fail(res, err, false, "meeting");
   }
   return true;
 }
