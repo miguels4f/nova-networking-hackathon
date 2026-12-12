@@ -61,6 +61,7 @@ import {
 import { buildDraft, draftSigParts, validateIntroRequest, type Draft, type DraftDeps } from "./draft";
 import { BadRequest, codeOf, loggable } from "./errors";
 import { analyzeMeeting, askCommunity, askGuide, claudeFailure, draftIntroWhy, matchCommunityQuestion, recommendMember, extractProfile, feedbackTurn, interviewTurn, writePrep, mentorCard, mentorRoomTurn } from "./claude";
+import { buildPersonalizeInput, generateCircleForPerson, hasRealContext, listRecentLocalSessions, pickPrimaryRequest } from "./communityPersonalize";
 import { prepPayload, templatePrep } from "./prep";
 import { inDemo, recording, replayStats } from "./replay";
 import { checkDraft, contactOf, demoAccount, issueSession, mentorToken, readMentorToken, readSession, sameContact, signDraft, verifyGoogleToken } from "./auth";
@@ -169,7 +170,8 @@ const JOURNEY_ROUTES = [
 ];
 const MEETING_ROUTES = ["/api/meetings", "/api/meetings/prep", "/api/meetings/feedback"];
 const SEEKER_ROUTES = [
-  "/api/seeker", "/api/turn", "/api/voice/start", "/api/voice/turns", "/api/draft", "/api/request", "/api/updates", "/api/schedule", "/api/demo/accept", "/api/demo/mentor-room", ...JOURNEY_ROUTES, "/api/community/recommend",
+  "/api/seeker", "/api/turn", "/api/voice/start", "/api/voice/turns", "/api/draft", "/api/request", "/api/updates", "/api/schedule", "/api/demo/accept", "/api/demo/mentor-room", ...JOURNEY_ROUTES,
+  "/api/community/recommend", "/api/community/bootstrap", "/api/community/mentor-interview", "/api/community/use-session",
   ...MEETING_ROUTES,
 ];
 const turnsOk = (h: unknown, max: number) =>
@@ -250,6 +252,11 @@ function check(b: any, path: string) {
     if (typeof b?.question !== "string" || !b.question.trim() || b.question.length > 240 ||
         !Array.isArray(b.titles) || !b.titles.length || b.titles.length > 20 ||
         b.titles.some((t: unknown) => typeof t !== "string" || t.length > 240)) throw new BadRequest("invalid community questions");
+    return;
+  }
+  if (path === "/api/community/bootstrap" || path === "/api/community/use-session") return;
+  if (path === "/api/community/mentor-interview") {
+    if (b.history !== undefined && !turnsOk(b.history, 40)) throw new BadRequest("history must be a list of up to 40 {role, text} turns");
     return;
   }
   if (path === "/api/ask") {
@@ -703,7 +710,8 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
   "/api/demo/mentor-room": async ({ seekerId, mentorId }) => {
     if (!isDemo(seekerId)) throw new BadRequest("only demo accounts can open the mentor's room");
     mentorRoomView(await getSeeker(seekerId), mentorId); // throws unless the chat is booked
-    return { url: `/mentor-room/${encodeURIComponent(mentorToken(seekerId, mentorId))}` };
+    const tok = encodeURIComponent(mentorToken(seekerId, mentorId));
+    return { url: `/mentor-room/${tok}`, communityUrl: `/community/?mentor=${tok}` };
   },
 
   // ---- Mentor room (/mentor-room/<token>): the token is the key, no session ----
@@ -750,6 +758,61 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
     const saved: SeekerFile = { ...fresh, requests: (fresh.requests ?? []).map((x) => (x.mentorId === mentorId ? { ...x, mentorSide } : x)) };
     await putSeeker(saved);
     return { ...out, mode, room: mentorRoomView(saved, mentorId) };
+    });
+  },
+
+  // Personalized Mentor Community via signed mentor token (/comunidad/stage?mentor=<token>).
+  // If Routes has not interviewed the mentor yet, returns `needs_mentor_interview` so the phone
+  // runs the Routes mentor interview first, then builds the mentor's personalized community UI.
+  "/api/mentor/community-bootstrap": async ({ t, refresh }) => {
+    const { f, mentorId } = await mentorRoomTarget(t);
+    return inDemo(isDemo(f.id), async () => {
+      const view = mentorRoomView(f, mentorId);
+      const r = (f.requests ?? []).find((x) => x.mentorId === mentorId)!;
+      const mentorName = r.firstName || (await firstNameOf(mentorId)) || "Mentor";
+      if (!view.interviewDone) {
+        return {
+          status: "needs_mentor_interview",
+          role: "mentor",
+          mentorToken: String(t),
+          mentorName,
+          seeker: view.seeker,
+          callStatus: view.status,
+          interview: view.interview,
+          interviewDone: false,
+          feedback: view.feedback,
+          feedbackDone: view.feedbackDone,
+        };
+      }
+      const mentor = await findMentor(mentorId);
+      const input = buildPersonalizeInput({
+        role: "mentor",
+        profile: f.profile,
+        sessions: f.sessions,
+        request: r,
+        mentor,
+        mentorSide: r.mentorSide,
+      });
+      const seekerName = f.contact?.firstName || f.displayName || "Your mentee";
+      const { circle, source } = await generateCircleForPerson({
+        input,
+        seekerName,
+        mentorName,
+        hasKey,
+        refresh: !!refresh,
+      });
+      return {
+        status: "ready",
+        role: "mentor",
+        circle,
+        source,
+        mentorToken: String(t),
+        mentorSummary: {
+          name: mentorName,
+          path: r.mentorSide?.card?.path || mentor?.stages.map((s) => s.title).join(" → ") || "",
+          hasCard: !!r.mentorSide?.card,
+        },
+      };
     });
   },
 
@@ -817,6 +880,210 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
     if (!hasKey) return { index: null };
     try { return { index: await matchCommunityQuestion(question, titles) }; }
     catch { return { index: null }; }
+  },
+  // Personalized post-call Community UI for the signed-in seeker (from their real interview,
+  // call, feedback and analysis — never hardcoded Paquita/María).
+  "/api/community/bootstrap": async ({ seekerId, mentorId, manual, refresh, role }) => {
+    let f = await seekerWithPool(seekerId);
+    // Standalone mentor mode when the user already completed an in-phone mentor interview.
+    if (role === "mentor") {
+      const m = f.standaloneMentor;
+      if (!m?.interviewDone) {
+        return {
+          status: "needs_mentor_interview",
+          role: "mentor",
+          mentorName: m?.name || f.contact?.firstName || f.displayName || "",
+          seeker: {
+            startsAs: m?.seekerStartsAs || f.profile.currentRole || "",
+            goal: m?.seekerGoal || f.profile.destinationHint || "",
+            question: m?.seekerQuestion || f.profile.question || "",
+          },
+          callStatus: "met",
+          interview: m?.interview ?? [],
+          interviewDone: false,
+          feedback: m?.feedback ?? [],
+          feedbackDone: !!m?.feedbackDone,
+        };
+      }
+      const input = buildPersonalizeInput({
+        role: "mentor",
+        profile: {
+          ...f.profile,
+          currentRole: m.seekerStartsAs || f.profile.currentRole,
+          destinationHint: m.seekerGoal || f.profile.destinationHint,
+          question: m.seekerQuestion || f.profile.question,
+        },
+        mentorSide: m,
+      });
+      const { circle, source } = await generateCircleForPerson({
+        input,
+        seekerName: m.seekerName || "Your mentee",
+        mentorName: m.name || f.contact?.firstName || f.displayName || "You",
+        hasKey,
+        refresh: !!refresh,
+      });
+      return { status: "ready", role: "mentor", circle, source };
+    }
+    // Optional quick manual context when testing standalone without an earlier interview.
+    if (manual && typeof manual === "object") {
+      const txt = (v: unknown, max = 300) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+      const currentRole = txt(manual.currentRole, 120);
+      const targetRole = txt(manual.targetRole, 120);
+      const name = txt(manual.name, 60);
+      const mentorName = txt(manual.mentorName, 60) || "Your mentor";
+      const callNotes = txt(manual.callNotes, 600);
+      const question = txt(manual.question, 240);
+      const motivation = txt(manual.motivation, 300);
+      if (!currentRole || !targetRole) throw new BadRequest("currentRole and targetRole are required");
+      f = {
+        ...f,
+        displayName: name || f.displayName || "You",
+        profile: {
+          ...f.profile,
+          currentRole,
+          destinationHint: targetRole,
+          question: question || f.profile.question,
+          motivation: motivation || f.profile.motivation,
+        },
+        requests: [
+          ...(f.requests ?? []),
+          {
+            at: new Date().toISOString(),
+            mentorId: `manual-${Date.now().toString(36)}`,
+            firstName: mentorName,
+            destination: targetRole,
+            question: question || `How did you move from ${currentRole} into ${targetRole}?`,
+            subject: `Call about ${targetRole}`,
+            email: "",
+            status: "met",
+            meeting: {
+              metAt: new Date().toISOString(),
+              feedback: callNotes ? [{ role: "seeker", text: callNotes }] : [],
+              feedbackDone: !!callNotes,
+            },
+          },
+        ],
+      };
+      await putSeeker(f);
+    }
+    if (!hasRealContext(f)) {
+      const local = demoAllowed() && !process.env.DATABASE_URL ? listRecentLocalSessions(5) : [];
+      const recentSessions = local.map((s) => ({
+        ...s,
+        mentorToken: s.mentorId ? mentorToken(s.id, s.mentorId) : undefined,
+      }));
+      return { status: "needs_context", recentSessions };
+    }
+    const r = pickPrimaryRequest(f, typeof mentorId === "string" ? mentorId : undefined);
+    const mentor = r ? await findMentor(r.mentorId) : undefined;
+    const mentorName = r?.firstName || (r ? await firstNameOf(r.mentorId) : "") || "Your mentor";
+    const seekerName = f.contact?.firstName || f.displayName || "You";
+    const input = buildPersonalizeInput({
+      role: "seeker",
+      profile: f.profile,
+      sessions: f.sessions,
+      request: r,
+      mentor,
+      mentorSide: r?.mentorSide,
+    });
+    const { circle, source } = await generateCircleForPerson({
+      input,
+      seekerName,
+      mentorName,
+      seekerPicture: f.contact?.picture,
+      hasKey,
+      refresh: !!refresh,
+    });
+    const mToken = r && (isDemo(f.id) || !process.env.DATABASE_URL) ? mentorToken(f.id, r.mentorId) : undefined;
+    return {
+      status: "ready",
+      role: "seeker",
+      circle,
+      source,
+      mentorToken: mToken,
+      seekerSummary: {
+        name: seekerName,
+        currentRole: f.profile.currentRole,
+        goal: r?.meeting?.analysis?.targetRole || f.profile.destinationHint || r?.destination || "",
+        hasAnalysis: !!r?.meeting?.analysis,
+      },
+    };
+  },
+  // Standalone Routes mentor interview inside the phone UI (when no mentor-room token was provided).
+  "/api/community/mentor-interview": async ({ seekerId, history = [], end, mentorName, seekerName, seekerStartsAs, seekerGoal, seekerQuestion, reset }) => {
+    const f = await getSeeker(seekerId);
+    const prev = reset ? undefined : f.standaloneMentor;
+    const name = (typeof mentorName === "string" && mentorName.trim().slice(0, 60)) || prev?.name || f.contact?.firstName || f.displayName || "You";
+    const sStarts = (typeof seekerStartsAs === "string" && seekerStartsAs.trim().slice(0, 120)) || prev?.seekerStartsAs || "";
+    const sGoal = (typeof seekerGoal === "string" && seekerGoal.trim().slice(0, 120)) || prev?.seekerGoal || "";
+    const sQuestion = (typeof seekerQuestion === "string" && seekerQuestion.trim().slice(0, 240)) || prev?.seekerQuestion || "";
+    const sName = (typeof seekerName === "string" && seekerName.trim().slice(0, 60)) || prev?.seekerName || "Your mentee";
+
+    let out: { reply: string; done: boolean } | null = null;
+    let mode = "script";
+    if (hasKey) {
+      const context = [
+        sStarts || sGoal ? `The person they talked with starts as ${sStarts || "someone in another field"} and wants to reach ${sGoal || "a new career path"}.` : "They are a mentor who just had a career chat arranged by Routes and is joining the Routes community.",
+        sQuestion ? `The person's question was: «${sQuestion}».` : "",
+      ].filter(Boolean).join(" ");
+      try {
+        out = await mentorRoomTurn("interview", history, context, !!end);
+        mode = "claude";
+      } catch (err) {
+        console.warn(`[community] standalone mentor interview via Claude failed: ${claudeFailure(err)}`);
+      }
+    }
+    out ??= mentorScriptTurn("interview", history, !!end);
+    const turns: Turn[] = [...history, { role: "agent", text: out.reply }].slice(-40);
+    let card = prev?.card;
+    if (out.done) {
+      card = templateMentorCard({ interview: turns, feedback: [] }, []);
+      if (hasKey) {
+        try { card = await mentorCard({ path: [], interview: turns, feedback: [] }); }
+        catch (err) { console.warn(`[community] standalone mentor card failed: ${claudeFailure(err)}`); }
+      }
+    }
+    const standaloneMentor = {
+      interview: turns,
+      interviewDone: !!out.done,
+      feedback: prev?.feedback ?? [],
+      feedbackDone: !!prev?.feedbackDone,
+      card,
+      name,
+      seekerName: sName,
+      seekerStartsAs: sStarts,
+      seekerGoal: sGoal,
+      seekerQuestion: sQuestion,
+    };
+    await putSeeker({ ...f, standaloneMentor });
+    if (!out.done) return { reply: out.reply, done: false, mode, interview: turns };
+
+    const input = buildPersonalizeInput({
+      role: "mentor",
+      profile: { ...f.profile, currentRole: sStarts || f.profile.currentRole, destinationHint: sGoal || f.profile.destinationHint, question: sQuestion || f.profile.question },
+      mentorSide: standaloneMentor,
+    });
+    const { circle, source } = await generateCircleForPerson({
+      input,
+      seekerName: sName,
+      mentorName: name,
+      hasKey,
+      refresh: true,
+    });
+    return { reply: out.reply, done: true, mode, interview: turns, card, bootstrap: { status: "ready", role: "mentor", circle, source } };
+  },
+  // Local demo helper: switch the demo tab to an existing local seeker session (demo mode without DB only).
+  "/api/community/use-session": async ({ targetId }) => {
+    if (!demoAllowed() || process.env.DATABASE_URL) throw new Forbidden("unavailable");
+    if (!validId(targetId)) throw new BadRequest("invalid session id");
+    const f = await getSeeker(targetId);
+    if (!hasRealContext(f)) throw new NotFound("session not found");
+    const r = pickPrimaryRequest(f);
+    return {
+      token: issueSession(f.id),
+      account: { seekerId: f.id, name: f.contact?.firstName || f.displayName || "Seeker", email: "", demo: isDemo(f.id) },
+      mentorToken: r ? mentorToken(f.id, r.mentorId) : undefined,
+    };
   },
   "/api/community": async ({ seekerId }) => {
     const f = await getSeeker(seekerId);

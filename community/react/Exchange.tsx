@@ -5,7 +5,7 @@ import { action, avatar, icon, identity, on, type View } from './ui'
 import { matchContext, matches, save } from './network'
 
 const cvExample = 'I used a handover checklist to flag missing information before the next ICU shift. Would that make sense to a trial team?'
-const cvPartner = (p:Phone, id:number) => p.career && !p.founders && !p.primaryMentor() && id === 3
+const cvPartner = (p:Phone, id:number) => !p.circle.personalized && p.career && !p.founders && !p.primaryMentor() && id === 3
 
 // Reuse a recommendation across tab changes. Never send private form drafts or chat logs.
 type Pick = {pending:Promise<void>; id?:number|null}

@@ -15,7 +15,7 @@ Object.assign(rt, {
   poll: null,
 })
 
-const journeyLocked = () => routesAvailable && !rt.community
+const journeyLocked = () => routesAvailable
 
 function rjApply(v, announce = true) {
   if (!rt.auth || !v || !Array.isArray(v.requests)) return // a late answer after sign-out changes nothing
@@ -39,12 +39,12 @@ function rjApply(v, announce = true) {
     for (const r of v.requests)
       if (r.status === 'cancelled' && rjShowMeeting(r.mentorId)) notify(r.cancelledBy === 'mentor' ? rjCap(r.firstName) + ' can’t make it to your chat' : 'You cancelled this chat')
   // The real app knows when the call is over (the server marks it done 30 minutes after the booked time):
-  // the agent opens the conversation about it by itself. Demo accounts press "I had the chat" instead.
+  // show the meeting card so the seeker continues into their personalized community at /community/.
   if (announce && !rt.busy && !rt.fb && rt.phase !== 'interview') {
     const ended = v.requests.find((r) => r.status === 'met' && !r.meeting?.analysis && before.get(r.mentorId) === 'scheduled')
     if (ended) {
       notify('Your chat with ' + ended.firstName + ' has ended')
-      rjStartFeedback(ended.mentorId, true)
+      rjShowMeeting(ended.mentorId)
     }
   }
   if (joinedNow) render()
@@ -158,7 +158,7 @@ function rjItem(x) {
     return `<div class="rtBlock"><div class="panel rtCard">
       <div class="row">${rtInitials(r.firstName)}<span class="identity"><strong>Chat with ${esc(r.firstName)}</strong><small>Booked: ${esc(when)} · 30 minutes</small></span><span class="badge">${met ? 'Done' : 'Booked'}</span></div>
       ${url && !met ? `<a class="secondary rtLink" href="${esc(url)}" target="_blank" rel="noopener">Join the call ${icon('arrow-up-right', 17)}</a>` : ''}
-      ${r.meeting?.analysis ? action('rjShow:' + r.mentorId, 'See what you learned', 'sparkles', 'secondary') : rt.fb?.mentorId === r.mentorId ? '' : met ? action('rjMet:' + r.mentorId, 'Tell the agent how it went', 'message-circle-plus') : rt.auth?.account?.demo ? action('rjMet:' + r.mentorId, 'I had the chat', 'message-circle-plus') : '<p class="fine">When the call ends, I’ll ask you how it went.</p>'}
+      ${met ? action('rjOpenCommunity:' + r.mentorId, 'Continue to your community', 'arrow-right') : rt.auth?.account?.demo ? action('rjOpenCommunity:' + r.mentorId, 'I had the chat → Community', 'arrow-right') : '<p class="fine">When the call ends, your personalized community opens here.</p>'}
     </div></div>`
   }
   if (x.kind === 'analysis') return rjAnalysisCard(x.mentorId)
@@ -213,7 +213,7 @@ function rjAnalysisCard(mentorId) {
     ${a.nextSteps.length ? `<h3>Your next steps</h3><ul class="rtReasons">${a.nextSteps.map((s) => `<li>${esc(s)}</li>`).join('')}</ul>` : ''}
     ${a.secondChat ? `<div class="hint">${icon('calendar-days')} <span>A reason for a second chat: ${esc(a.secondChat)}</span></div>` : ''}
     ${rjShareBlock(r)}
-    ${rt.community ? action('page:Home', 'Go to your community', 'users', 'secondary') : action('rjJoin:' + mentorId, `Join the ${esc(a.targetRole)} community`, 'users')}
+    ${action('rjOpenCommunity:' + mentorId, 'Open your personalized community', 'users')}
   </div></div>`
 }
 // The mentor's reward is knowing it helped: the seeker chooses to show them the next steps and the advice they took
@@ -413,6 +413,20 @@ function rjSubmit(form, data) {
 }
 function rjAction(act, id) {
   switch (act) {
+    case 'rjOpenCommunity':
+      if (rt.busy) return true
+      rt.busy = true
+      ;(async () => {
+        try {
+          const r = rjReq(id)
+          if (r && r.status !== 'met') rjApply(await rtPost('/api/meeting/met', { mentorId: id }), false)
+          location.href = '/community/'
+        } catch (e) {
+          rt.busy = false
+          notify('Could not open community: ' + e.message)
+        }
+      })()
+      return true
     case 'rjMet':
       if (!rt.busy) rjStartFeedback(id)
       return true

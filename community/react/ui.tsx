@@ -32,11 +32,16 @@ export const on = (p: Phone, act: string, slot?: string) => ({
   onClick: () => p.act(act, slot),
 })
 
-// Photos come from one sprite per scenario. The extra professionals use initials.
+// Photos come from one sprite per scenario. Personalized profiles and extra professionals use
+// their real Google photo (when signed in) or clean initials.
 export function avatar(p: Phone, id: number, size = 46, professional = p.career, source: Circle = p.circle) {
   const style = { '--size': size + 'px' } as CSSProperties
-  if (id >= 9) {
-    const initials = source.members[id].name.split(' ').map((part) => part[0]).join('')
+  const m = source.members[id]
+  if (m?.picture) {
+    return <img aria-hidden="true" alt="" className="avatar" src={m.picture} style={{ ...style, objectFit: 'cover' }} />
+  }
+  if (id >= 9 || m?.initialsAvatar || source.personalized) {
+    const initials = (m?.name || '?').split(' ').filter(Boolean).map((part) => part[0]).slice(0, 2).join('').toUpperCase()
     return <span aria-hidden="true" className="avatar initials" style={style}>{initials}</span>
   }
   const backgroundPosition = `${(id % 3) * 50}% ${Math.floor(id / 3) * 50}%`
@@ -54,10 +59,12 @@ export const round = (p: Phone, act: string, label: string, symbol: string, cls 
 export const role = (p: Phone, m: Member) =>
   m.id === seekerId && p.seeker.arrival ? p.circle.job + ' at ' + p.seeker.arrival.company : m.role
 export function identity(p: Phone, id: number, subtitle: ReactNode = role(p, p.members[id]), size = 46) {
+  const name = p.members[id].name
+  const selfSuffix = id === p.me && name.trim().toLowerCase() !== 'you' ? ' (you)' : ''
   return <>
     {avatar(p, id, size)}
     <span className="identity">
-      <strong>{p.members[id].name}{id === p.me ? ' (you)' : ''}</strong>
+      <strong>{name}{selfSuffix}</strong>
       <small>{subtitle}</small>
     </span>
   </>

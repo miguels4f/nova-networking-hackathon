@@ -20,6 +20,8 @@ export type Member = {
   school?: string
   currentRole?: string
   directory?: boolean
+  initialsAvatar?: boolean
+  picture?: string
 }
 export type Circle = {
   title: string
@@ -48,6 +50,25 @@ export type Circle = {
   outcomes: string[]
   follow: string
   sample: string
+  // Populated when dynamically generated from a real Routes interview, call, feedback or mentor interview.
+  personalized?: boolean
+  roleMode?: 'seeker' | 'mentor'
+  headline?: string
+  inviteReason?: string
+  callSummary?: string
+  featuredQuestions?: string[]
+  questionIdeas?: [string, string][]
+  routesSuggestions?: { question: string; text: string; link: string; label: string }[]
+  practiceCopy?: string
+  landedLabel?: string
+  mentorHighlights?: {
+    path: string
+    turningPoints: string[]
+    helpsWith: string[]
+    adviceStyle: string
+    aboutTheChat: string
+    seekerReady: string
+  }
 }
 export type Group = {
   id: string

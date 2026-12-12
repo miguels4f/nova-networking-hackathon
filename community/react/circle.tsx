@@ -150,7 +150,7 @@ export function mentorTip(p: Phone) {
 }
 
 const landed = (p: Phone) =>
-  p.founders ? 'I started a company' : p.career ? 'I landed a CRA role' : 'I landed an FDE role'
+  p.circle.landedLabel || (p.founders ? 'I started a company' : p.career ? 'I landed a CRA role' : 'I landed an FDE role')
 
 export function home(p: Phone) {
   if (p.shown === 'Path' || !p.hasCircle()) return privatePath(p)
@@ -223,10 +223,16 @@ function profile(p: Phone): View {
   if (p.shown === 'Path' || !p.hasCircle())
     return ['My profile', <>
       <div className="row">{identity(p, p.me)}</div>
+      {guide && circle.mentorHighlights && (
+        <div className="mentorCardSummary">
+          {circle.mentorHighlights.path && <p><strong>Your move:</strong> {circle.mentorHighlights.path}</p>}
+          {!!circle.mentorHighlights.helpsWith.length && <p><strong>You help with:</strong> {circle.mentorHighlights.helpsWith.join(' · ')}</p>}
+        </div>
+      )}
       {notes}
       {p.canPractice() && !p.hasCircle() && action(p, 'practicePreview', 'Explore practice partners', 'users', 'secondary')}
       {guide && action(p, 'availability', 'Message preferences', 'clock', 'secondary')}
-      <small className="center">Local demo · Fictional profiles</small>
+      <small className="center">{circle.personalized ? 'Built from your Routes interview & call' : 'Local demo · Fictional profiles'}</small>
     </>]
   const story = guide ? p.members[mentorId].story : state.arrival?.story
   const requests = Object.keys(state.requests)
@@ -234,6 +240,14 @@ function profile(p: Phone): View {
     <div className="row">{identity(p, p.me, memberDetails(p, p.members[p.me]), 54)}</div>
     {action(p,'activity','My impact','bell','secondary')}
     {!story && <p>My goal · {circle.goal}</p>}
+    {guide && circle.mentorHighlights && (
+      <div className="mentorCardSummary">
+        {circle.mentorHighlights.path && <p><strong>Your move:</strong> {circle.mentorHighlights.path}</p>}
+        {!!circle.mentorHighlights.turningPoints.length && <p><strong>What made it work:</strong> {circle.mentorHighlights.turningPoints.join(' · ')}</p>}
+        {!!circle.mentorHighlights.helpsWith.length && <p><strong>You help with:</strong> {circle.mentorHighlights.helpsWith.join(' · ')}</p>}
+        {circle.mentorHighlights.adviceStyle && <p><strong>How you help:</strong> {circle.mentorHighlights.adviceStyle}</p>}
+      </div>
+    )}
     {story
       ? <>
           <h3>My arrival story</h3><p className="copy">{story}</p>

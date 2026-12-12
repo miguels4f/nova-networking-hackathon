@@ -14,6 +14,7 @@ type Turn = { role: 'user' | 'guide'; text: string } & Partial<Follow>
 export type Conversation = { turns: Turn[]; draft: string; busy: boolean; signIn?: boolean; fallback?: boolean }
 
 function suggestions(p: Phone) {
+  if (p.circle.personalized && p.circle.routesSuggestions?.length) return p.circle.routesSuggestions
   const helper = p.primaryMentor()
   const answered = !!p.otherAccount().reply
   const contact = p.members[p.otherId()].first

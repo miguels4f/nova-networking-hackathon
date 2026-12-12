@@ -67,7 +67,10 @@ export function impactView(p:Phone,type:string): View | undefined {
       save(p,'Milestone shared with '+name)
     }}>
       <label>What changed?<select name="title">
-        {p.founders ? <><option>I signed a pilot!</option><option>I launched my company!</option></> : <><option>I got an interview!</option><option>I landed the job!</option></>}<option>I tried your advice</option><option>We made a breakthrough</option>
+        {p.circle.personalized
+          ? p.circle.outcomes.map((o) => <option key={o}>{o}</option>)
+          : p.founders ? <><option>I signed a pilot!</option><option>I launched my company!</option></> : <><option>I got an interview!</option><option>I landed the job!</option></>}
+        <option>I tried your advice</option><option>We made a breakthrough</option>
       </select></label>
       <label>What helped?<textarea name="note" maxLength={350} required placeholder="Your advice helped me…" /></label>
       <button type="button" className="link" onClick={e=>{

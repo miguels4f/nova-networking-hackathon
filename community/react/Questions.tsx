@@ -93,7 +93,7 @@ const campusIdeas = [
   ['Applications','When should I apply for graduate roles?'],
   ['First month','What was the hardest part of your first deployment?'],
 ]
-export const questionIdeas = (p:Phone) => p.founders ? founderIdeas : p.career ? clinicalIdeas : campusIdeas
+export const questionIdeas = (p:Phone) => p.circle.personalized && p.circle.questionIdeas?.length ? p.circle.questionIdeas : p.founders ? founderIdeas : p.career ? clinicalIdeas : campusIdeas
 
 function Ask({p,initial}:{p:Phone;initial:string}) {
   const [input,setInput]=useState(initial)
@@ -117,9 +117,9 @@ function Ask({p,initial}:{p:Phone;initial:string}) {
   }
   return <>
     <label>What would you like to know?<textarea name="question" maxLength={240} value={input} disabled={busy}
-      onChange={e=>{setInput(e.target.value);check(undefined)}} placeholder={p.founders?'When should I charge for a pilot?':p.career?'How do I put hospital work on my CV?':'How can I practice a client interview?'}/></label>
+      onChange={e=>{setInput(e.target.value);check(undefined)}} placeholder={p.circle.personalized ? p.circle.question : p.founders?'When should I charge for a pilot?':p.career?'How do I put hospital work on my CV?':'How can I practice a client interview?'}/></label>
     {!checked ? <>
-      <button className="link" onClick={()=>setInput(p.founders?'How did you get your first customers?':p.career?'How should I describe patient care on my CV?':'How can I practice a client interview?')}>Try a similar question</button>
+      <button className="link" onClick={()=>setInput(p.circle.personalized ? (p.circle.featuredQuestions?.[0] || p.circle.question) : p.founders?'How did you get your first customers?':p.career?'How should I describe patient care on my CV?':'How can I practice a client interview?')}>Try a similar question</button>
       <button className="primary" data-act="findQuestion" disabled={!input.trim()||busy} onClick={find}>{busy?'Checking…':'Find similar questions'} {icon('sparkles',18)}</button>
       <small className="center">{online?'Routes may use AI to compare your text with public questions.':'Local matching · No question has been posted.'}</small>
     </> : <>

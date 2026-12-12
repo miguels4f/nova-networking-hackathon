@@ -114,5 +114,8 @@ const campusQuestions = [
   'How much of your week do you spend writing code?',
 ]
 export function featured(p:Phone) {
-  return (p.founders ? founderIdeas.slice(1,5).map(([,q])=>q) : p.career ? clinical : campusQuestions).map((title,i)=>({title,id:'featured-'+i,route:'featured:'+i}))
+  const list = p.circle.personalized && p.circle.featuredQuestions?.length
+    ? p.circle.featuredQuestions
+    : p.founders ? founderIdeas.slice(1,5).map(([,q])=>q) : p.career ? clinical : campusQuestions
+  return list.map((title,i)=>({title,id:'featured-'+i,route:'featured:'+i}))
 }

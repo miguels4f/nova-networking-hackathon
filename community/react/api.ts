@@ -12,7 +12,7 @@ export function served() {
 }
 
 export function connectedDemo(p:Phone) {
-  return p.demoRole === 'worker' && /^https?:$/.test(location.protocol) && new URLSearchParams(location.search).has('worker')
+  return (!!p.circle.personalized || p.demoRole === 'worker') && /^https?:$/.test(location.protocol) && (!!p.circle.personalized || new URLSearchParams(location.search).has('worker'))
 }
 
 class SignInRequired extends Error {}
@@ -34,14 +34,65 @@ async function demoToken() {
   return token as string
 }
 
-function signedIn(): string | undefined {
+export function signedIn(): string | undefined {
   try { return JSON.parse(localStorage.getItem('caminos.auth') || 'null')?.token } catch { return undefined }
+}
+
+export function saveAuthSession(token: string, account: { seekerId: string; name?: string; email?: string; demo?: boolean }) {
+  login = Promise.resolve(token)
+  try { localStorage.setItem('caminos.auth', JSON.stringify({ token, account })) } catch { /* Storage is optional. */ }
+}
+
+export async function ensureToken(retry = true): Promise<string | null> {
+  const own = signedIn()
+  if (own) return own
+  login ??= demoToken().catch(err=>{login=undefined;throw err})
+  try {
+    return await login
+  } catch (err) {
+    if (err instanceof SignInRequired) return null
+    if (retry) { login = undefined; return ensureToken(false) }
+    throw err
+  }
+}
+
+export async function postAuthed(path: string, data: unknown, timeout = 30000, retry = true): Promise<Response> {
+  const own = signedIn()
+  let token = own
+  if (!token) {
+    try {
+      token = (await ensureToken(false)) ?? undefined
+    } catch {
+      return new Response(null, { status: 503 })
+    }
+    if (!token) return new Response(null, { status: 401 })
+  }
+  const response = await fetch(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+    body: JSON.stringify(data),
+    signal: AbortSignal.timeout(timeout),
+  })
+  if (response.status === 401 && !own && retry) {
+    login = undefined
+    return postAuthed(path, data, timeout, false)
+  }
+  return response
+}
+
+export async function postPublic(path: string, data: unknown, timeout = 30000): Promise<Response> {
+  return fetch(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data),
+    signal: AbortSignal.timeout(timeout),
+  })
 }
 
 // Every request carries a session. A person signed in to Routes uses their own; everyone else
 // uses this browser's demo account, so each phone of the demo can reach the agent.
 export async function post(p: Phone, path:string, data:unknown, timeout=8000, retry=true):Promise<Response> {
-  const own = connectedDemo(p) ? undefined : signedIn()
+  const own = p.circle.personalized ? signedIn() : (connectedDemo(p) ? undefined : signedIn())
   let token = own
   if (!token) {
     login ??= demoToken().catch(err=>{login=undefined;throw err})

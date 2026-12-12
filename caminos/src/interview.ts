@@ -54,6 +54,14 @@ export type SeekerFile = {
   displayName?: string; // first name shown on community posts
   community?: { name: string; joinedAt: string }; // see journey.ts
   posts?: Post[];
+  /** Standalone mentor interview conducted directly in the community phone UI (when no pool token is attached). */
+  standaloneMentor?: MentorSide & {
+    name?: string;
+    seekerName?: string;
+    seekerStartsAs?: string;
+    seekerGoal?: string;
+    seekerQuestion?: string;
+  };
 };
 
 /**

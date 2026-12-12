@@ -102,10 +102,16 @@ export class Phone {
   private version = 0
   private timer?: ReturnType<typeof setTimeout>
   private listeners = new Set<() => void>()
+  readonly customCircle?: Circle
 
-  get fixedProfile() { return this.paired || !!this.demoRole }
+  get fixedProfile() { return this.paired || !!this.demoRole || !!this.customCircle }
 
-  constructor(readonly paired = false, readonly demoRole?: 'student' | 'worker') {
+  constructor(readonly paired = false, readonly demoRole?: 'student' | 'worker', customCircle?: Circle, role: 'seeker' | 'mentor' = 'seeker') {
+    this.customCircle = customCircle
+    if (customCircle) {
+      this.selected = 10 + (role === 'mentor' ? mentorId : seekerId)
+      return
+    }
     if (demoRole === 'worker') this.selected = 10 + seekerId
     if (this.fixedProfile) return
     try {
@@ -132,11 +138,11 @@ export class Phone {
   }
 
   // ---- Who is using the phone -----------------------------------------------------------
-  get scenario() { return Math.floor(this.selected / 10) }
+  get scenario() { return this.customCircle ? 1 : Math.floor(this.selected / 10) }
   get me() { return this.selected % 10 }
-  get founders() { return this.circle.job === 'Founder' }
-  get career() { return this.scenario === 1 }
-  get circle(): Circle { return scenarios[this.scenario] }
+  get founders() { return !this.customCircle && this.circle.job === 'Founder' }
+  get career() { return !!this.customCircle || this.scenario === 1 }
+  get circle(): Circle { return this.customCircle ?? scenarios[this.scenario] }
   get members(): Member[] { return this.circle.members }
   get questions() { return this.circle.questions }
   get accounts(): Pair { return this.worlds[this.scenario] }
@@ -147,8 +153,9 @@ export class Phone {
   primaryMentor = () => this.me === mentorId
   isMentor = () => !this.career && (this.primaryMentor() || !!this.state.arrival)
   communityRole(id: number, scenario = this.scenario) {
-    const circle = scenarios[scenario]
+    const circle = this.customCircle && scenario === 1 ? this.customCircle : scenarios[scenario]
     const established = circle.members[id].alum || !!this.worlds[scenario][id]?.arrival
+    if (circle.personalized) return established ? circle.job : 'Moving to ' + circle.title
     if (circle.school) return established ? 'Alumni' : 'Student'
     if (circle.job==='Founder') return established ? 'Founder' : 'Aspiring founder'
     return established ? circle.title : 'Switching to ' + circle.title
@@ -169,9 +176,9 @@ export class Phone {
   hasCircle = () => this.state.inCircle === true
   canPractice = () => !this.primaryMentor() && !!(this.seeker.debrief || this.seeker.progress)
   practiceCopy = () =>
-    this.career
+    this.circle.practiceCopy || (this.career
       ? this.founders ? 'Compare customer interviews with another aspiring founder.' : 'Exchange one CV line with someone making the same career change.'
-      : 'Test a project with another student who can play the client.'
+      : 'Test a project with another student who can play the client.')
   // The page on screen: nobody outside the circle can land on its pages.
   get shown(): Page {
     if (this.hasCircle() && this.page === 'Path') return 'Home'
@@ -256,10 +263,12 @@ export class Phone {
     title: this.circle.title,
     symbol: this.career ? 'briefcase-business' : 'graduation-cap',
     tags: this.circle.tags,
-    why: this.career
-      ? this.founders ? 'Building a company from first customer to scale' : 'Clinical trials and research operations'
-      : this.alumniFor(this.circle.job).length + ' alumni · ' +
-        this.alumniFor(this.circle.job).map((p) => p.role.split(' at ')[1]).join(', '),
+    why: this.circle.personalized
+      ? (this.circle.route || this.circle.goal)
+      : this.career
+        ? this.founders ? 'Building a company from first customer to scale' : 'Clinical trials and research operations'
+        : this.alumniFor(this.circle.job).length + ' alumni · ' +
+          this.alumniFor(this.circle.job).map((p) => p.role.split(' at ')[1]).join(', '),
   })
   groups(): Group[] {
     if (!this.career) return [...(this.alumniFor(this.circle.job).length ? [this.homeGroup()] : []), ...this.catalog()]
@@ -626,9 +635,13 @@ export class Phone {
           this.complain(field, 'Clear your note first to use the example.')
           return true
         }
-        field.value = this.primaryMentor()
-          ? (this.founders ? 'I offered to review Paquita’s first customer interview.' : this.career ? 'I offered to review how Paquita describes a shift handover on her CV.' : 'I offered to help Álex prepare a short client demo.')
-          : dbSamples[this.circle.job] || ''
+        field.value = this.circle.personalized
+          ? (this.primaryMentor()
+              ? `I offered to follow up with ${this.firstName()} on: ${this.circle.task}`
+              : this.circle.sample)
+          : this.primaryMentor()
+            ? (this.founders ? 'I offered to review Paquita’s first customer interview.' : this.career ? 'I offered to review how Paquita describes a shift handover on her CV.' : 'I offered to help Álex prepare a short client demo.')
+            : dbSamples[this.circle.job] || ''
         this.dbDraft().takeaway = field.value
         break
       }
