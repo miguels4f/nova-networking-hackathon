@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import { voicePrompt } from "./claude";
-import type { SeekerFile } from "./interview";
+import { asidesText, type SeekerFile } from "./interview";
 
 // Natural voice conversation via ElevenLabs Agents. ElevenLabs runs listening, turn-taking,
 // interruptions and the Spanish voice; the brain is Claude with our interviewer prompt
@@ -77,14 +77,16 @@ const spoken = (p: SeekerFile["profile"]) => ({
 /** Per-conversation values: the opening line and what earlier sessions told us. */
 export function dynamicVariables(f: SeekerFile) {
   const past = f.sessions.filter((s) => s.turns.length > 1);
-  if (!past.length) return { primer_mensaje: FIRST_TIME, contexto_previo: "Es su primera conversación." };
+  const asides = asidesText(f, 6);
+  const panel = asides ? ` Dudas que te ha preguntado en el chat:\n${asides}` : "";
+  if (!past.length) return { primer_mensaje: FIRST_TIME, contexto_previo: `Es su primera conversación.${panel}` };
   const p = f.profile;
   const known = [p.currentRole && `trabaja como ${p.currentRole}`, p.dislikes && `no le gusta ${p.dislikes}`, p.motivation && `quiere ${p.motivation}`]
     .filter(Boolean)
     .join("; ");
   return {
     primer_mensaje: `Hola de nuevo. La última vez me contaste que ${known || "estabas pensando en cambiar"}. ¿Qué ha cambiado o qué has pensado desde entonces?`,
-    contexto_previo: `La persona vuelve (sesiones anteriores: ${past.length}, la última el ${past.at(-1)!.startedAt.slice(0, 10)}). Lo que sabemos: ${JSON.stringify(spoken(p))}. No vuelvas a preguntar lo que ya sabes; profundiza o actualiza.`,
+    contexto_previo: `La persona vuelve (sesiones anteriores: ${past.length}, la última el ${past.at(-1)!.startedAt.slice(0, 10)}). Lo que sabemos: ${JSON.stringify(spoken(p))}. No vuelvas a preguntar lo que ya sabes; profundiza o actualiza.${panel}`,
   };
 }
 

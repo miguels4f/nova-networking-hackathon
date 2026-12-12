@@ -5,78 +5,92 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Routes</title>
 <style>
-  :root { --ink:#1d1d1f; --muted:#6b6b70; --line:#e4e4e8; --accent:#3b5bdb; --bg:#fafafa; }
+  /* Look and feel follows Javi's community prototype (community/style.css): phone-width column,
+     Comillas blue/gold palette, serif headlines, pill buttons, rounded bubbles and cards. */
+  :root { --gold:#ffb81c; --wine:#a4123f; --ink:#192a6b; --blue:#003594; --grey:#53565a; --line:#e6eaf1; --tint:#edf3ff;
+    --muted:#53565a; --accent:#003594; --pad:22px; --serif:'New York', Georgia, 'Times New Roman', serif; }
   * { box-sizing: border-box; }
-  body { margin:0; font:16px/1.5 system-ui, -apple-system, sans-serif; color:var(--ink); background:var(--bg); }
-  main { max-width: 980px; margin: 0 auto; padding: 32px 20px 80px; display:grid; grid-template-columns: 1fr 280px; gap: 28px; }
-  h1 { font-size: 22px; margin: 0 0 4px; } .sub { color:var(--muted); margin:0 0 20px; }
-  .chat { background:#fff; border:1px solid var(--line); border-radius:14px; padding:16px; min-height:260px; }
-  .msg { margin: 8px 0; max-width: 85%; padding: 10px 14px; border-radius: 14px; }
-  .agent { background:#eef1fb; } .seeker { background:#f1f1f3; margin-left:auto; }
+  body { margin:0; background:#e6ebf2; font:16px/1.35 -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif; letter-spacing:-.02em; color:var(--ink); }
+  button, input { font:inherit; letter-spacing:inherit; color:inherit; }
+  button { -webkit-tap-highlight-color:transparent; touch-action:manipulation; }
+  button:active { opacity:.68; }
+  /* One chat with the Routes agent: interview, routes, mentors and questions all happen here. */
+  main { max-width:480px; margin:0 auto; height:100vh; height:100dvh; display:flex; flex-direction:column; background:#fff; overflow:hidden; }
+  .top { display:flex; align-items:center; gap:10px; padding:calc(10px + env(safe-area-inset-top,0px)) 14px 12px; border-bottom:1px solid var(--line); background:#fff; }
+  .top .title { flex:1; min-width:0; } .top .title b { display:block; font:normal 22px/1.1 var(--serif); letter-spacing:-.03em; }
+  .top .title .k { color:var(--grey); font-size:13px; }
+  .top button { padding:8px 13px; font-size:13px; font-weight:600; min-height:36px; border-radius:20px; border:1px solid #dfe5ef; background:#fff; cursor:pointer; }
+  .chat { flex:1; overflow:auto; overscroll-behavior:contain; padding:14px 17px 8px; scrollbar-width:none; background:linear-gradient(180deg, var(--tint), #fff 195px); }
+  .chat::-webkit-scrollbar { display:none; }
+  .composer { border-top:1px solid var(--line); background:#fff; padding:10px 14px calc(12px + env(safe-area-inset-bottom,0px)); }
+  .composer .actions { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:8px; } .composer .actions:empty { display:none; }
+  .composer .actions button { flex:1 1 auto; }
+  .bar { display:flex; gap:8px; align-items:center; }
+  .msg { margin:10px 0; max-width:85%; padding:10px 14px; border-radius:19px 19px 19px 4px; white-space:pre-wrap; overflow-wrap:anywhere; width:fit-content; background:#eff2f6; color:#14263a; }
+  .rich { margin:8px 0 16px 40px; } .rich .lead { margin:0 0 8px; font:19px/1.26 var(--serif); letter-spacing:-.02em; }
+  .typing { color:var(--grey); }
+  .agent { background:#eff2f6; }
+  .seeker { background:var(--blue); color:#fff; margin-left:auto; border-radius:19px 19px 4px 19px; }
+  .msg.agent { position:relative; margin-left:40px; }
+  .msg.agent::before { content:"R"; position:absolute; left:-38px; top:0; width:30px; height:30px; border-radius:50%; background:var(--gold); color:var(--ink); display:grid; place-items:center; font:normal 17px/1 var(--serif); }
   .controls { display:flex; gap:8px; margin-top:12px; }
-  input[type=text] { flex:1; padding:12px 14px; border:1px solid var(--line); border-radius:10px; font:inherit; }
-  button { padding:12px 16px; border-radius:10px; border:1px solid var(--line); background:#fff; font:inherit; cursor:pointer; }
-  button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
-  button.mic.on { background:#e03131; color:#fff; border-color:#e03131; }
-  button:disabled { opacity:.5; cursor:default; }
-  aside { font-size: 14px; } aside h2, section h2 { font-size: 15px; margin: 0 0 8px; }
-  .profile div { padding: 6px 0; border-bottom: 1px solid var(--line); } .profile b { display:block; color:var(--muted); font-weight:500; font-size:12px; }
-  section { grid-column: 1 / -1; }
-  .cards { display:grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 12px; }
+  input[type=text] { flex:1; min-height:44px; padding:10px 16px; border:1px solid #dfe5ef; border-radius:25px; background:#fff; }
+  input[type=text]:focus-visible { outline:2px solid var(--blue); outline-offset:1px; }
+  button { padding:11px 16px; border-radius:25px; border:none; background:var(--tint); color:var(--blue); font-weight:600; min-height:44px; cursor:pointer; }
+  button.primary { background:var(--blue); color:#fff; }
+  button.mic.on { background:var(--wine); color:#fff; }
+  button:disabled { opacity:.45; cursor:default; }
+  .profile { background:#fff; border-bottom:1px solid var(--line); padding:8px 17px 12px; font-size:14px; max-height:40vh; overflow:auto; }
+  .profile div { padding:6px 0; border-bottom:1px solid var(--line); } .profile b { display:block; color:var(--grey); font-weight:500; font-size:12px; }
+  .cards { display:grid; gap:10px; }
   .paths { list-style:none; padding:0; margin:10px 0 0; border-top:1px solid var(--line); }
-  .paths li { padding:7px 0; border-bottom:1px solid var(--line); font-size:14px; }
+  .paths li { padding:8px 0; border-bottom:1px solid var(--line); font-size:14px; }
   .paths li:last-child { border-bottom:0; }
-  .paths .steps { margin-top:2px; } .paths .steps .now { font-weight:600; }
+  .paths .steps { margin-top:2px; } .paths .steps .now { font-weight:630; }
   .paths .fits { color:#1e6b34; font-size:12px; margin-left:6px; }
-  .paths .start { display:inline-block; font-size:12px; padding:1px 7px; border-radius:999px; background:#eef2ff; color:#3b5bdb; margin-right:4px; }
-  .paths .start.far { background:#f1f3f5; color:#868e96; }
+  .paths .start { display:inline-block; font-size:11px; font-weight:600; padding:3px 8px; border-radius:12px; background:#fff0cc; color:#743b00; margin-right:4px; }
+  .paths .start.far { background:#eff2f6; color:var(--grey); }
   /* Route: shared origin (blue) -> steps (grey) -> destination (green) */
   .route-head { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:2px 0 8px; }
-  .node { display:inline-flex; flex-direction:column; padding:5px 10px; border-radius:10px; font-size:13px; line-height:1.25; max-width:100%; }
+  .node { display:inline-flex; flex-direction:column; padding:5px 10px; border-radius:12px; font-size:13px; line-height:1.25; max-width:100%; }
   .node small { font-size:10.5px; text-transform:uppercase; letter-spacing:.04em; opacity:.8; }
-  .node.from { background:#e7edff; color:#2f4ac0; border:1px solid #c5d1ff; }
-  .node.to { background:#e6f4ea; color:#1e6b34; border:1px solid #b8e0c3; font-weight:600; }
-  .node.far { background:#f1f3f5; color:#5c636a; border:1px dashed #ced4da; }
+  .node.from { background:var(--tint); color:var(--blue); border:1px solid #d5e1fc; }
+  .node.to { background:#e6f4ea; color:#1e6b34; border:1px solid #b8e0c3; font-weight:630; }
+  .node.far { background:#eff2f6; color:var(--grey); border:1px dashed #ced4da; }
   .arrow { color:#adb5bd; font-size:18px; }
   .route { display:flex; align-items:center; flex-wrap:wrap; gap:6px; margin-top:6px; }
-  .route .mid { font-size:12.5px; color:#495057; background:#f8f9fa; border:1px solid var(--line); border-radius:8px; padding:3px 8px; }
-  .card { background:#fff; border:1px solid var(--line); border-radius:14px; padding:14px; cursor:pointer; }
-  .card.sel { border-color: var(--accent); box-shadow: 0 0 0 2px #3b5bdb33; }
-  .card h3 { margin:0 0 4px; font-size:16px; } .k { font-size: 13px; color: var(--muted); }
-  .mentor { background:#fff; border:1px solid var(--line); border-radius:14px; padding:14px; margin-bottom:10px; }
-  .path { font-size: 14px; } .reasons { margin: 6px 0 0; padding-left: 18px; font-size: 14px; } .reasons code { color: var(--muted); font-size: 11px; }
-  .note { color: var(--muted); font-size: 13px; }
-  .chip { display:inline-block; padding:2px 8px; margin:2px 4px 2px 0; border-radius:999px; font-size:12px; cursor:help; }
+  .route .mid { font-size:12.5px; color:var(--grey); background:#f6f8fb; border:1px solid var(--line); border-radius:10px; padding:3px 8px; }
+  .card, .mentor { position:relative; border-radius:22px; border:1px solid #d5e1fc; background:linear-gradient(115deg, #f3f7ff, #e6efff); box-shadow:0 3px 8px #183a7906; padding:16px; }
+  .card { cursor:pointer; }
+  .card.sel { border-color:var(--blue); box-shadow:0 0 0 2px #00359433; }
+  .card h3 { margin:0 0 4px; font:normal 21px/1.16 var(--serif); letter-spacing:-.025em; } .k { font-size:13px; color:var(--grey); }
+  .mentor { margin-bottom:10px; background:#fff; border-color:var(--line); }
+  .path { font-size:14px; } .reasons { margin:6px 0 0; padding-left:18px; font-size:14px; } .reasons code { color:var(--grey); font-size:11px; }
+  .note { color:var(--grey); font-size:13px; }
+  .chip { display:inline-block; padding:3px 8px; margin:2px 4px 2px 0; border-radius:12px; font-size:11px; font-weight:600; cursor:help; }
   .chip.pos { background:#e6f4ea; color:#1e6b34; } .chip.neg { background:#fdecea; color:#a3261b; }
+  .mentor .ask-intro { margin-top:10px; width:100%; }
+  .draft { background:#fff; border:1px solid var(--line); border-radius:22px; padding:16px; box-shadow:0 3px 8px #183a7906; }
+  .draft .subject { margin:6px 0 10px; font-weight:630; }
+  .draft .body { white-space:pre-wrap; font-size:15px; line-height:1.45; margin:0 0 12px; }
+  .draft textarea { width:100%; margin:6px 0 12px; padding:10px 14px; border:1px solid #d5e1fc; border-radius:16px; background:var(--tint); font:inherit; font-size:15px; resize:vertical; }
+  .draft textarea:focus-visible { outline:2px solid var(--blue); outline-offset:1px; }
   .fit { margin-top:6px; font-size:13px; color:#1e6b34; }
-  @media (max-width: 760px) { main { grid-template-columns: 1fr; } }
-  /* Side guide: an avatar you can ask about careers */
+  @media (max-width: 560px) { .rich { margin-left:0; } .top .k { display:none; } }
   .node, .route .mid { cursor:help; }
-  .node:hover, .route .mid:hover { outline:2px solid #3b5bdb55; }
-  #guideBtn { position:fixed; right:22px; bottom:22px; display:flex; align-items:center; gap:10px; padding:8px 14px 8px 8px; border-radius:999px; background:#fff; border:1px solid var(--line); box-shadow:0 6px 24px #0002; z-index:20; }
-  .avatar { width:40px; height:40px; border-radius:50%; background:radial-gradient(circle at 35% 30%, #91a7ff, #3b5bdb); color:#fff; display:grid; place-items:center; font-weight:700; font-size:18px; flex:none; }
-  #guide { position:fixed; top:0; right:0; height:100vh; width:360px; max-width:100vw; background:#fff; border-left:1px solid var(--line); box-shadow:-8px 0 30px #0001; display:flex; flex-direction:column; z-index:30; transform:translateX(105%); transition:transform .2s; }
-  #guide.open { transform:none; }
-  #guide header { display:flex; align-items:center; gap:10px; padding:14px; border-bottom:1px solid var(--line); }
-  #guide header div { flex:1; font-size:14px; } #guide header b { display:block; font-size:15px; }
-  #guideLog { flex:1; overflow:auto; padding:12px 14px; font-size:14px; }
-  #guideLog .q { background:#f1f1f3; margin:8px 0 8px auto; max-width:85%; padding:8px 12px; border-radius:12px; width:fit-content; }
-  #guideLog .a { background:#eef1fb; margin:8px 0; max-width:92%; padding:8px 12px; border-radius:12px; }
-  .sugg { display:flex; flex-wrap:wrap; gap:6px; padding:0 14px 8px; } .sugg button { padding:5px 10px; font-size:12.5px; border-radius:999px; }
-  #guide form { display:flex; gap:6px; padding:12px 14px; border-top:1px solid var(--line); }
-  #guide form input { padding:10px 12px; font-size:14px; }
+  .node:hover, .route .mid:hover { outline:2px solid #00359444; }
+  .avatar { width:36px; height:36px; border-radius:50%; background:var(--gold); color:var(--ink); display:grid; place-items:center; font:normal 20px/1 var(--serif); flex:none; }
 
-  /* Entry screen (prototype v1 "Minima"): sign in with Google, or demo mode without a client id. */
-  .entry { --e-line:#e4e3de; --e-muted:#5f5f5a; --e-focus:#2a6df4; --e-error:#b3261e;
-    min-height:100vh; min-height:100dvh; display:flex; align-items:center; justify-content:center; padding:16px; }
+  /* Entry screen: sign in with Google, or demo mode without a client id. */
+  .entry { --e-line:#e6eaf1; --e-muted:#53565a; --e-focus:#003594; --e-error:#a4123f;
+    max-width:480px; margin:0 auto; min-height:100vh; min-height:100dvh; display:flex; align-items:center; justify-content:center; padding:22px; background:linear-gradient(white 22%, #e8f1ff 65%); }
   .entry[hidden], main[hidden] { display:none; }
-  .entry-card { width:100%; max-width:480px; background:#fff; border:1px solid var(--e-line); border-radius:16px;
-    box-shadow:0 1px 2px rgba(0,0,0,.04), 0 8px 32px rgba(0,0,0,.05); padding:32px; display:flex; flex-direction:column; gap:24px; }
-  .entry h1 { font-size:28px; line-height:1.2; font-weight:600; margin:0; letter-spacing:-.01em; }
-  .entry .lead { color:var(--e-muted); margin:0; }
-  .entry .gbtn { display:inline-flex; align-items:center; justify-content:center; gap:12px; height:44px; padding:0 16px; width:100%;
-    background:#fff; color:#3c4043; border:1px solid #dadce0; border-radius:22px; font:500 15px/1 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; cursor:pointer; }
-  .entry .gbtn:hover { background:#f8f9fa; border-color:#d2e3fc; }
+  .entry-card { width:100%; background:transparent; padding:0; display:flex; flex-direction:column; gap:22px; }
+  .entry h1 { font:normal 46px/.96 var(--serif); letter-spacing:-.045em; margin:0; color:var(--ink); }
+  .entry .lead { color:var(--e-muted); margin:0; font-size:15px; line-height:1.5; letter-spacing:-.01em; }
+  .entry .gbtn { display:inline-flex; align-items:center; justify-content:center; gap:12px; min-height:49px; padding:0 16px; width:100%;
+    background:#fff; color:#3c4043; border:1px solid #dfe5ef; border-radius:25px; font-weight:600; cursor:pointer; }
+  .entry .gbtn:hover { background:#f8f9fa; }
   .entry .gbtn:disabled { opacity:.6; cursor:default; }
   .entry .gbtn:focus-visible, .who button:focus-visible { outline:3px solid var(--e-focus); outline-offset:2px; }
   .entry .gbtn svg { width:18px; height:18px; }
@@ -87,10 +101,9 @@
   .entry .skip[hidden] { display:none; }
   .entry .skip:focus-visible { outline:3px solid var(--e-focus); outline-offset:2px; }
   .entry .demo.err { color:var(--e-error); }
-  .who { display:flex; align-items:center; gap:8px; font-size:14px; color:var(--muted); margin:0 0 16px; }
-  .who .dot { width:24px; height:24px; border-radius:50%; background:#eef1fb; color:var(--accent); display:flex; align-items:center; justify-content:center; font-weight:600; font-size:13px; flex:none; }
+  .who { display:flex; align-items:center; gap:8px; font-size:14px; color:var(--grey); margin:0 0 16px; }
+  .who .dot { width:24px; height:24px; border-radius:50%; background:var(--tint); color:var(--blue); display:flex; align-items:center; justify-content:center; font-weight:600; font-size:13px; flex:none; }
   .who button { margin-left:auto; padding:8px 12px; font-size:14px; }
-  @media (max-width: 480px) { .entry-card { padding:24px; } .entry h1 { font-size:24px; } }
 </style>
 </head>
 <body>
@@ -108,47 +121,30 @@
   </section>
 </div>
 <main hidden>
-  <div>
-    <p class="who"><span class="dot" id="avatar" aria-hidden="true"></span><span id="whoText"></span><button type="button" id="signOut">Salir</button></p>
-    <h1>Routes</h1>
-    <p class="sub">Cuéntale al agente dónde estás, sin prisa. Te enseña los caminos reales de gente que salió de ahí. Puedes volver otro día a seguir hablando.</p>
-    <p class="note" id="sessions"></p>
-    <div class="chat" id="chat"></div>
-    <div class="controls">
-      <button class="primary" id="voice" hidden title="Conversación por voz con ElevenLabs y Claude">🎙️ Hablar con el agente</button>
+  <header class="top">
+    <span class="avatar" aria-hidden="true">R</span>
+    <div class="title"><b>Routes</b><span class="k" id="whoText"></span></div>
+    <button type="button" id="profileBtn" aria-expanded="false">Lo que sé de ti</button>
+    <button type="button" id="signOut">Salir</button>
+  </header>
+  <div class="profile" id="profile" hidden><p class="note">Aún nada.</p></div>
+  <div class="chat" id="chat" aria-live="polite"></div>
+  <div class="composer">
+    <div class="actions">
       <button class="primary" id="start">Empezar</button>
-      <button class="mic" id="mic" disabled title="Hablar">🎤 Hablar</button>
-      <input type="text" id="text" placeholder="O escribe tu respuesta" disabled />
-      <button id="send" disabled>Enviar</button>
-    </div>
-    <div class="controls">
-      <button id="end" hidden>Terminar por hoy</button>
+      <button class="primary" id="voice" hidden title="Conversación por voz con ElevenLabs y Claude">🎙️ Hablar con el agente</button>
+      <button id="routesNow" hidden>Ver mis caminos</button>
+      <button id="end" hidden>Terminar y ver mis caminos</button>
       <button id="again" hidden>Nueva conversación</button>
+    </div>
+    <div class="bar">
+      <button class="mic" id="mic" disabled title="Hablar">🎤</button>
+      <input type="text" id="text" placeholder="Escribe aquí" disabled maxlength="500" />
+      <button class="primary" id="send" disabled>Enviar</button>
     </div>
     <p class="note" id="mode"></p>
   </div>
-  <aside>
-    <h2>Lo que el agente ha entendido</h2>
-    <div class="profile" id="profile"><p class="note">Aún nada.</p></div>
-  </aside>
-  <section id="caminos" hidden>
-    <h2>Caminos de gente que empezó donde estás tú</h2>
-    <p class="note">Datos: kit sintético de Nova (200 personas). Cada cifra sale de etapas con fecha.</p>
-    <div class="cards" id="cards"></div>
-  </section>
-  <section id="mentores" hidden>
-    <h2 id="mentoresTitle"></h2>
-    <label class="note"><input type="checkbox" id="useClaude" /> Ordenar con Claude (motivos que citan su perfil)</label>
-    <div id="mentorList" style="margin-top:10px"></div>
-  </section>
 </main>
-<button id="guideBtn" title="Pregunta lo que no entiendas"><span class="avatar">?</span><span>Pregúntame lo que no entiendas<br><span class="k">qué es un puesto, cómo se llega…</span></span></button>
-<div id="guide" aria-label="Guía de carreras">
-  <header><span class="avatar">R</span><div><b>Guía de Routes</b><span class="k">Te explico puestos y caminos</span></div><button id="guideClose" title="Cerrar">✕</button></header>
-  <div id="guideLog"><div class="a">Hola. Si ves un puesto o una sigla que no conoces, pulsa sobre ella o pregúntame aquí. También puedo explicarte por qué alguien pasó por un paso intermedio.</div></div>
-  <div class="sugg" id="guideSugg"></div>
-  <form id="guideForm"><input type="text" id="guideText" placeholder="Por ejemplo: ¿qué es un BDR?" maxlength="500" /><button class="primary">Enviar</button></form>
-</div>
 <script>
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" })[c]);
@@ -162,6 +158,8 @@ try { auth = JSON.parse(store.get("caminos.auth") || "null"); } catch {}
 let sessionId = crypto.randomUUID();
 let history = [];
 let intake = null, chosen = null;
+// "interview": messages go to the interview; "explore": after it, the same agent answers questions here.
+let phase = "interview";
 
 async function post(url, data) {
   const headers = { "content-type": "application/json" };
@@ -186,23 +184,43 @@ function speak(text) {
   if (v) u.voice = v;
   speechSynthesis.speak(u);
 }
+// The seeker decides when they have finished: recording keeps going through pauses and hesitations
+// until they press "■ Parar". If the browser ends the session on its own (long silence), it restarts
+// and keeps what was already said.
+let stopRequested = false, sentWhileListening = false;
+// Stop recording and throw away what was heard (the text was already sent, or the chat is busy/over).
+function dropRecording() { if (rec) { stopRequested = true; sentWhileListening = true; rec.stop(); } }
 function listen() {
   if (!SR) return;
-  if (rec) { rec.stop(); return; }
+  if (rec) { stopRequested = true; rec.stop(); return; }
   if ("speechSynthesis" in window) speechSynthesis.cancel();
-  rec = new SR();
-  rec.lang = "es-ES"; rec.interimResults = true; rec.maxAlternatives = 1;
+  stopRequested = false;
+  let said = "";      // text from earlier browser sessions of this same recording
+  let current = "";   // text of the browser session running now
+  let blocked = false, denied = false, empty = 0;   // empty: browser sessions in a row that heard nothing
   $("mic").classList.add("on"); $("mic").textContent = "■ Parar";
-  let final = "";
-  rec.onresult = (e) => {
-    final = Array.from(e.results).map((r) => r[0].transcript).join(" ");
-    $("text").value = final;
+  const session = () => {
+    const r = new SR();
+    r.lang = "es-ES"; r.continuous = true; r.interimResults = true; r.maxAlternatives = 1;
+    r.onresult = (e) => {
+      if (stopRequested && sentWhileListening) return;
+      empty = 0;
+      current = Array.from(e.results).map((x) => x[0].transcript).join(" ");
+      $("text").value = (said + " " + current).trim();
+    };
+    r.onerror = (e) => { if (["not-allowed", "service-not-allowed", "audio-capture", "network", "language-not-supported"].includes(e.error)) blocked = denied = true; };
+    r.onend = () => {
+      said = (said + " " + current).trim(); current = "";
+      if (++empty > 3) blocked = true;   // silence is fine, but never spin forever
+      if (!stopRequested && !blocked) { rec = session(); try { rec.start(); return; } catch {} }
+      rec = null; $("mic").classList.remove("on"); $("mic").textContent = "🎤";
+      if (denied) $("mode").textContent = "No puedo usar el micrófono. Revisa el permiso del navegador o escribe tu respuesta.";
+      if (sentWhileListening) { sentWhileListening = false; return; }  // already sent with "Enviar"
+      answer();   // sends what is in the box: the transcript plus any edits typed while recording
+    };
+    return r;
   };
-  rec.onend = () => {
-    rec = null; $("mic").classList.remove("on"); $("mic").textContent = "🎤 Hablar";
-    if (final.trim()) answer();
-  };
-  rec.onerror = () => {};
+  rec = session();
   rec.start();
 }
 
@@ -210,6 +228,14 @@ function add(role, text) {
   const d = document.createElement("div");
   d.className = "msg " + role; d.textContent = text;
   $("chat").appendChild(d); d.scrollIntoView({ block: "nearest" });
+  return d;
+}
+// Routes and mentors are shown by the agent as rich blocks inside the chat.
+function addRich(html) {
+  const d = document.createElement("div");
+  d.className = "rich"; d.innerHTML = html;
+  $("chat").appendChild(d); d.scrollIntoView({ block: "start", behavior: "smooth" });
+  return d;
 }
 
 const LABELS = { currentRole: "Hoy", sector: "Sector", education: "Estudios", city: "Ciudad", dislikes: "Lo que no le gusta", motivation: "Qué quiere cambiar",
@@ -243,28 +269,46 @@ async function turn() {
   intake = r.intake; showProfile(intake);
   $("mode").textContent = (r.mode === "claude" ? "Conversación con Claude" : "Sin Claude: guion fijo de preguntas") + ` · sesión ${r.session}`;
   setBusy(false);
-  $("end").hidden = false;
-  if (r.done) { setBusy(true, true); $("end").hidden = true; $("again").hidden = false; showCaminos(); }
+  $("end").hidden = false; $("routesNow").hidden = true;
+  if (r.done) explore();
+}
+
+// The interview is over (or paused): show the routes and keep talking to the same agent.
+function explore() {
+  phase = "explore"; setBusy(false);
+  $("end").hidden = true; $("routesNow").hidden = true; $("start").hidden = true; $("voice").hidden = true; $("again").hidden = false;
+  $("text").placeholder = "Pregúntame lo que quieras: qué es un puesto, cómo se llega…";
+  showCaminos();
 }
 
 async function answer() {
   const t = $("text").value.trim();
   if (!t) return;
+  dropRecording();
   $("text").value = "";
+  if (phase === "explore") return ask(t);
   history.push({ role: "seeker", text: t }); add("seeker", t);
   await turn();
 }
 
 function setBusy(busy, finished = false) {
+  if (busy || finished) dropRecording();
   $("send").disabled = busy || finished; $("text").disabled = busy || finished;
   $("mic").disabled = busy || finished || !SR;
 }
 
 async function showCaminos() {
+  const wait = add("agent", "Déjame buscar a gente que empezó donde estás tú…"); wait.classList.add("typing");
   let its;
-  try { its = await post("/api/caminos", { intake }); } catch (e) { return fail(e); }
-  $("caminos").hidden = false;
-  $("cards").innerHTML = its.length ? its.map((it, i) => `
+  try { its = await post("/api/caminos", { intake }); }
+  catch (e) { wait.classList.remove("typing"); wait.textContent = "No he podido buscar tus caminos ahora mismo (" + e.message + "). Pulsa «Ver mis caminos» para reintentarlo."; $("routesNow").hidden = false; return; }
+  wait.classList.remove("typing");
+  wait.textContent = its.length
+    ? `He encontrado ${its.length === 1 ? "un camino" : its.length + " caminos"} de gente que empezó donde estás tú. Cada persona llegó a su manera. Pulsa un camino y te digo con quién hablar; si un puesto no te suena, pulsa sobre él o pregúntame.`
+    : "Todavía no he encontrado a nadie que saliera de donde estás tú. Cuéntame más o pregúntame lo que quieras.";
+  if (!its.length) return;
+  shownRoutes = its;
+  const block = addRich(`<div class="cards">${its.map((it, i) => `
     <div class="card" data-i="${i}">
       <div class="route-head">
         <span class="node from"><small>Desde, como tú</small>${esc(intake.currentRole || "tu puesto")}</span>
@@ -286,32 +330,67 @@ async function showCaminos() {
       </ul>
       ${it.count > (it.paths || []).length ? `<div class="k">y ${it.count - it.paths.length} más</div>` : ""}
       <div class="k" style="margin-top:6px">Mediana: ${it.medianYearsToMove} años de transición · ${it.directJumps} de ${it.count} sin pasos intermedios · ${it.recentCount} en los últimos 3 años. Pulsa para ver con quién hablar.</div>
-    </div>`).join("") : '<p class="note">Nadie del pool salió todavía de donde estás tú.</p>';
-  shownRoutes = its;
-  $("guideSugg").innerHTML = [...new Set(its.flatMap((it) => (it.paths || []).flatMap((p) => p.steps.slice(1))))].slice(0, 3)
-    .map((t) => `<button data-ask="${esc(t)}">¿Qué es ${esc(t)}?</button>`).join("");
-  document.querySelectorAll(".card").forEach((c) => c.onclick = (e) => {
-    if (e.target.closest("[data-ask]")) return; // a job chip asks the guide instead
-    document.querySelectorAll(".card").forEach((x) => x.classList.remove("sel"));
+    </div>`).join("")}</div>`);
+  block.querySelectorAll(".card").forEach((c) => c.onclick = (e) => {
+    if (e.target.closest("[data-ask]")) return; // a job chip is a question to the agent instead
+    block.querySelectorAll(".card").forEach((x) => x.classList.remove("sel"));
     c.classList.add("sel"); chosen = its[Number(c.dataset.i)]; showMentors();
   });
-  $("caminos").scrollIntoView({ behavior: "smooth" });
 }
 
+let pending = false; // one agent request at a time from cards and chips
 async function showMentors() {
-  if (!chosen) return;
-  $("mentores").hidden = false;
-  $("mentoresTitle").textContent = `Con quién hablar para llegar a ${chosen.destination}`;
-  $("mentorList").innerHTML = '<p class="note">Buscando…</p>';
+  if (!chosen || pending) return;
+  pending = true;
+  try { await mentorsFor(chosen); } finally { pending = false; }
+}
+async function mentorsFor(chosen) {
+  add("seeker", `Me interesa ${chosen.destination}. ¿Con quién puedo hablar?`);
+  const wait = add("agent", "Busco quién te lo puede contar mejor…"); wait.classList.add("typing");
   let ms;
-  try { ms = await post("/api/mentors", { intake, destination: chosen.destination, bridge: chosen.bridge?.title, claude: $("useClaude").checked }); }
-  catch (e) { $("mentorList").innerHTML = ""; return fail(e); }
-  $("mentorList").innerHTML = ms.map((m) => `
+  try { ms = await post("/api/mentors", { intake, destination: chosen.destination, bridge: chosen.bridge?.title, claude: true }); }
+  catch (e) { wait.classList.remove("typing"); wait.textContent = "No he podido buscar mentores ahora mismo (" + e.message + "). Vuelve a pulsar el camino."; return; }
+  wait.classList.remove("typing");
+  wait.textContent = ms.length ? `Para llegar a ${chosen.destination}, estas personas hicieron un camino parecido al que buscas:` : `Ahora mismo no hay nadie disponible para hablar de ${chosen.destination}.`;
+  if (!ms.length) return;
+  const block = addRich(ms.map((m, i) => `
     <div class="mentor">
-      <b>${esc(m.firstName)}</b> <span class="k">llegó hace ${m.yearsSinceArrival} años · orden: ${m.rankedBy === "claude" ? "Claude" : "reglas"}</span>
+      <b>${esc(m.firstName)}</b> <span class="k">llegó hace ${m.yearsSinceArrival} años${m.now ? " · hoy en " + esc(m.now) : ""}</span>
       <div class="path">${m.path.map(esc).join(" → ")}</div>
-      <ul class="reasons">${m.reasons.map((r) => `<li>${esc(r.text)} <code>${esc(r.field)}</code></li>`).join("")}</ul>
-    </div>`).join("") || '<p class="note">No hay mentores disponibles para este camino.</p>';
+      <ul class="reasons">${m.reasons.map((r) => `<li title="Dato del perfil: ${esc(r.field)}">${esc(r.text)}</li>`).join("")}</ul>
+      <button type="button" class="ask-intro" data-i="${i}">Pedirle una charla</button>
+    </div>`).join(""));
+  const dest = chosen;
+  block.querySelectorAll(".ask-intro").forEach((b) => b.onclick = async () => {
+    if (pending) return;
+    pending = true;
+    try { await draftFor(ms[Number(b.dataset.i)], dest); } finally { pending = false; }
+  });
+}
+
+// Step 4 of IDEA.md: the agent writes to the mentor in the seeker's name. Here it is only a draft:
+// nothing is sent. The question box is the seeker's own words, carried as is.
+async function draftFor(m, dest) {
+  add("seeker", `Quiero hablar con ${m.firstName}.`);
+  const wait = add("agent", `Preparo el email para ${m.firstName}…`); wait.classList.add("typing");
+  let d;
+  try { d = await post("/api/draft", { intake, destination: dest.destination, bridge: dest.bridge?.title, mentorId: m.id, reasons: m.reasons }); }
+  catch (e) { wait.classList.remove("typing"); wait.textContent = "No he podido preparar el email ahora mismo (" + e.message + "). Vuelve a pulsar «Pedirle una charla»."; return; }
+  wait.classList.remove("typing");
+  wait.textContent = d.question
+    ? `Este es el email que le escribiría a ${d.to || "esta persona"}. Tu pregunta va tal cual la dijiste; puedes cambiarla aquí.`
+    : `Este es el email que le escribiría a ${d.to || "esta persona"}. Falta tu pregunta: escríbela con tus palabras, le llegará tal cual.`;
+  const card = addRich(`
+    <div class="draft">
+      <div class="k">Borrador · no se envía todavía</div>
+      <div class="subject"><span class="k">Asunto:</span> ${esc(d.subject)}</div>
+      <div class="body">${esc(d.top)}</div>
+      <label class="k" for="q-${m.id}">Su pregunta para ti, tal cual la escribió:</label>
+      <textarea id="q-${m.id}" rows="3" maxlength="500" placeholder="¿Qué te gustaría preguntarle?">${esc(d.question)}</textarea>
+      <div class="body">${esc(d.bottom)}</div>
+      <button type="button" class="primary" disabled title="En esta demo no se envía nada">Enviar (aún no disponible)</button>
+    </div>`);
+  card.querySelector("textarea").oninput = (e) => { intake.question = e.target.value; };
 }
 
 // Natural voice: ElevenLabs Agents runs the call (listening, turn-taking, interruptions, voice);
@@ -340,7 +419,7 @@ async function syncVoice(end = false) {
   await syncing; syncing = null;
 }
 async function startVoice() {
-  $("voice").hidden = true; $("start").hidden = true; setBusy(true);
+  $("voice").hidden = true; $("start").hidden = true; $("routesNow").hidden = true; setBusy(true);
   voiceLive = true; finishing = false; endPending = false;
   $("mode").textContent = "Conectando… (el navegador te pedirá el micrófono)";
   try {
@@ -373,50 +452,51 @@ async function startVoice() {
       onError: (m) => fail(new Error(String(m))),
     });
     if (voiceLive) $("end").hidden = false; else conv = null; // it may have dropped while connecting
-  } catch (e) { voiceLive = false; fail(e); $("voice").hidden = false; $("start").hidden = false; setBusy(false); }
+  } catch (e) { voiceLive = false; fail(e); $("voice").hidden = false; $("start").hidden = false; $("routesNow").hidden = !intake; setBusy(false); }
 }
 async function finishVoice() {
   if (!voiceLive || finishing) return;
   finishing = true; voiceLive = false; conv = null; $("end").hidden = true;
   $("mode").textContent = "Conversación terminada. Preparando tus caminos…";
   await syncVoice(true);
-  setBusy(true, true); $("again").hidden = false;
-  if (history.some((t) => t.role === "seeker")) showCaminos();
-  else $("mode").textContent = "La llamada se cortó antes de empezar. Pulsa «Nueva conversación» para volver a intentarlo.";
+  if (history.some((t) => t.role === "seeker")) explore();
+  else $("again").hidden = false, $("mode").textContent = "La llamada se cortó antes de empezar. Pulsa «Nueva conversación» para volver a intentarlo.";
 }
 $("voice").onclick = startVoice;
 
-// Side guide
+// Questions to the agent after the interview (same agent, same chat).
 let shownRoutes = [], guideHistory = [];
-const openGuide = () => { $("guide").classList.add("open"); $("guideText").focus(); };
 async function ask(q) {
-  q = q.trim(); if (!q) return;
-  openGuide();
-  const log = $("guideLog");
-  const qd = document.createElement("div"); qd.className = "q"; qd.textContent = q; log.appendChild(qd);
-  const ad = document.createElement("div"); ad.className = "a"; ad.textContent = "…"; log.appendChild(ad); ad.scrollIntoView({ block: "nearest" });
+  q = q.trim(); if (!q || pending) return;
+  pending = true;
+  add("seeker", q);
+  const ad = add("agent", "…"); ad.classList.add("typing");
+  setBusy(true);
   try {
     const routes = shownRoutes.map((it) => ({ destination: it.destination, paths: (it.paths || []).map((p) => ({ steps: p.steps })) }));
-    const r = await post("/api/ask", { question: q, history: guideHistory.slice(-20), intake, routes });
+    const r = await post("/api/ask", { question: q, history: guideHistory.slice(-20), intake, routes, sessionId });
     ad.textContent = r.answer;
     guideHistory.push({ role: "user", text: q }, { role: "guide", text: r.answer });
   } catch (e) { ad.textContent = "No he podido responder: " + e.message; }
+  ad.classList.remove("typing"); pending = false; setBusy(false); $("text").focus();
   ad.scrollIntoView({ block: "nearest" });
 }
 document.addEventListener("click", (e) => {
   const el = e.target.closest("[data-ask]");
-  if (el) { e.preventDefault(); ask(el.closest(".sugg") ? el.textContent : `¿Qué es «${el.dataset.ask}»? ¿Cómo se llega ahí desde donde estoy?`); }
+  if (el && phase === "explore") { e.preventDefault(); ask(`¿Qué es «${el.dataset.ask}»? ¿Cómo se llega ahí desde donde estoy?`); }
 });
-$("guideBtn").onclick = openGuide;
-$("guideClose").onclick = () => $("guide").classList.remove("open");
-$("guideForm").onsubmit = (e) => { e.preventDefault(); const q = $("guideText").value; $("guideText").value = ""; ask(q); };
+$("profileBtn").onclick = () => {
+  const open = $("profile").hidden; $("profile").hidden = !open; $("profileBtn").setAttribute("aria-expanded", String(open));
+};
+$("routesNow").onclick = () => { add("seeker", "Enséñame mis caminos"); explore(); };
 
 $("start").onclick = () => { $("start").hidden = true; turn(); };
 $("end").onclick = () => { if (conv) return conv.endSession(); endNow = true; $("end").hidden = true; turn(); };
 $("again").onclick = () => {
-  sessionId = crypto.randomUUID(); history = []; endNow = false; chosen = null;
-  $("chat").innerHTML = ""; $("again").hidden = true; $("caminos").hidden = true; $("mentores").hidden = true;
-  loadSeeker().then(() => { if (voiceOn) { $("voice").hidden = false; setBusy(false); } else turn(); });
+  dropRecording();
+  sessionId = crypto.randomUUID(); history = []; endNow = false; chosen = null; phase = "interview"; shownRoutes = []; guideHistory = [];
+  $("chat").innerHTML = ""; $("again").hidden = true; $("text").placeholder = "Escribe aquí";
+  loadSeeker().then(() => { $("routesNow").hidden = true; if (voiceOn) { $("voice").hidden = false; setBusy(false); } else turn(); });
 };
 let voiceOn = false;
 async function loadSeeker() {
@@ -424,21 +504,21 @@ async function loadSeeker() {
     const f = await post("/api/seeker", {});
     const n = f.sessions.filter((s) => s.turns > 1).length;
     voiceOn = !!f.voice; $("voice").hidden = !voiceOn || history.length > 0;
-    if (n) { showProfile(f.profile); intake = f.profile; $("start").textContent = "Seguir hablando"; }
-    $("sessions").textContent = n ? `Has hablado ${n} ${n === 1 ? "vez" : "veces"} con el agente. Se acuerda de lo que le contaste.` : "";
+    if (n) { showProfile(f.profile); intake = f.profile; $("start").textContent = "Seguir hablando"; $("routesNow").hidden = false; }
+    if (!$("chat").children.length) add("agent", n
+      ? `Hola de nuevo. Hemos hablado ${n} ${n === 1 ? "vez" : "veces"} y me acuerdo de lo que me contaste. ¿Seguimos hablando, o prefieres ver ya tus caminos?`
+      : "Hola, soy tu agente de Routes. Te haré unas preguntas, sin prisa, para conocerte. Después te enseño los caminos reales de gente que empezó donde estás tú, y con quién hablar. Puedes preguntarme cualquier duda por el camino.");
   } catch (e) { fail(e); }
 }
 $("send").onclick = answer;
 $("text").onkeydown = (e) => { if (e.key === "Enter") answer(); };
 $("mic").onclick = listen;
-$("useClaude").onchange = showMentors;
 if (!SR) $("mode").textContent = "Este navegador no reconoce voz: escribe las respuestas.";
 
 // --- Entry screen: Google Sign In (GIS) when the server has GOOGLE_CLIENT_ID, demo mode otherwise ---
 function enterInterview() {
   const first = (auth.account.name || auth.account.email || "").split(" ")[0];
-  $("avatar").textContent = auth.account.demo ? "D" : (first[0] || "?").toUpperCase();
-  $("whoText").textContent = auth.account.demo ? "Modo demo · sin cuenta de Google" : `Hola, ${first} · ${auth.account.email}`;
+  $("whoText").textContent = auth.account.demo ? "Modo demo · sin cuenta de Google" : `${first} · ${auth.account.email}`;
   $("entry").hidden = true; document.querySelector("main").hidden = false;
   loadSeeker();
   $("start").focus();
@@ -458,6 +538,7 @@ async function signIn(url, data) {
 }
 // Sign out (or an expired session): forget the token and reload to a clean entry screen.
 function signOut(msg) {
+  dropRecording();
   auth = null; store.set("caminos.auth", null);
   try { msg ? sessionStorage.setItem("caminos.msg", msg) : sessionStorage.removeItem("caminos.msg"); } catch {}
   if (window.google?.accounts?.id) google.accounts.id.disableAutoSelect();

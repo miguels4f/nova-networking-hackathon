@@ -24,7 +24,7 @@ export function fieldValue(m: Mentor, field: string): string | undefined {
     const v = stage[st[2] as keyof typeof stage];
     return v === null ? "hoy" : String(v);
   }
-  if (["education", "city", "canHelpWith", "inboundPerMonth"].includes(field)) {
+  if (["education", "city", "canHelpWith", "inboundPerMonth", "story", "answersWhen"].includes(field)) {
     const v = m[field as keyof Mentor];
     return v == null ? undefined : String(v);
   }
@@ -39,6 +39,8 @@ export function reasonIsGrounded(m: Mentor, r: Reason): boolean {
 }
 
 const SATURATION: Record<string, number> = { "Más de 50": -2, "21-50": -1 };
+// Kit P25 answers that say they reply to people changing careers or starting out.
+const ANSWERS_CHANGERS = /otra profesi|recicl|empezando|que empieza|quiere cambiar|cambiar de|reconvers|junior|estudiante|primer trabajo/i;
 
 export function available(m: Mentor): boolean {
   if (m.optedOut) return false;
@@ -106,10 +108,18 @@ export function scoreMentor(seeker: Seeker, m: Mentor, opts: MatchOptions): Matc
     });
   }
 
-  // Can help with what the seeker asks (a cheap word check; Claude does the real reading).
-  if (seeker.question && m.canHelpWith && overlap(seeker.question, m.canHelpWith) >= 0.25) {
+  // Can help with what the seeker asks or worries about (a cheap word check; Claude does the real reading).
+  const asks = [seeker.question, seeker.about].filter(Boolean).join(" ");
+  if (asks && m.canHelpWith && overlap(asks, m.canHelpWith) >= 0.25) {
     score += 1;
     reasons.push({ text: `Dice que puede ayudar con: ${m.canHelpWith}`, field: "canHelpWith", value: m.canHelpWith });
+  }
+
+  // Says they answer people who are changing careers or starting out: the seeker is one of them.
+  const hook = m.answersWhen ? ANSWERS_CHANGERS.exec(m.answersWhen) : null;
+  if (hook) {
+    score += 1;
+    reasons.push({ text: `Contesta a quien está cambiando o empezando: «${m.answersWhen}»`, field: "answersWhen", value: m.answersWhen! });
   }
 
   if (seeker.city && m.city && normalize(seeker.city) === normalize(m.city)) {

@@ -1,5 +1,6 @@
 // Demo server: npm run dev -> http://localhost:5173
 // Serves web/index.html and the JSON routes below. No framework: node:http only.
+//   GET  /comunidad/            -> Javi's community prototype (community/, static, fictional data, no sign-in)
 //   GET  /api/config                                              -> { googleClientId } ("" = demo mode)
 //   POST /api/auth/google { credential }                          -> { token, account } (ID token checked with Google)
 //   POST /api/auth/demo   { demoId? }                             -> { token, account } (demo mode)
@@ -8,6 +9,7 @@
 //   POST /api/turn     { seekerId, sessionId, history, end? }    -> next line + revised profile (saved)
 //   POST /api/caminos  { intake: Intake }                         -> destinations (itineraries)
 //   POST /api/mentors  { intake, destination, bridge?, claude? }  -> mentors with grounded reasons
+//   POST /api/draft    { intake, destination, bridge?, mentorId, reasons? } -> intro email draft (nothing is sent)
 //   POST /api/ask      { question, history?, intake?, routes? }  -> side guide answer about careers
 //   POST /api/voice/start { seekerId }                           -> signed URL for an ElevenLabs voice call
 //   POST /api/voice/turns { seekerId, sessionId, history, end? } -> transcript saved + profile extracted
@@ -15,19 +17,25 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { discover, kitMentors, kitProfile, matchMentors } from "./index";
+import { discover, kitMentors, kitProfile, matchMentors, scoreMentor } from "./index";
 import { appMentors, displayName, handleMentor, warmMentors } from "../../pool/src/index";
-import { askGuide, extractProfile, interviewTurn } from "./claude";
+import { composeIntro, groundedReasons, introPayload, templateWhy } from "./intro";
+import { askGuide, draftIntroWhy, extractProfile, interviewTurn } from "./claude";
+import { demoAccount, issueSession, readSession, verifyGoogleToken } from "./auth";
 import { explainTerm } from "./glossary";
 import { dynamicVariables, signedUrl, voiceReady } from "./voice";
-import { demoAccount, issueSession, readSession, verifyGoogleToken } from "./auth";
-import { loadSeeker, mergeProfile, recordTurn, saveSeeker, scriptTurn, toSeeker, validId, type Intake, type Turn } from "./interview";
+import { asidesText, mergeProfile, recordAside, recordTurn, scriptTurn, toSeeker, validId, type Intake, type Turn } from "./interview";
+import { getSeeker, putSeeker, storeKind } from "./store";
 import { years } from "./text";
 import { jobFit } from "./workstyle";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const envFile = path.resolve(here, "../../.env.local");
 if (fs.existsSync(envFile)) process.loadEnvFile(envFile);
+
+// Javi's community prototype is plain static files in ../community; /comunidad/ serves them.
+const communityDir = path.resolve(here, "../../community");
+const MIME: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".jpg": "image/jpeg", ".png": "image/png" };
 
 const PORT = Number(process.env.PORT ?? 5173);
 const HOST = process.env.HOST ?? (process.env.RAILWAY_ENVIRONMENT ? "0.0.0.0" : "127.0.0.1");
@@ -54,12 +62,9 @@ const hasKey = !!(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TO
 class BadRequest extends Error {}
 class Unauthorized extends Error {}
 
-// Routes that read or write one seeker's interview: they need a session token.
-const SEEKER_ROUTES = ["/api/seeker", "/api/turn", "/api/voice/start", "/api/voice/turns"];
-
 function check(b: any, path: string) {
   if (path.startsWith("/api/auth/")) return; // the auth module checks its own input
-  if (SEEKER_ROUTES.includes(path)) {
+  if (["/api/seeker", "/api/turn", "/api/voice/start", "/api/voice/turns"].includes(path)) {
     if (!validId(b?.seekerId)) throw new BadRequest("seekerId is required");
   }
   if (path === "/api/seeker" || path === "/api/voice/start") return;
@@ -69,6 +74,7 @@ function check(b: any, path: string) {
     if (!Array.isArray(h) || h.length > 20 || !h.every((t: any) => (t?.role === "user" || t?.role === "guide") && typeof t.text === "string" && t.text.length <= 3000))
       throw new BadRequest("history must be up to 20 {role, text} turns");
     if (b.routes !== undefined && (!Array.isArray(b.routes) || JSON.stringify(b.routes).length > 20000)) throw new BadRequest("routes too large");
+    if (b.seekerId !== undefined && (!validId(b.seekerId) || !validId(b.sessionId))) throw new BadRequest("seekerId and sessionId must be valid ids");
     return;
   }
   if (path === "/api/turn" || path === "/api/voice/turns") {
@@ -79,7 +85,16 @@ function check(b: any, path: string) {
       throw new BadRequest(`history must be a list of up to ${max} {role, text} turns`);
   } else {
     if (!b?.intake || typeof b.intake !== "object") throw new BadRequest("intake is required");
-    if (path === "/api/mentors" && typeof b.destination !== "string") throw new BadRequest("destination is required");
+    if ((path === "/api/mentors" || path === "/api/draft") && typeof b.destination !== "string") throw new BadRequest("destination is required");
+    // Whether the mentor exists is checked by the route, against the pool or the kit (async).
+    if (path === "/api/draft" && (typeof b.mentorId !== "string" || !b.mentorId || b.mentorId.length > 191)) throw new BadRequest("mentorId is required");
+    if (path === "/api/mentors" || path === "/api/draft") {
+      const i = b.intake;
+      const strings = ["currentRole", "sector", "education", "city", "likes", "dislikes", "motivation", "worries", "constraints", "destinationHint", "question"];
+      if (strings.some((k) => i[k] !== undefined && typeof i[k] !== "string")) throw new BadRequest("intake fields must be text");
+      if ((i.insights !== undefined && !Array.isArray(i.insights)) || (i.avoidSectors !== undefined && !Array.isArray(i.avoidSectors))) throw new BadRequest("intake lists must be lists");
+      if (b.bridge !== undefined && b.bridge !== null && typeof b.bridge !== "string") throw new BadRequest("bridge must be text");
+    }
   }
 }
 
@@ -108,19 +123,21 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
     return { token: issueSession(account.seekerId), account };
   },
   "/api/auth/demo": async ({ demoId }) => {
+    // With Google sign-in configured, demo accounts would let anyone mint a session and spend credits.
+    if (googleClientId && process.env.ALLOW_DEMO !== "1") throw new Unauthorized("demo sign-in is off");
     const account = demoAccount(demoId);
     return { token: issueSession(account.seekerId), account };
   },
 
   // Earlier sessions and the profile they built, so the page can greet a returning seeker.
   "/api/seeker": async ({ seekerId }: { seekerId: string }) => {
-    const f = loadSeeker(seekerId);
+    const f = await getSeeker(seekerId);
     return { voice: voiceReady(), profile: f.profile, sessions: f.sessions.map((s) => ({ id: s.id, startedAt: s.startedAt, turns: s.turns.length, done: s.done })) };
   },
 
   // One interview turn. The session is saved after every turn, so nothing is lost if the tab closes.
   "/api/turn": async ({ seekerId, sessionId, history, end }: { seekerId: string; sessionId: string; history: Turn[]; end?: boolean }) => {
-    const f = loadSeeker(seekerId);
+    const f = await getSeeker(seekerId);
     const earlier = f.sessions.filter((s) => s.id !== sessionId && s.turns.length > 1);
     // The profile before this session: kept on the first turn of the session, so a re-run of the
     // same session revises from the same starting point.
@@ -129,7 +146,7 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
     let mode = "script";
     if (hasKey) {
       try {
-        r = await interviewTurn(history, sectors, { profile: prior, sessions: earlier.length, lastSeen: earlier.at(-1)?.updatedAt.slice(0, 10) }, !!end);
+        r = await interviewTurn(history, sectors, { profile: prior, sessions: earlier.length, lastSeen: earlier.at(-1)?.updatedAt.slice(0, 10), asides: asidesText(f) }, !!end);
         mode = "claude";
       } catch (err) {
         console.warn(`[caminos] interview via Claude failed, using the script: ${(err as Error).message}`);
@@ -139,7 +156,7 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
     const turns: Turn[] = [...history, { role: "agent", text: r.reply }];
     // Merge over the profile from before this session, so a field the model leaves empty keeps its value.
     const profile = mergeProfile(prior, r.intake);
-    saveSeeker(recordTurn(f, sessionId, turns, profile, r.done, prior));
+    await putSeeker(recordTurn(f, sessionId, turns, profile, r.done, prior));
     r = { ...r, intake: profile };
     return { ...r, mode, session: earlier.length + 1 };
   },
@@ -148,46 +165,57 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
   // browser-voice interview above.
   "/api/voice/start": async ({ seekerId }: { seekerId: string }) => {
     if (!voiceReady()) return { ready: false };
-    return { ready: true, signedUrl: await signedUrl(), dynamicVariables: dynamicVariables(loadSeeker(seekerId)) };
+    return { ready: true, signedUrl: await signedUrl(), dynamicVariables: dynamicVariables(await getSeeker(seekerId)) };
   },
 
   // The voice conversation runs in ElevenLabs; the page sends us the transcript after each agent
   // turn and we extract the profile apart, so the talking never waits for it.
   "/api/voice/turns": async ({ seekerId, sessionId, history, end }: { seekerId: string; sessionId: string; history: Turn[]; end?: boolean }) => {
-    const f = loadSeeker(seekerId);
+    const f = await getSeeker(seekerId);
     const prior = f.sessions.find((s) => s.id === sessionId)?.priorProfile ?? f.profile;
     let profile = prior;
     let mode = "sin perfil (falta la key de Claude)";
     if (hasKey && history.some((t) => t.role === "seeker")) {
       try {
-        profile = mergeProfile(prior, await extractProfile(history, sectors, prior));
+        profile = mergeProfile(prior, await extractProfile(history, sectors, prior, asidesText(f)));
         mode = "claude";
       } catch (err) {
         console.warn(`[caminos] profile extraction failed: ${(err as Error).message}`);
         mode = "error al extraer el perfil";
       }
     }
-    saveSeeker(recordTurn(f, sessionId, history, profile, !!end, prior));
+    await putSeeker(recordTurn(f, sessionId, history, profile, !!end, prior));
     return { intake: profile, mode };
   },
 
   // Side guide: questions about careers ("¿qué es un BDR?"). Claude with the seeker's profile and
   // the routes on screen as context; without Claude, a small glossary.
-  "/api/ask": async ({ question, history = [], intake, routes = [] }) => {
-    const p: Partial<Intake> = intake ?? {};
+  // Same agent as the interview: with a seekerId it reads the interview so far and earlier
+  // side-panel questions from the seeker's file, and saves this exchange there for the interview.
+  "/api/ask": async ({ question, history = [], intake, routes = [], seekerId, sessionId }) => {
+    const f = seekerId ? await getSeeker(seekerId) : null;
+    const p: Partial<Intake> = f && f.sessions.length ? f.profile : (intake ?? {});
+    const talk = f?.sessions.find((x) => x.id === sessionId)?.turns ?? f?.sessions.at(-1)?.turns ?? [];
+    if (f) history = (f.asides ?? []).slice(-10).flatMap((x) => [{ role: "user", text: x.q }, { role: "guide", text: x.a }]);
     const context = [
-      `Su puesto hoy: ${p.currentRole || "no lo sabemos"}. Le gusta: ${p.likes || "-"}. No le gusta: ${p.dislikes || "-"}.`,
+      `Perfil: ${JSON.stringify({ hoy: p.currentRole, leGusta: p.likes, noLeGusta: p.dislikes, quiereCambiar: p.motivation, leFrena: p.worries, ideas: p.insights })}`,
+      talk.length ? `Vuestra entrevista (últimos turnos):\n${talk.slice(-16).map((t) => `${t.role === "agent" ? "Tú" : "Persona"}: ${t.text}`).join("\n")}` : "Todavía no habéis hecho la entrevista.",
       ...routes.slice(0, 8).map((r: any) => `Destino ${String(r.destination)}: ${(r.paths ?? []).slice(0, 6).map((x: any) => (x.steps ?? []).map(String).join(" → ")).join(" | ")}`),
     ].join("\n");
     if (hasKey) {
       try {
-        return { answer: await askGuide(question.trim(), history, context), mode: "claude" };
+        const answer = await askGuide(question.trim(), history, context);
+        // Re-read: an interview turn may have been saved while Claude was answering.
+        if (f) await putSeeker(recordAside(await getSeeker(f.id), sessionId, question.trim(), answer));
+        return { answer, mode: "claude" };
       } catch (err) {
         console.warn(`[caminos] guide via Claude failed, using the glossary: ${(err as Error).message}`);
       }
     }
+    const known = explainTerm(question);
+    if (f && known) await putSeeker(recordAside(f, sessionId, question.trim(), known));
     return {
-      answer: explainTerm(question) ?? "Ahora mismo solo puedo explicarte los puestos y siglas que salen en las rutas (BDR, SDR, Account executive, Product owner, KYC…). Prueba a pulsar uno.",
+      answer: known ?? "Ahora mismo solo puedo explicarte los puestos y siglas que salen en las rutas (BDR, SDR, Account executive, Product owner, KYC…). Prueba a pulsar uno.",
       mode: "glosario",
     };
   },
@@ -236,10 +264,31 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
       id: m.mentorId,
       firstName: await firstNameOf(m.mentorId), // invented name from the synthetic kit, or the pool's displayName
       path: [m.story.origin, ...m.story.bridges, m.story.current].map((s) => s.title),
+      now: m.story.current.companyKind,
       yearsSinceArrival: years(m.story.monthsSinceArrival),
       reasons: m.reasons,
       rankedBy: m.rankedBy,
     })));
+  },
+
+  // Intro email to one mentor, as a draft in the chat. The seeker's question goes in verbatim.
+  "/api/draft": async ({ intake, destination, bridge, mentorId, reasons }) => {
+    const seeker = toSeeker(intake);
+    const mentor = (await mentorPool()).find((m) => m.id === mentorId);
+    if (!mentor) throw new BadRequest("this mentor is no longer available");
+    const match = scoreMentor(seeker, mentor, { destination, bridge });
+    if (!match) throw new BadRequest("this mentor does not match this destination");
+    const who = { role: intake.currentRole || seeker.origin.title || seeker.origin.area || "alguien que quiere cambiar", city: intake.city || undefined, destination };
+    const why = groundedReasons(mentor, reasons, match.reasons);
+    let text = templateWhy(match, destination, who.role);
+    let by: "claude" | "template" = "template";
+    if (hasKey) {
+      try { text = await draftIntroWhy(introPayload({ ...who, motivation: String(intake.motivation ?? "") }, mentor, match, why)); by = "claude"; }
+      catch (err) { console.warn(`[caminos] intro draft via Claude failed, using the template: ${(err as Error).message}`); }
+    }
+    // The greeting carries only a name the seeker may see (kit or a mentor who signed up); otherwise none.
+    const shown = await firstNameOf(mentorId);
+    return composeIntro(shown === NEUTRAL_NAME ? "" : shown, who, text, String(intake.question ?? ""), by);
   },
 };
 
@@ -250,6 +299,17 @@ http
       if (req.method === "GET" && (req.url === "/" || req.url === "/index.html")) {
         return send(res, 200, fs.readFileSync(path.resolve(here, "../web/index.html"), "utf8"), "text/html; charset=utf-8");
       }
+      if (req.method === "GET" && req.url === "/comunidad") { res.writeHead(301, { location: "/comunidad/" }); return res.end(); }
+      if (req.method === "GET" && req.url!.startsWith("/comunidad/")) {
+        let rel: string;
+        try { rel = decodeURIComponent(req.url!.split("?")[0].slice("/comunidad".length)).replace(/^\/+/, "") || "index.html"; }
+        catch { return send(res, 404, { error: "not found" }); }
+        const file = path.resolve(communityDir, rel);
+        const type = MIME[path.extname(file)];
+        if (!file.startsWith(communityDir + path.sep) || !type || !fs.statSync(file, { throwIfNoEntry: false })?.isFile()) return send(res, 404, { error: "not found" });
+        res.writeHead(200, { "content-type": type });
+        return res.end(fs.readFileSync(file));
+      }
       if (req.method === "GET" && req.url === "/vendor/elevenlabs-client.js") {
         const lib = path.resolve(here, "../node_modules/@elevenlabs/client/dist/lib.iife.js");
         return send(res, 200, fs.readFileSync(lib, "utf8"), "text/javascript; charset=utf-8");
@@ -259,10 +319,15 @@ http
       if (!route) return send(res, 404, { error: "not found" });
       const b = await body(req);
       // The interview is per signed-in seeker: the id comes from the session token, not the body.
-      if (SEEKER_ROUTES.includes(req.url ?? "")) {
+      // Every route but sign-in needs a session: the app is public on Railway and the routes spend
+      // Claude credits. The seeker id always comes from the session token, never from the body.
+      if (!req.url!.startsWith("/api/auth/")) {
         const seekerId = readSession(req.headers.authorization?.replace(/^Bearer /, ""));
         if (!seekerId) throw new Unauthorized("sign in first");
-        b.seekerId = seekerId;
+        const seekerRoutes = ["/api/seeker", "/api/turn", "/api/voice/start", "/api/voice/turns"];
+        // The side guide shares the interview's context only when the page asks for it (it sends a sessionId).
+        if (seekerRoutes.includes(req.url!) || (req.url === "/api/ask" && b.sessionId !== undefined)) b.seekerId = seekerId;
+        else delete b.seekerId;
       }
       check(b, req.url!);
       return send(res, 200, await route(b));
@@ -270,12 +335,12 @@ http
       if (err instanceof Unauthorized) return send(res, 401, { error: (err as Error).message });
       if (err instanceof BadRequest || err instanceof SyntaxError) return send(res, 400, { error: (err as Error).message });
       console.error(err);
-      return send(res, 500, { error: (err as Error).message });
+      return send(res, 500, { error: "server error" });
     }
   })
   // Laptops: localhost only (on the venue wifi anyone could otherwise spend our Claude credits).
   // Railway: all interfaces, so its proxy reaches the server (HOST overrides both).
   .listen(PORT, HOST, () => {
     if (process.env.DATABASE_URL) void warmMentors(); // the first seeker should not wait for the pool to load
-    console.log(`caminos on http://${HOST}:${PORT} (${hasKey ? "Claude on" : "no API key: fixed script, rules order"}; voz natural ${voiceReady() ? "on" : "off"}; ${googleClientId ? "Google sign-in on" : "no GOOGLE_CLIENT_ID: demo sign-in"})`);
+    console.log(`caminos on http://${HOST}:${PORT} (store: ${storeKind()}; ${hasKey ? "Claude on" : "no API key: fixed script, rules order"}; voz natural ${voiceReady() ? "on" : "off"}; ${googleClientId ? "Google sign-in on" : "no GOOGLE_CLIENT_ID: demo sign-in"})`);
   });

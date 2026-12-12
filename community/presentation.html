@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Community demo</title>
+  <style>
+    *{box-sizing:border-box}
+    body{margin:0;padding:16px;background:#edf1f8;font:15px -apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;color:#192a6b}
+    .demo{max-width:838px;margin:auto}
+    .toolbar,.roles{display:flex;align-items:center;justify-content:center;gap:6px;margin-bottom:12px}
+    button{display:inline-flex;gap:6px;align-items:center;justify-content:center;border:1px solid #d5deef;cursor:pointer;background:white;color:#192a6b;border-radius:22px;font:inherit;font-weight:600;letter-spacing:-.02em;min-height:42px;padding:0 16px}
+    button[aria-pressed=true]{color:white;border-color:#192a6b;background:#192a6b}
+    button[aria-pressed=true]:before{content:'';background:#ffb81c;width:7px;height:7px;border-radius:50%}
+    #restart{padding:0;width:42px;flex-shrink:0}
+    .phones{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+    iframe{width:100%;height:clamp(580px,calc(100dvh - 90px),866px);border:0;border-radius:30px;background:white;box-shadow:0 10px 24px #17295910,0 0 0 1px #192a6b15}
+    .roles{display:none}
+    @media(max-width:670px){
+      body{padding:6px;font-size:14px}
+      button{padding:0 12px}
+      .phones{display:block;max-width:415px;margin:auto}
+      .roles{display:flex}
+      .roles button{min-height:36px;font-size:13px}
+      iframe{display:none;height:clamp(510px,calc(100dvh - 123px),844px)}
+      iframe.active{display:block}
+    }
+    @media(max-width:345px){button{padding:0 8px;font-size:13px}.roles button{font-size:12px}}
+  body.career{background:#e8f3f1}.career button[aria-pressed=true]{background:#10564e;border-color:#10564e}.career button[aria-pressed=true]:before{background:#a2e8cd}@media(max-width:440px){.toolbar{gap:4px}.toolbar button{font-size:12px;padding:0 8px}#restart{width:34px}.toolbar button[aria-pressed=true]:before{display:none}}</style>
+</head>
+<body>
+  <div class="demo">
+    <div class="toolbar" aria-label="Demo scenario">
+      <button id="university" aria-pressed="true">Comillas</button>
+      <button id="uc3m" aria-pressed="false">UC3M</button>
+      <button id="career" aria-pressed="false">Career change</button>
+      <button id="restart" title="Restart both scenarios" aria-label="Restart both scenarios"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11a9 9 0 1 1 2 7M3 4v7h7"/></svg></button>
+    </div>
+    <div class="roles"><button aria-pressed="true">Álex</button><button aria-pressed="false">Lucía · Mentor</button></div>
+    <div class="phones"><iframe class="active" title="Member"></iframe><iframe title="Mentor"></iframe></div>
+  </div>
+  <script>
+    // The exported presentation runs two independent views on one in-memory demo.
+    const source=/*PHONE_SOURCE*/''
+    const phones=[...document.querySelectorAll('iframe')]
+    const scenarios=[document.querySelector('#university'),document.querySelector('#career'),document.querySelector('#uc3m')]
+    const roles=[...document.querySelectorAll('.roles button')]
+    let scenario=0,snapshot=null
+    function sync(index){
+      const code=scenario*10+(index===0?7:0)
+      phones[index].contentWindow.postMessage({type:'sync',code,snapshot},'*')
+    }
+    function showRole(index){
+      roles.forEach((b,i)=>{
+        b.setAttribute('aria-pressed',String(i===index))
+        phones[i].classList.toggle('active',i===index)
+      })
+    }
+    function select(index){
+      scenario=index
+      document.body.classList.toggle("career",index===1)
+      scenarios.forEach((b,i)=>b.setAttribute('aria-pressed',String(index===i)))
+      roles[0].textContent=['Álex','Paquita','Diego'][index]
+      roles[1].textContent=['Lucía','María','Elena'][index]+' · Mentor'
+      showRole(0)
+      phones.forEach((_,i)=>sync(i))
+    }
+    window.addEventListener('message',e=>{
+      const i=phones.findIndex(p=>p.contentWindow===e.source)
+      if(i<0)return
+      if(e.data?.type==='ready')sync(i)
+      if(e.data?.type==='activity'){
+        snapshot=e.data.worlds
+        sync(1-i)
+      }
+    })
+    scenarios.forEach((b,i)=>b.onclick=()=>select(i))
+    roles.forEach((b,i)=>b.onclick=()=>showRole(i))
+    const reset=document.querySelector('#restart')
+    let confirmTimer
+    const resetIcon=reset.innerHTML
+    reset.onclick=()=>{
+      if(!confirmTimer){
+        reset.innerHTML='Sure?'
+        reset.style.width='64px'
+        confirmTimer=setTimeout(restore,3000)
+        return
+      }
+      restore()
+      snapshot=null
+      showRole(0)
+      phones.forEach(p=>p.srcdoc=source)
+    }
+    function restore(){
+      clearTimeout(confirmTimer)
+      confirmTimer=null
+      reset.innerHTML=resetIcon
+      reset.style.width=''
+    }
+    phones.forEach(p=>p.srcdoc=source)
+  </script>
+</body>
+</html>

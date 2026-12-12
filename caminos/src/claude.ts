@@ -25,6 +25,8 @@ function profileForModel(m: Mentor) {
     education: m.education,
     city: m.city,
     canHelpWith: m.canHelpWith ?? "",
+    story: m.story ?? "",
+    answersWhen: m.answersWhen ?? "",
     stages: m.stages.map((st, i) => ({
       i,
       title: st.title,
@@ -72,11 +74,20 @@ type Ranking = { ranking: { mentorId: string; reasons: Reason[] }[] };
 
 const SYSTEM = `Ordenas mentores para una persona que quiere cambiar de trabajo. Cada mentor empezó donde está ella y hoy trabaja en el destino que ha elegido.
 
-Ordénalos de mejor a peor para una primera charla. Pesa sobre todo: que empezara en el mismo puesto que ella, que haya pasado por el puesto puente que eligió, que pueda responder a su pregunta concreta (lee sus puestos y en qué dice que puede ayudar) y que el salto sea reciente (1 a 3 años).
+Tienes de ella: su punto de partida, el destino, el puesto puente si eligió uno, su pregunta y "about": lo que la mueve, lo que la frena, lo que le gusta y sus límites, con sus palabras.
+Tienes de cada mentor: sus puestos con fechas, en qué dice que puede ayudar (canHelpWith), su trayectoria y cambios recientes contados por él (story) y qué le hace contestar a un desconocido (answersWhen).
 
-Para cada mentor, da de 1 a 3 motivos en español, cortos, dirigidos a ella («Empezó como tú en...»). Cada motivo cita un único campo del perfil:
-- field: "education", "city", "canHelpWith" o "stages[i].title|area|companyKind|from|to", con el índice i del perfil;
-- value: el texto exacto de ese campo, o un trozo literal de él.
+Ordénalos de mejor a peor para una primera charla, como lo haría alguien que conoce a los dos. Pesa, por este orden:
+1. Que su punto de partida se parezca de verdad al de ella: el mismo puesto o el mismo tipo de trabajo, no solo el sector.
+2. Que su historia responda a lo que a ella la mueve o la frena: el mismo miedo superado, el mismo límite (hijos, edad, ciudad, dinero, empezar de cero), la misma razón para cambiar.
+3. Que pueda responder a su pregunta concreta (sus puestos, canHelpWith, story).
+4. Que diga que contesta a gente como ella (answersWhen).
+5. Que haya pasado por el puesto puente elegido y que el salto sea reciente (1 a 3 años).
+Un mentor que solo coincide en el sector va detrás de uno cuya historia conecta con la de ella.
+
+Para cada mentor, da de 1 a 3 motivos en español, cortos y concretos, dirigidos a ella, que unan su caso con el del mentor («Como tú, temía empezar de cero: …», «Empezó como tú en…»). Cada motivo cita un único campo del perfil del mentor:
+- field: "education", "city", "canHelpWith", "story", "answersWhen" o "stages[i].title|area|companyKind|from|to", con el índice i del perfil;
+- value: un trozo literal de ese campo, copiado letra por letra (de "story", como mucho 15 palabras seguidas).
 No escribas motivos que no salgan de un campo: se borran. No inventes nada. Incluye a todos los mentores, cada uno una vez.`;
 
 function cacheKey(payload: unknown) {
@@ -125,6 +136,7 @@ export async function rerank(
       destination: opts.destination,
       bridge: opts.bridge ?? null,
       question: seeker.question ?? null,
+      about: seeker.about ?? null,
     },
     mentors: top.map((mt) => profileForModel(byId.get(mt.mentorId)!)),
   };
@@ -151,6 +163,53 @@ export async function rerank(
   return out;
 }
 
+
+// ---------------------------------------------------------------------------------------------
+// The intro email to a mentor (docs/IDEA.md, step 4). Claude writes only the subject and the
+// "why we're writing to you" paragraph; intro.ts puts the seeker's question in verbatim, so the
+// model can never reword it. Nothing is sent: the page shows the draft.
+
+const INTRO_SYSTEM = `Escribes, en nombre del agente de Routes, el párrafo central de un email a un profesional (el mentor) para pedirle una charla corta con una persona que quiere hacer un cambio de trabajo parecido al que él hizo.
+
+Te doy los datos de ella (punto de partida, destino y por qué quiere cambiar) y del mentor (sus puestos, su trayectoria, en qué puede ayudar), y los datos del perfil del mentor que tienen en común (sharedFacts).
+
+Devuelve:
+- subject: el asunto, corto y concreto, sin el nombre de nadie (p. ej. «De enfermera a la industria de la salud: ¿una charla de 20 minutos?»).
+- why: 2 o 3 frases, en primera persona del singular («te escribo a ti porque…») y dirigidas al mentor de tú, que expliquen por qué le escribo a él y qué tienen en común los dos. El saludo ya dice quién es ella y adónde quiere llegar: no lo repitas, empieza por lo que los une. Usa solo hechos de los datos, sin inventar. Habla de ella como «esta persona», sin nombre. No digas qué le va a preguntar ni qué le pide: su pregunta va justo después, tal cual.
+
+Reglas: no cuentes datos personales de ella que no hagan falta para la charla (salud, familia, dinero), aunque los tengas; basta con el punto de partida, el destino y el motivo del cambio. No incluyas su pregunta: va aparte, tal cual. Tono cálido y directo, sin halagos ni frases de marketing.`;
+
+const INTRO_SCHEMA = {
+  type: "object",
+  properties: { subject: { type: "string" }, why: { type: "string" } },
+  required: ["subject", "why"],
+  additionalProperties: false,
+} as const;
+
+/** Subject and "why you" paragraph of the intro email. Throws on any API problem; the caller falls back to the template. */
+export async function draftIntroWhy(payload: unknown): Promise<{ subject: string; why: string }> {
+  const key = crypto.createHash("sha256").update(JSON.stringify({ MODEL, INTRO_SYSTEM, payload })).digest("hex").slice(0, 16);
+  const file = path.join(CACHE_DIR, `intro-${key}.json`);
+  if (fs.existsSync(file)) {
+    try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch { /* a damaged cache file is a miss */ }
+  }
+  const client = new Anthropic();
+  const res = await client.beta.messages.create({
+    model: MODEL,
+    max_tokens: 4000,
+    betas: ["server-side-fallback-2026-07-01"],
+    fallbacks: "default",
+    output_config: { effort: "low", format: { type: "json_schema", schema: INTRO_SCHEMA } },
+    system: INTRO_SYSTEM,
+    messages: [{ role: "user", content: JSON.stringify(payload) }],
+  });
+  if (res.stop_reason !== "end_turn") throw new Error(`Claude stopped with ${res.stop_reason}`);
+  const out = JSON.parse(res.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("")) as { subject: string; why: string };
+  if (!out.subject?.trim() || !out.why?.trim()) throw new Error("empty draft");
+  fs.mkdirSync(CACHE_DIR, { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(out, null, 2));
+  return out;
+}
 
 // ---------------------------------------------------------------------------------------------
 // Intake interview (part 1 of docs/IDEA.md). One call per turn: Claude writes the next spoken line
@@ -185,6 +244,10 @@ Cómo conversas:
 Cuándo terminas:
 - No hay número fijo de preguntas. Termina (done = true) cuando la persona quiera terminar, o cuando ya entiendas su punto de partida, su personalidad laboral (ver arriba), lo que la mueve, lo que la frena, hacia dónde le tira y tenga una pregunta para alguien que ya hizo el cambio.
 - Al despedirte, resume en una o dos frases lo que te llevas y dile que le vas a enseñar caminos de gente que salió de donde está. Recuérdale que puede volver otro día a seguir hablando.
+
+Todo pasa en un solo chat contigo:
+- Si la persona te pregunta una duda en mitad de la entrevista (qué es un puesto, cómo se llega), respóndela en una o dos frases claras y vuelve a la entrevista con tu siguiente pregunta. No la trates como una respuesta suya sobre ella misma, pero sí como pista de lo que le interesa.
+- Si ves dudas que te hizo antes, úsalas: dicen qué le interesa o qué no entiende. Puedes retomarlas con naturalidad («antes me preguntabas por el puesto de BDR…»), sin repetir la explicación.
 
 Si hay sesiones anteriores (verás su perfil previo):
 - Empieza retomando: recuerda en una frase lo que te contó y pregunta qué ha cambiado o qué ha pensado desde entonces.
@@ -282,13 +345,13 @@ const EXTRACT_EFFORT = "low" as const;
  * Reads a (voice) conversation and returns the whole updated profile. Runs apart from the
  * conversation so the agent can keep talking; called after each agent turn and at the end.
  */
-export async function extractProfile(history: Turn[], sectors: string[], prior: Intake): Promise<Intake> {
+export async function extractProfile(history: Turn[], sectors: string[], prior: Intake, asides = ""): Promise<Intake> {
   const system = `Lees la transcripción de una conversación entre un agente y una persona que piensa en cambiar de trabajo, y devuelves su perfil completo y actualizado.
 
 ${profileRules(sectors)}`;
   const transcript = history.map((t) => `${t.role === "agent" ? "Agente" : "Persona"}: ${t.text}`).join("\n");
   const messages: Anthropic.Beta.BetaMessageParam[] = [
-    { role: "user", content: `Perfil previo: ${JSON.stringify(prior)}\n\nTranscripción:\n${transcript}` },
+    { role: "user", content: `Perfil previo: ${JSON.stringify(prior)}\n\nTranscripción:\n${transcript}${asides ? `\n\nDudas que te preguntó en el chat (dicen qué le interesa):\n${asides}` : ""}` },
   ];
   const key = crypto.createHash("sha256").update(JSON.stringify({ MODEL, EXTRACT_EFFORT, system, messages })).digest("hex").slice(0, 16);
   const file = path.join(CACHE_DIR, `profile-${key}.json`);
@@ -319,7 +382,7 @@ ${profileRules(sectors)}`;
 export async function interviewTurn(
   history: Turn[],
   sectors: string[],
-  prior: { profile: Intake; sessions: number; lastSeen?: string },
+  prior: { profile: Intake; sessions: number; lastSeen?: string; asides?: string },
   wantsToEnd = false,
 ): Promise<{ reply: string; done: boolean; intake: Intake }> {
   const system = interviewSystem(sectors);
@@ -328,7 +391,8 @@ export async function interviewTurn(
     prior.sessions > 0
       ? `(La persona vuelve para una nueva conversación. Sesiones anteriores: ${prior.sessions}, la última el ${prior.lastSeen ?? "?"}. Perfil que construimos entonces: ${JSON.stringify(prior.profile)})`
       : "(La persona ha pulsado «Empezar». Es su primera conversación.)";
-  const messages: Anthropic.Beta.BetaMessageParam[] = [{ role: "user", content: cue }];
+  const asides = prior.asides ? `\n(Dudas que te ha preguntado en el chat, con lo que le respondiste:\n${prior.asides})` : "";
+  const messages: Anthropic.Beta.BetaMessageParam[] = [{ role: "user", content: cue + asides }];
   for (const t of history) messages.push({ role: t.role === "agent" ? "assistant" : "user", content: t.text });
   if (wantsToEnd) {
     const endCue = "(La persona ha pulsado «Terminar por hoy». Despídete y cierra con done = true.)";
@@ -365,7 +429,9 @@ export async function interviewTurn(
 
 const GUIDE_EFFORT = "low" as const;
 
-const GUIDE_SYSTEM = `Eres la guía de Routes, una app que enseña a personas que quieren cambiar de trabajo los caminos reales de gente que empezó donde ellas están. Resuelves dudas sobre carreras: qué es un puesto (por ejemplo «¿qué es un BDR?»), cómo es su día a día, qué se necesita para entrar, por qué alguien pasó por un paso intermedio, qué diferencia hay entre dos puestos.
+const GUIDE_SYSTEM = `Eres el agente de Routes, el mismo que ha entrevistado a esta persona en este mismo chat. Ya habéis terminado la entrevista (o la ha pausado) y ahora te pregunta dudas o comenta las rutas y mentores que le has enseñado. Tienes lo que te ha contado en la entrevista: úsalo, no le pidas que lo repita, y si viene a cuento, conéctalo («como me decías que te agota vender…»).
+
+Routes es una app que enseña a personas que quieren cambiar de trabajo los caminos reales de gente que empezó donde ellas están. Resuelves dudas sobre carreras: qué es un puesto (por ejemplo «¿qué es un BDR?»), cómo es su día a día, qué se necesita para entrar, por qué alguien pasó por un paso intermedio, qué diferencia hay entre dos puestos.
 
 Cómo respondes:
 - En español hablado y cercano, de 2 a 5 frases. Sin listas largas ni jerga sin explicar: si usas una sigla, explícala.
@@ -381,7 +447,7 @@ export async function askGuide(
   context: string,
 ): Promise<string> {
   const messages: Anthropic.Beta.BetaMessageParam[] = [
-    { role: "user", content: `Contexto de la persona y de las rutas que está viendo:\n${context}` },
+    { role: "user", content: `Contexto: lo que sabes de la persona, tu entrevista con ella y las rutas que está viendo.\n${context}` },
     { role: "assistant", content: "Entendido. ¿Qué quieres saber?" },
   ];
   for (const t of history) messages.push({ role: t.role === "guide" ? "assistant" : "user", content: t.text });
