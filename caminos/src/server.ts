@@ -99,6 +99,7 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
       recentCount: it.recentCount,
       currentTitles: it.currentTitles.slice(0, 4),
       companyKinds: it.companyKinds,
+      fit: it.fit,
     }));
   },
 

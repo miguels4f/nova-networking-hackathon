@@ -3,6 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Seeker } from "./types";
 import { dice, normalize } from "./text";
+import { emptyWorkStyle, mergeWorkStyle, workStyleFromTalk, type WorkStyle } from "./workstyle";
 
 // Part 1 of docs/IDEA.md, "Entrada y entrevista". A warm, unhurried conversation (Claude leads it,
 // see claude.ts) that ends in a profile. A person can come back for more interviews: every session
@@ -24,6 +25,7 @@ export type Intake = {
   destinationHint: string; // a sector or job title they lean to, "" if none
   question: string; // the question they want to ask someone who made the move, their words
   insights: string[]; // short things they said that matter: values, turning points, what lights them up
+  workStyle: WorkStyle; // "personalidad laboral": drivers and disciplines that energise or drain them
 };
 
 export type Turn = { role: "agent" | "seeker"; text: string };
@@ -43,6 +45,7 @@ export type SeekerFile = { id: string; profile: Intake; sessions: Session[] };
 export const emptyIntake = (): Intake => ({
   currentRole: "", sector: "", education: "", city: "", likes: "", dislikes: "", motivation: "", worries: "",
   avoidSectors: [], constraints: "", destinationHint: "", question: "", insights: [],
+  workStyle: emptyWorkStyle(),
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -89,9 +92,10 @@ export function mergeProfile(prior: Intake, next: Partial<Intake>): Intake {
   const out = { ...prior };
   for (const k of Object.keys(next) as (keyof Intake)[]) {
     const v = next[k];
-    if (k === "insights") out.insights = [...new Set([...prior.insights, ...((v as string[]) ?? [])])].slice(-8);
+    if (k === "workStyle") out.workStyle = mergeWorkStyle(prior.workStyle ?? emptyWorkStyle(), (v as WorkStyle) ?? emptyWorkStyle());
+    else if (k === "insights") out.insights = [...new Set([...prior.insights, ...((v as string[]) ?? [])])].slice(-8);
     else if (Array.isArray(v)) { if (v.length) (out[k] as string[]) = v; }
-    else if (v) (out[k] as string) = v;
+    else if (typeof v === "string" && v) (out[k] as string) = v;
   }
   return out;
 }
@@ -105,7 +109,7 @@ export const SCRIPT: { field: keyof Intake; ask: string }[] = [
   { field: "motivation", ask: "¿Y qué te gustaría que cambiara?" },
   { field: "education", ask: "¿Qué estudiaste?" },
   { field: "city", ask: "¿En qué ciudad vives?" },
-  { field: "likes", ask: "¿Qué parte de tu trabajo te gusta, y qué te gustaría hacer más?" },
+  { field: "likes", ask: "Piensa en tu día a día: ¿qué te da energía? Por ejemplo tratar con gente, resolver problemas difíciles, construir cosas, ayudar a alguien, crear, organizar o analizar números." },
   { field: "worries", ask: "¿Qué es lo que más te frena o te preocupa del cambio?" },
   { field: "avoidSectors", ask: "¿Hay algún sector al que no quieras ir?" },
   { field: "constraints", ask: "¿Tienes alguna limitación? Por ejemplo tiempo para formarte, sueldo mínimo o no mudarte." },
@@ -166,6 +170,7 @@ export function scriptTurn(
     else if (step.field === "insights") fresh.insights = [a];
     else (fresh[step.field] as string) = a;
   });
+  fresh.workStyle = workStyleFromTalk(fresh.likes, fresh.dislikes);
   if (fresh.currentRole) fresh.sector = sectorsIn(fresh.currentRole, sectors)[0] ?? "";
   const intake = mergeProfile(prior, fresh);
   const next = steps[answers.length];
@@ -189,5 +194,6 @@ export function toSeeker(partial: Partial<Intake>): Seeker {
     destinationHint: [intake.destinationHint, intake.likes].filter(Boolean).join(". ") || undefined,
     avoidSectors: intake.avoidSectors,
     question: intake.question || undefined,
+    workStyle: intake.workStyle,
   };
 }

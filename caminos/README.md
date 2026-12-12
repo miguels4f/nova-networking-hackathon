@@ -35,13 +35,22 @@ the seeker by voice (the browser's Web Speech API, es-ES; Chrome, Edge or Safari
   naturally near the end. No fixed number of questions: it ends when the person presses «Terminar
   por hoy» or when it understands where they start, what moves them, what holds them back, where
   they lean, and has their question for someone who made the move.
+- **Personalidad laboral** (`src/workstyle.ts`): the interview digs into likes and dislikes with
+  concrete moments ("a day you lost track of time", "a task you put off") and contrasts, at two
+  levels: 12 generic drivers (people, intellectual challenge, building things, helping, creative
+  work, organising, leading, selling, analysing, teaching, autonomy, stability) and disciplines
+  (biology, accounting, sales, legal...). Each gets a score from -2 (drains them) to +2 (energises
+  them) and their own words as evidence; it rates at least 4 drivers before finishing.
+  `discover()` ranks destinations by how well the current jobs there fit (title keywords → drivers,
+  shown as «Encaja contigo: ... (n de N)»), and the match adds a reason citing the mentor's current
+  title. The keyword map is explainable on purpose; it is coarse (titles only).
 - **Profile** (`Intake`): current role, sector, degree, city, likes, dislikes, motivation, worries, sectors
   to avoid, limits, destination in mind, their question (verbatim), and up to 8 short insights.
 - **Many sessions**: every turn is saved to `data/interviews/<seekerId>.json` (git-ignored: these
   are personal answers). A returning seeker gets their profile back; the next session opens by
   recalling it and asking what changed, and Claude returns the whole revised profile (new answers
   win). The demo keeps one seeker id per browser (`localStorage`).
-- **Without Claude** (no key, or the call fails): a fixed 10-question script; on later sessions it
+- **Without Claude** (no key, or the call fails): a fixed 11-question script (drivers read from likes/dislikes by keywords); on later sessions it
   asks only what is still missing.
 - `toSeeker(intake)` feeds `discover()` (destination in mind and likes first, avoided sectors
   dropped) and the match (their question).

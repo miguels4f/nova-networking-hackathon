@@ -1,6 +1,7 @@
 // Shared shapes for part 2 of docs/IDEA.md (Caminos + "Cómo elegimos al mentor").
 // Any mentor pool (the organisers' kit, Nova Recruiter profiles, alumni) is turned into Mentor[]
 // by an adapter; everything else in this module only sees these types.
+import type { WorkStyle } from "./workstyle";
 
 /** Year and month, "YYYY-MM". */
 export type YearMonth = string;
@@ -35,6 +36,7 @@ export type Seeker = {
   city?: string;
   destinationHint?: string; // free text: a sector or a job title, if they already have one
   avoidSectors?: string[]; // sectors they said they don't want (from the interview)
+  workStyle?: WorkStyle; // what energises and drains them at work (from the interview)
   question?: string; // their own words, carried to the mentor as is
   excludeIds?: string[]; // themselves, mentors who already said no
 };
@@ -64,6 +66,7 @@ export type Itinerary = {
   recentCount: number; // arrived in the last 3 years
   companyKinds: string[];
   currentTitles: string[];
+  fit: { score: number; why: string[] }; // how today's jobs in this destination fit their work style
   stories: Story[];
 };
 

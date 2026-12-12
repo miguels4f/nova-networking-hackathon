@@ -29,6 +29,9 @@
   .mentor { background:#fff; border:1px solid var(--line); border-radius:14px; padding:14px; margin-bottom:10px; }
   .path { font-size: 14px; } .reasons { margin: 6px 0 0; padding-left: 18px; font-size: 14px; } .reasons code { color: var(--muted); font-size: 11px; }
   .note { color: var(--muted); font-size: 13px; }
+  .chip { display:inline-block; padding:2px 8px; margin:2px 4px 2px 0; border-radius:999px; font-size:12px; cursor:help; }
+  .chip.pos { background:#e6f4ea; color:#1e6b34; } .chip.neg { background:#fdecea; color:#a3261b; }
+  .fit { margin-top:6px; font-size:13px; color:#1e6b34; }
   @media (max-width: 760px) { main { grid-template-columns: 1fr; } }
 </style>
 </head>
@@ -125,11 +128,21 @@ function add(role, text) {
 const LABELS = { currentRole: "Hoy", sector: "Sector", education: "Estudios", city: "Ciudad", dislikes: "Lo que no le gusta", motivation: "Qué quiere cambiar",
   likes: "Le gusta", worries: "Lo que le frena", avoidSectors: "No quiere", constraints: "Limitaciones",
   destinationHint: "Destino en mente", question: "Su pregunta", insights: "Lo que importa" };
+const DRIVER_LABELS = { personas: "Trato con gente", reto_intelectual: "Reto intelectual", construir: "Construir cosas",
+  ayudar: "Ayudar a personas", creatividad: "Trabajo creativo", organizar: "Organizar", liderar: "Liderar",
+  vender: "Vender y negociar", analizar: "Analizar datos", ensenar: "Enseñar", autonomia: "Autonomía", estabilidad: "Estabilidad" };
+const chips = (items, label) => items
+  .sort((a, b) => b.score - a.score)
+  .map((r) => `<span class="chip ${r.score > 0 ? "pos" : "neg"}" title="${esc(r.evidence)}">${r.score > 0 ? "+".repeat(r.score) : "−".repeat(-r.score)} ${esc(label(r.key))}</span>`)
+  .join("");
 function showProfile(p) {
+  const ws = p.workStyle || { drivers: [], disciplines: [] };
+  const style = ws.drivers.length + ws.disciplines.length
+    ? `<div><b>Personalidad laboral (pasa el ratón para ver sus palabras)</b>${chips(ws.drivers, (k) => DRIVER_LABELS[k] || k)}${chips(ws.disciplines, (k) => k)}</div>` : "";
   const rows = Object.entries(LABELS)
     .map(([k, label]) => [label, Array.isArray(p[k]) ? p[k].join(", ") : p[k]])
     .filter(([, v]) => v);
-  $("profile").innerHTML = rows.length ? rows.map(([l, v]) => `<div><b>${esc(l)}</b>${esc(v)}</div>`).join("") : '<p class="note">Aún nada.</p>';
+  $("profile").innerHTML = style + rows.map(([l, v]) => `<div><b>${esc(l)}</b>${esc(v)}</div>`).join("") || '<p class="note">Aún nada.</p>';
 }
 
 let endNow = false;
@@ -171,6 +184,7 @@ async function showCaminos() {
       <div class="k">${it.bridge ? `Puesto puente: ${esc(it.bridge.title)} (${it.bridge.count})` : `${it.directJumps} de ${it.count} saltaron directamente`}
         · ${it.medianYearsToMove} años de transición (mediana) · ${it.recentCount} en los últimos 3 años</div>
       <div class="k">Hoy: ${esc(it.currentTitles.join(" · "))}</div>
+      ${it.fit && it.fit.why.length ? `<div class="fit">Encaja contigo: ${esc(it.fit.why.join(" · "))}</div>` : ""}
     </div>`).join("") : '<p class="note">Nadie del pool salió todavía de donde estás tú.</p>';
   document.querySelectorAll(".card").forEach((c) => c.onclick = () => {
     document.querySelectorAll(".card").forEach((x) => x.classList.remove("sel"));

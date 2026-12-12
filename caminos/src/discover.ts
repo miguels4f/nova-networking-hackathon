@@ -1,5 +1,6 @@
 import type { Itinerary, Mentor, Origin, Seeker, Stage, Story } from "./types";
 import { NOW, dice, median, monthsBetween, overlap, sameRole, years } from "./text";
+import { jobFit } from "./workstyle";
 
 // Part 2 of docs/IDEA.md, "Caminos": find people in the pool who started where the seeker is and
 // then moved, and group their stories into destinations the seeker can choose from.
@@ -139,6 +140,7 @@ export function discover(seeker: Seeker, pool: Mentor[]): Itinerary[] {
       recentCount: ss.filter((s) => s.monthsSinceArrival <= 36).length,
       companyKinds: uniq(sorted.map((s) => s.current.companyKind)).slice(0, 3),
       currentTitles: uniq(sorted.map((s) => s.current.title)),
+      fit: destinationFit(sorted, seeker),
       stories: sorted,
     };
   });
@@ -146,12 +148,27 @@ export function discover(seeker: Seeker, pool: Mentor[]): Itinerary[] {
   return its.sort(
     (a, b) =>
       Number(matchesHint(b, seeker.destinationHint)) - Number(matchesHint(a, seeker.destinationHint)) ||
+      rankScore(b) - rankScore(a) ||
       b.count - a.count ||
       b.recentCount - a.recentCount ||
       roleShare(b) - roleShare(a) ||
       a.destination.localeCompare(b.destination),
   );
 }
+
+/** Average fit of today's jobs in a destination with the seeker's work style, and the reasons. */
+function destinationFit(stories: Story[], seeker: Seeker): Itinerary["fit"] {
+  if (!seeker.workStyle) return { score: 0, why: [] };
+  const fits = stories.map((s) => jobFit(seeker.workStyle, s.current.title, s.current.companyKind, s.destination));
+  const score = Math.round((fits.reduce((t, f) => t + f.score, 0) / stories.length) * 10) / 10;
+  const counts = new Map<string, number>();
+  for (const f of fits) for (const w of new Set(f.why.map((x) => x.text))) counts.set(w, (counts.get(w) ?? 0) + 1);
+  const why = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([t, n]) => `${t} (${n} de ${stories.length})`);
+  return { score, why };
+}
+
+// More people who did it is better evidence; a better fit with what they like weighs double.
+const rankScore = (it: Itinerary) => it.count + 2 * it.fit.score;
 
 const rankOrigin = (s: Story) => ({ role: 0, area: 1, education: 2 })[s.originMatch];
 const roleShare = (it: Itinerary) => it.stories.filter((s) => s.originMatch === "role").length / it.count;

@@ -1,6 +1,7 @@
 import type { Match, Mentor, Reason, Seeker, Stage } from "./types";
 import { normalize, overlap, sameRole, years } from "./text";
 import { sameEducation, storyOf } from "./discover";
+import { jobFit } from "./workstyle";
 
 // "Cómo elegimos al mentor" (docs/IDEA.md), the rules half:
 // 1. hard filter: started where the seeker is and is now in the chosen destination;
@@ -88,6 +89,18 @@ export function scoreMentor(seeker: Seeker, m: Mentor, opts: MatchOptions): Matc
       score += 2;
       reasons.push({ text: `Pasó por «${b.title}», el puesto puente que elegiste`, field: `${at(b)}.title`, value: b.title });
     }
+  }
+
+  // Today's job fits what energises the seeker (and doesn't lean on what drains them).
+  const fit = jobFit(seeker.workStyle, story.current.title, story.current.companyKind, story.destination);
+  score += fit.score;
+  const liked = fit.why.filter((w) => w.text.endsWith("te gusta") && !w.text.endsWith("no te gusta"));
+  if (liked.length) {
+    reasons.push({
+      text: `Hoy es «${story.current.title}»: ${liked.map((w) => w.text.split(":")[0].toLowerCase()).join(", ")}, lo que a ti te gusta`,
+      field: `${at(story.current)}.title`,
+      value: story.current.title,
+    });
   }
 
   // Can help with what the seeker asks (a cheap word check; Claude does the real reading).

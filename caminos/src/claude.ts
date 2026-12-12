@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import type { Match, Mentor, Reason, Seeker } from "./types";
 import { reasonIsGrounded } from "./match";
 import type { Intake, Turn } from "./interview";
+import { DRIVERS, DRIVER_KEYS } from "./workstyle";
 
 // The only module that calls Claude. Model ids live here (AGENTS.md: one Claude module).
 // Job: reorder the rules' top 10 for one seeker and write reasons. Every reason must cite a
@@ -166,6 +167,13 @@ Cómo empiezas (primera conversación):
 - A partir de lo que cuente, guía tú la conversación con preguntas que salgan de su relato.
 - Pronto, y con tacto, explora qué no le gusta de su situación actual (el día a día, el ambiente, el sueldo, el sentido, lo que sea) y qué quiere cambiar. Pide ejemplos concretos: es lo que mejor explica hacia dónde debería ir.
 
+La personalidad laboral (lo más importante de la conversación):
+- Necesitas una idea muy concreta de qué le da energía en el trabajo y qué se la quita, para encontrarle el mejor camino. Ahonda de verdad: no te quedes en «me gusta tratar con gente».
+- Pide momentos concretos: un día de trabajo bueno y uno malo, la última vez que perdió la noción del tiempo, la tarea que siempre deja para el final, algo de lo que se sienta orgullosa. Después pregunta qué tenía ese momento.
+- Contrasta: ¿más con personas o con problemas?, ¿construir algo propio o mejorar lo que hay?, ¿variedad o profundidad?, ¿autonomía o estructura?
+- Cubre dos niveles. Lo genérico: ${DRIVER_KEYS.map((k) => DRIVERS[k].toLowerCase()).join(", ")}. Y las disciplinas o materias: biología, contabilidad, electrónica, ventas, compras, legal, diseño, datos… lo que salga, también fuera de su trabajo (aficiones, asignaturas que le gustaban).
+- No des por terminada la conversación sin al menos 4 motivaciones genéricas valoradas con una frase suya como prueba, y alguna disciplina si ha salido.
+
 Cómo conversas:
 - Sin prisa y con calidez. Una sola pregunta por turno.
 - Escucha reflexiva: antes de preguntar, devuélvele en una frase lo que has entendido o lo que parece sentir, con sus palabras ("Suena a que lo que te pesa no es el trabajo en sí, sino...").
@@ -175,7 +183,7 @@ Cómo conversas:
 - Se va a leer en voz alta: frases cortas, español hablado y cercano, sin listas, sin emojis, como mucho tres frases por turno.
 
 Cuándo terminas:
-- No hay número fijo de preguntas. Termina (done = true) cuando la persona quiera terminar, o cuando ya entiendas su punto de partida, lo que la mueve, lo que la frena, hacia dónde le tira y tenga una pregunta para alguien que ya hizo el cambio.
+- No hay número fijo de preguntas. Termina (done = true) cuando la persona quiera terminar, o cuando ya entiendas su punto de partida, su personalidad laboral (ver arriba), lo que la mueve, lo que la frena, hacia dónde le tira y tenga una pregunta para alguien que ya hizo el cambio.
 - Al despedirte, resume en una o dos frases lo que te llevas y dile que le vas a enseñar caminos de gente que salió de donde está. Recuérdale que puede volver otro día a seguir hablando.
 
 Si hay sesiones anteriores (verás su perfil previo):
@@ -188,7 +196,15 @@ El perfil (intake) que devuelves en cada turno:
 - dislikes: lo que no le gusta de su situación actual. motivation: qué quiere cambiar y por qué, en sus términos. worries: lo que le frena o le asusta.
 - insights: frases cortas con lo que importa de lo que ha contado (valores, momentos clave, lo que le ilusiona). Máximo 8, sin repetir.
 - question: la pregunta que le haría a alguien que ya hizo su cambio, tal cual la dijo.
+- workStyle.drivers: cada motivación genérica de la que sepas algo, con score 2 (le encanta), 1 (le gusta), -1 (no le gusta) o -2 (le quema), y evidence: la frase suya en la que te basas, casi literal. workStyle.disciplines: igual, con key = nombre corto de la disciplina («contabilidad», «biología»). Solo lo que ella haya dicho o mostrado con claridad.
 - Deja "" en lo que no sepas. No inventes nada ni pongas en su boca lo que no ha dicho.`;
+
+const rated = (key: object) => ({
+  type: "object",
+  properties: { key, score: { type: "integer", enum: [-2, -1, 1, 2] }, evidence: { type: "string" } },
+  required: ["key", "score", "evidence"],
+  additionalProperties: false,
+});
 
 const intakeSchema = (sectors: string[]) => ({
   type: "object",
@@ -211,8 +227,17 @@ const intakeSchema = (sectors: string[]) => ({
         destinationHint: { type: "string" },
         question: { type: "string" },
         insights: { type: "array", items: { type: "string" } },
+        workStyle: {
+          type: "object",
+          properties: {
+            drivers: { type: "array", items: rated({ type: "string", enum: DRIVER_KEYS }) },
+            disciplines: { type: "array", items: rated({ type: "string" }) },
+          },
+          required: ["drivers", "disciplines"],
+          additionalProperties: false,
+        },
       },
-      required: ["currentRole", "sector", "education", "city", "likes", "dislikes", "motivation", "worries", "avoidSectors", "constraints", "destinationHint", "question", "insights"],
+      required: ["currentRole", "sector", "education", "city", "likes", "dislikes", "motivation", "worries", "avoidSectors", "constraints", "destinationHint", "question", "insights", "workStyle"],
       additionalProperties: false,
     },
   },
@@ -265,6 +290,9 @@ export async function interviewTurn(
   out.intake.avoidSectors = (out.intake.avoidSectors ?? []).filter((s) => sectors.includes(s));
   if (!sectors.includes(out.intake.sector)) out.intake.sector = "";
   out.intake.insights = (out.intake.insights ?? []).slice(0, 8);
+  out.intake.workStyle ??= { drivers: [], disciplines: [] };
+  out.intake.workStyle.drivers = out.intake.workStyle.drivers.filter((d) => DRIVER_KEYS.includes(d.key));
+  out.intake.workStyle.disciplines = out.intake.workStyle.disciplines.filter((d) => d.key.trim() && d.evidence.trim()).slice(0, 12);
   if (wantsToEnd) out.done = true;
   fs.mkdirSync(CACHE_DIR, { recursive: true });
   fs.writeFileSync(file, JSON.stringify(out, null, 2));
