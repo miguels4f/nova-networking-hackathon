@@ -1503,6 +1503,151 @@ select {
     animation: none;
   }
 }
+
+/* The voice dock (routes.js rtVoiceDock): while the mic is on, light rises from the bottom of the
+   chat, one big mic sits in the middle, the agent's sound and the X on the right. */
+.rtVoice {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 4px 16px calc(14px + var(--safe));
+  background: linear-gradient(180deg, color-mix(in srgb, var(--blue) 10%, transparent), color-mix(in srgb, var(--blue) 30%, #fff));
+}
+.rtVoice::before {
+  content: '';
+  position: absolute;
+  inset: -190px 0 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(120% 75% at 50% 100%, color-mix(in srgb, #4d86ff 45%, transparent), transparent 70%),
+    linear-gradient(180deg, transparent, color-mix(in srgb, var(--blue) 10%, transparent) 190px);
+  animation: rtGlow 3.2s ease-in-out infinite;
+}
+.rtVoice.speaking::before {
+  animation-duration: 1.3s;
+}
+.rtVoice.connecting::before,
+.rtVoice.muted::before {
+  animation: none;
+  opacity: 0.45;
+}
+@keyframes rtGlow {
+  50% {
+    opacity: 0.6;
+  }
+}
+.rtVoiceStatus {
+  margin: 0;
+  min-height: 18px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--blue);
+}
+.rtVoiceCaption {
+  margin: 0;
+  max-width: 100%;
+  max-height: 4.2em;
+  overflow: hidden;
+  font: 17px/1.3 var(--serif);
+  text-align: center;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+}
+.rtVoiceCaption:empty {
+  display: none;
+}
+.rtVoiceMic {
+  display: grid;
+  place-items: center;
+  width: 84px;
+  height: 84px;
+  margin: 6px 0 2px;
+  border: 1px solid rgb(255 255 255 / 0.35);
+  border-radius: 50%;
+  color: white;
+  background: radial-gradient(circle at 50% 30%, #5b8fff, #1f56c9 62%, var(--blue));
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--blue) 25%, transparent),
+    0 10px 34px color-mix(in srgb, #3b74ff 55%, transparent),
+    inset 0 1px 0 rgb(255 255 255 / 0.35);
+  cursor: pointer;
+  animation: rtBreathe 2.6s ease-in-out infinite;
+}
+.rtVoice.speaking .rtVoiceMic {
+  animation: rtRings 1.3s ease-out infinite;
+}
+.rtVoice.connecting .rtVoiceMic {
+  animation: none;
+  opacity: 0.7;
+  cursor: default;
+}
+.rtVoice.muted .rtVoiceMic {
+  animation: none;
+  background: radial-gradient(circle at 50% 30%, #8a93a6, #5d6678);
+  box-shadow: 0 8px 24px rgb(25 42 107 / 0.2);
+}
+@keyframes rtBreathe {
+  50% {
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--blue) 25%, transparent),
+      0 12px 46px color-mix(in srgb, #3b74ff 80%, transparent),
+      inset 0 1px 0 rgb(255 255 255 / 0.35);
+  }
+}
+@keyframes rtRings {
+  0% {
+    box-shadow:
+      0 0 0 0 color-mix(in srgb, #3b74ff 45%, transparent),
+      0 10px 34px color-mix(in srgb, #3b74ff 55%, transparent);
+  }
+  100% {
+    box-shadow:
+      0 0 0 22px transparent,
+      0 10px 34px color-mix(in srgb, #3b74ff 55%, transparent);
+  }
+}
+.rtVoiceBar {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  width: 100%;
+  min-height: 56px;
+}
+.rtVoiceBar button {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  cursor: pointer;
+}
+.rtVoiceQuiet {
+  border: 1px solid rgb(255 255 255 / 0.5);
+  color: var(--ink);
+  background: rgb(255 255 255 / 0.45);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+.rtVoiceQuiet.on {
+  color: var(--wine);
+  background: color-mix(in srgb, var(--wine) 16%, rgb(255 255 255 / 0.5));
+}
+.rtVoiceEnd {
+  border: none;
+  color: #14263a;
+  background: white;
+  box-shadow: 0 6px 18px rgb(25 42 107 / 0.18);
+}
+@media (prefers-reduced-motion: reduce) {
+  .rtVoice::before,
+  .rtVoiceMic {
+    animation: none !important;
+  }
+}
 img.avatar {
   object-fit: cover;
   background: none; /* a photo that fails to load must not show the sprite of stock faces */

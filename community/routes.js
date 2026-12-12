@@ -183,7 +183,35 @@ function rtSignInBody() {
 function rtButtons() {
   return rt.phase === 'feedback' ? rjButtons() : ''
 }
+// While the mic is on, the composer becomes the voice dock: a glow rising from the bottom, one
+// big mic in the middle, and the agent's sound and the way out on the right. The talk stays above.
+function rtVoiceDock() {
+  const live = rt.voiceLive
+  const mode = live ? rt.voiceMode || 'listening' : 'listening'
+  const status = !live
+    ? 'Listening… tap the mic to send'
+    : mode === 'connecting'
+    ? 'Connecting… allow the microphone'
+    : rt.voiceMuted
+    ? 'Your mic is off. Tap it to talk again'
+    : mode === 'speaking'
+    ? 'The agent is speaking… you can interrupt'
+    : 'Listening…'
+  const center = live
+    ? `<button type="button" class="rtVoiceMic" data-act="rMute" aria-label="${rt.voiceMuted ? 'Turn your mic back on' : 'Turn your mic off'}" aria-pressed="${!!rt.voiceMuted}" ${mode === 'connecting' ? 'disabled' : ''}>${icon(rt.voiceMuted ? 'mic-off' : 'mic', 30)}</button>`
+    : `<button type="button" class="rtVoiceMic" data-act="rMic" aria-label="Send what I said">${icon('mic', 30)}</button>`
+  return `<div class="rtVoice ${mode} ${live && rt.voiceMuted ? 'muted' : ''}" role="group" aria-label="Talking with the Routes agent">
+    <p class="rtVoiceStatus" role="status">${status}</p>
+    ${live ? '' : `<p class="rtVoiceCaption">${esc(rt.text)}</p>`}
+    ${center}
+    <div class="rtVoiceBar">
+      ${live ? `<button type="button" class="rtVoiceQuiet ${rt.voiceQuiet ? 'on' : ''}" data-act="rQuiet" aria-label="${rt.voiceQuiet ? 'Hear the agent again' : 'Silence the agent'}" aria-pressed="${!!rt.voiceQuiet}" ${mode === 'connecting' ? 'disabled' : ''}>${icon(rt.voiceQuiet ? 'volume-off' : 'volume-2', 22)}</button>` : ''}
+      <button type="button" class="rtVoiceEnd" data-act="rVoiceClose" aria-label="${live ? 'End the voice conversation' : 'Stop the mic and keep the text'}">${icon('x', 24)}</button>
+    </div>
+  </div>`
+}
 function rtComposer() {
+  if (rt.voiceLive || rt.listening) return rtButtons() + rtVoiceDock()
   const done = rt.phase === 'feedback' && rt.fb?.done
   const off = rt.busy || rt.voiceLive || done
   const natural = rt.voice && rt.phase === 'interview' // the interview by voice runs on ElevenLabs
@@ -451,6 +479,8 @@ function rtListen() {
   const before = rt.text ? rt.text.trim() + ' ' : ''
   rec.onresult = (e) => {
     rt.text = before + [...e.results].map((x) => x[0].transcript).join(' ')
+    const cap = screenEl.querySelector('.rtVoiceCaption')
+    if (cap) cap.textContent = rt.text
     const box = screenEl.querySelector('#routesSend textarea')
     if (box) {
       box.value = rt.text
@@ -500,7 +530,7 @@ function rtVoiceLib() {
 async function rtVoiceStart() {
   if (rt.busy || rt.voiceLive) return
   rtStopListening()
-  Object.assign(rt, { voiceLive: true, voiceMode: 'connecting', voiceEnd: false })
+  Object.assign(rt, { voiceLive: true, voiceMode: 'connecting', voiceEnd: false, voiceMuted: false, voiceQuiet: false })
   paintRoutes()
   try {
     const probe = await navigator.mediaDevices.getUserMedia({ audio: true })
@@ -722,6 +752,23 @@ function routesAction(act, id) {
       return true
     case 'rMic':
       rtMic()
+      return true
+    case 'rMute': // the big mic during a voice call: your mic off / on, the call goes on
+      rt.voiceMuted = !rt.voiceMuted
+      rt.conv?.setMicMuted(rt.voiceMuted)
+      paintRoutes()
+      return true
+    case 'rQuiet': // the agent's voice off / on; its words still appear in the chat
+      rt.voiceQuiet = !rt.voiceQuiet
+      rt.conv?.setVolume({ volume: rt.voiceQuiet ? 0 : 1 })
+      paintRoutes()
+      return true
+    case 'rVoiceClose': // the X: end the call, or stop dictating and keep the text to edit
+      if (rt.voiceLive) rtVoiceStop()
+      else {
+        rtStopListening()
+        paintRoutes()
+      }
       return true
     case 'rDemo':
       rtSignIn('/api/auth/demo', { demoId: rtStore.get('caminos.demoId') })
