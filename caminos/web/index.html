@@ -174,23 +174,43 @@ function speak(text) {
   if (v) u.voice = v;
   speechSynthesis.speak(u);
 }
+// The seeker decides when they have finished: recording keeps going through pauses and hesitations
+// until they press "■ Parar". If the browser ends the session on its own (long silence), it restarts
+// and keeps what was already said.
+let stopRequested = false, sentWhileListening = false;
+// Stop recording and throw away what was heard (the text was already sent, or the chat is busy/over).
+function dropRecording() { if (rec) { stopRequested = true; sentWhileListening = true; rec.stop(); } }
 function listen() {
   if (!SR) return;
-  if (rec) { rec.stop(); return; }
+  if (rec) { stopRequested = true; rec.stop(); return; }
   if ("speechSynthesis" in window) speechSynthesis.cancel();
-  rec = new SR();
-  rec.lang = "es-ES"; rec.interimResults = true; rec.maxAlternatives = 1;
+  stopRequested = false;
+  let said = "";      // text from earlier browser sessions of this same recording
+  let current = "";   // text of the browser session running now
+  let blocked = false, denied = false, empty = 0;   // empty: browser sessions in a row that heard nothing
   $("mic").classList.add("on"); $("mic").textContent = "■ Parar";
-  let final = "";
-  rec.onresult = (e) => {
-    final = Array.from(e.results).map((r) => r[0].transcript).join(" ");
-    $("text").value = final;
+  const session = () => {
+    const r = new SR();
+    r.lang = "es-ES"; r.continuous = true; r.interimResults = true; r.maxAlternatives = 1;
+    r.onresult = (e) => {
+      if (stopRequested && sentWhileListening) return;
+      empty = 0;
+      current = Array.from(e.results).map((x) => x[0].transcript).join(" ");
+      $("text").value = (said + " " + current).trim();
+    };
+    r.onerror = (e) => { if (["not-allowed", "service-not-allowed", "audio-capture", "network", "language-not-supported"].includes(e.error)) blocked = denied = true; };
+    r.onend = () => {
+      said = (said + " " + current).trim(); current = "";
+      if (++empty > 3) blocked = true;   // silence is fine, but never spin forever
+      if (!stopRequested && !blocked) { rec = session(); try { rec.start(); return; } catch {} }
+      rec = null; $("mic").classList.remove("on"); $("mic").textContent = "🎤";
+      if (denied) $("mode").textContent = "No puedo usar el micrófono. Revisa el permiso del navegador o escribe tu respuesta.";
+      if (sentWhileListening) { sentWhileListening = false; return; }  // already sent with "Enviar"
+      answer();   // sends what is in the box: the transcript plus any edits typed while recording
+    };
+    return r;
   };
-  rec.onend = () => {
-    rec = null; $("mic").classList.remove("on"); $("mic").textContent = "🎤";
-    if (final.trim()) answer();
-  };
-  rec.onerror = () => {};
+  rec = session();
   rec.start();
 }
 
@@ -254,6 +274,7 @@ function explore() {
 async function answer() {
   const t = $("text").value.trim();
   if (!t) return;
+  dropRecording();
   $("text").value = "";
   if (phase === "explore") return ask(t);
   history.push({ role: "seeker", text: t }); add("seeker", t);
@@ -261,6 +282,7 @@ async function answer() {
 }
 
 function setBusy(busy, finished = false) {
+  if (busy || finished) dropRecording();
   $("send").disabled = busy || finished; $("text").disabled = busy || finished;
   $("mic").disabled = busy || finished || !SR;
 }
@@ -429,6 +451,7 @@ $("routesNow").onclick = () => { add("seeker", "Enséñame mis caminos"); explor
 $("start").onclick = () => { $("start").hidden = true; turn(); };
 $("end").onclick = () => { if (conv) return conv.endSession(); endNow = true; $("end").hidden = true; turn(); };
 $("again").onclick = () => {
+  dropRecording();
   sessionId = crypto.randomUUID(); history = []; endNow = false; chosen = null; phase = "interview"; shownRoutes = []; guideHistory = [];
   $("chat").innerHTML = ""; $("again").hidden = true; $("text").placeholder = "Escribe aquí";
   loadSeeker().then(() => { $("routesNow").hidden = true; if (voiceOn) { $("voice").hidden = false; setBusy(false); } else turn(); });
@@ -472,6 +495,7 @@ async function signIn(url, data) {
 }
 // Sign out (or an expired session): forget the token and reload to a clean entry screen.
 function signOut(msg) {
+  dropRecording();
   auth = null; store.set("caminos.auth", null);
   try { msg ? sessionStorage.setItem("caminos.msg", msg) : sessionStorage.removeItem("caminos.msg"); } catch {}
   if (window.google?.accounts?.id) google.accounts.id.disableAutoSelect();
