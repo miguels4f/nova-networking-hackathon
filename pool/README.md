@@ -171,6 +171,45 @@ npx tsx src/cli.ts optout <email>    # add an address to the opt-out list
 Needs Node 22.13 or later (`node:sqlite`). Environment (`.env.local`): `ANTHROPIC_API_KEY`,
 `POOL_SECRET` (any long random string; without it a local one is created in `data/pool/`).
 
+## Where the data lives and how to share it
+
+Everything the pool reads or writes is under `data/` at the repo root, which git ignores:
+
+| Path | What |
+|---|---|
+| `data/pool/pool.sqlite` | The store: people, sources, jobs, degrees, communities, mentor answers, bookings, requests, opt-outs, events |
+| `data/pool/secret` | The opt-out hashing secret, created on first use when `POOL_SECRET` is not set |
+| `data/communities/*.csv` | Community exports (today the synthetic files from `npm run mock`, plus `team.csv`) |
+| `data/kit_hackathon_networking/` | The organisers' kit (unzip `resources/kit_hackathon_networking.zip`) |
+| `data/nova/*.json` | Saved Nova Recruiter results (none yet) |
+| `data/cache/pool/` | Claude answers, so a second ingest costs nothing |
+
+Today the store holds only synthetic people (the kit and the mock files). To give a teammate the
+same pool:
+
+- **Rebuild it** (preferred, nothing leaves your laptop): pull the branch, unzip the kit into
+  `data/`, then `cd pool && npm install && npm run mock && npm run ingest`. The mock is seeded and
+  person ids are hashes of the source keys, so everyone gets the same people. With an
+  `ANTHROPIC_API_KEY` the first ingest tags jobs and degrees (about 6 minutes, a few cents).
+- **Or copy two things**: `data/pool/pool.sqlite` and `data/cache/pool/` into the same places on
+  their laptop, and use the same `POOL_SECRET` (or copy `data/pool/secret`) so opt-outs still match.
+  Send them privately (USB, a direct message), never through git.
+
+Once Nova profiles are in the store it holds real people's data: share it only inside the team, for
+the hackathon, and delete local copies after the event (`nova-data-rules`).
+
+## Environment and keys
+
+All in `.env.local` at the repo root (git-ignored; the CLI loads it):
+
+- `ANTHROPIC_API_KEY`: normalisation (Haiku) and the level C conversation (Sonnet). Without it the
+  pool works on raw values.
+- `POOL_SECRET`: any long random string for opt-out hashing; the same value on every laptop that
+  shares a store.
+- `FLUX_API_KEY`: Pablo's flux.ai key, available to the team if a feature needs it (ask Pablo for it
+  privately). The pool does not use it, and profile data may not be sent to it without the team's
+  agreement.
+
 ## Teammate file (`data/communities/team.csv`)
 
 The teammate who plays the accepting mentor can give a full trajectory in the `trayectoria` column
