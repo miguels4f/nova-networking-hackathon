@@ -1,0 +1,2 @@
+# vite build output (npm run web:build), built again in the Docker image
+dist/
