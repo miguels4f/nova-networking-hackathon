@@ -395,7 +395,7 @@ async function ask(q) {
   const ad = document.createElement("div"); ad.className = "a"; ad.textContent = "…"; log.appendChild(ad); ad.scrollIntoView({ block: "nearest" });
   try {
     const routes = shownRoutes.map((it) => ({ destination: it.destination, paths: (it.paths || []).map((p) => ({ steps: p.steps })) }));
-    const r = await post("/api/ask", { question: q, history: guideHistory.slice(-20), intake, routes, ...(auth ? { seekerId: auth.account.seekerId, sessionId } : {}) });
+    const r = await post("/api/ask", { question: q, history: guideHistory.slice(-20), intake, routes, sessionId });
     ad.textContent = r.answer;
     guideHistory.push({ role: "user", text: q }, { role: "guide", text: r.answer });
   } catch (e) { ad.textContent = "No he podido responder: " + e.message; }

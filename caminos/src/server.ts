@@ -20,7 +20,8 @@ import { askGuide, extractProfile, interviewTurn } from "./claude";
 import { demoAccount, issueSession, readSession, verifyGoogleToken } from "./auth";
 import { explainTerm } from "./glossary";
 import { dynamicVariables, signedUrl, voiceReady } from "./voice";
-import { asidesText, loadSeeker, mergeProfile, recordAside, recordTurn, saveSeeker, scriptTurn, toSeeker, validId, type Intake, type Turn } from "./interview";
+import { asidesText, mergeProfile, recordAside, recordTurn, scriptTurn, toSeeker, validId, type Intake, type Turn } from "./interview";
+import { getSeeker, putSeeker, storeKind } from "./store";
 import { years } from "./text";
 import { jobFit } from "./workstyle";
 
@@ -29,6 +30,8 @@ const envFile = path.resolve(here, "../../.env.local");
 if (fs.existsSync(envFile)) process.loadEnvFile(envFile);
 
 const PORT = Number(process.env.PORT ?? 5173);
+// Localhost unless told otherwise (HOST=0.0.0.0 in the Railway image).
+const HOST = process.env.HOST ?? "127.0.0.1";
 const pool = kitMentors();
 const sectors = [...new Set(pool.flatMap((m) => m.stages.map((s) => s.area)))].filter(Boolean).sort();
 const googleClientId = process.env.GOOGLE_CLIENT_ID ?? "";
@@ -95,13 +98,13 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
 
   // Earlier sessions and the profile they built, so the page can greet a returning seeker.
   "/api/seeker": async ({ seekerId }: { seekerId: string }) => {
-    const f = loadSeeker(seekerId);
+    const f = await getSeeker(seekerId);
     return { voice: voiceReady(), profile: f.profile, sessions: f.sessions.map((s) => ({ id: s.id, startedAt: s.startedAt, turns: s.turns.length, done: s.done })) };
   },
 
   // One interview turn. The session is saved after every turn, so nothing is lost if the tab closes.
   "/api/turn": async ({ seekerId, sessionId, history, end }: { seekerId: string; sessionId: string; history: Turn[]; end?: boolean }) => {
-    const f = loadSeeker(seekerId);
+    const f = await getSeeker(seekerId);
     const earlier = f.sessions.filter((s) => s.id !== sessionId && s.turns.length > 1);
     // The profile before this session: kept on the first turn of the session, so a re-run of the
     // same session revises from the same starting point.
@@ -120,7 +123,7 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
     const turns: Turn[] = [...history, { role: "agent", text: r.reply }];
     // Merge over the profile from before this session, so a field the model leaves empty keeps its value.
     const profile = mergeProfile(prior, r.intake);
-    saveSeeker(recordTurn(f, sessionId, turns, profile, r.done, prior));
+    await putSeeker(recordTurn(f, sessionId, turns, profile, r.done, prior));
     r = { ...r, intake: profile };
     return { ...r, mode, session: earlier.length + 1 };
   },
@@ -129,13 +132,13 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
   // browser-voice interview above.
   "/api/voice/start": async ({ seekerId }: { seekerId: string }) => {
     if (!voiceReady()) return { ready: false };
-    return { ready: true, signedUrl: await signedUrl(), dynamicVariables: dynamicVariables(loadSeeker(seekerId)) };
+    return { ready: true, signedUrl: await signedUrl(), dynamicVariables: dynamicVariables(await getSeeker(seekerId)) };
   },
 
   // The voice conversation runs in ElevenLabs; the page sends us the transcript after each agent
   // turn and we extract the profile apart, so the talking never waits for it.
   "/api/voice/turns": async ({ seekerId, sessionId, history, end }: { seekerId: string; sessionId: string; history: Turn[]; end?: boolean }) => {
-    const f = loadSeeker(seekerId);
+    const f = await getSeeker(seekerId);
     const prior = f.sessions.find((s) => s.id === sessionId)?.priorProfile ?? f.profile;
     let profile = prior;
     let mode = "sin perfil (falta la key de Claude)";
@@ -148,7 +151,7 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
         mode = "error al extraer el perfil";
       }
     }
-    saveSeeker(recordTurn(f, sessionId, history, profile, !!end, prior));
+    await putSeeker(recordTurn(f, sessionId, history, profile, !!end, prior));
     return { intake: profile, mode };
   },
 
@@ -157,7 +160,7 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
   // Same agent as the interview: with a seekerId it reads the interview so far and earlier
   // side-panel questions from the seeker's file, and saves this exchange there for the interview.
   "/api/ask": async ({ question, history = [], intake, routes = [], seekerId, sessionId }) => {
-    const f = seekerId ? loadSeeker(seekerId) : null;
+    const f = seekerId ? await getSeeker(seekerId) : null;
     const p: Partial<Intake> = f && f.sessions.length ? f.profile : (intake ?? {});
     const talk = f?.sessions.find((x) => x.id === sessionId)?.turns ?? f?.sessions.at(-1)?.turns ?? [];
     if (f) history = (f.asides ?? []).slice(-10).flatMap((x) => [{ role: "user", text: x.q }, { role: "guide", text: x.a }]);
@@ -169,14 +172,14 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
     if (hasKey) {
       try {
         const answer = await askGuide(question.trim(), history, context);
-        if (f) saveSeeker(recordAside(f, sessionId, question.trim(), answer));
+        if (f) await putSeeker(recordAside(f, sessionId, question.trim(), answer));
         return { answer, mode: "claude" };
       } catch (err) {
         console.warn(`[caminos] guide via Claude failed, using the glossary: ${(err as Error).message}`);
       }
     }
     const known = explainTerm(question);
-    if (f && known) saveSeeker(recordAside(f, sessionId, question.trim(), known));
+    if (f && known) await putSeeker(recordAside(f, sessionId, question.trim(), known));
     return {
       answer: known ?? "Ahora mismo solo puedo explicarte los puestos y siglas que salen en las rutas (BDR, SDR, Account executive, Product owner, KYC…). Prueba a pulsar uno.",
       mode: "glosario",
@@ -247,12 +250,15 @@ http
       if (!route) return send(res, 404, { error: "not found" });
       const b = await body(req);
       // The interview is per signed-in seeker: the id comes from the session token, not the body.
-      // The side guide shares that context only for a signed-in seeker; without a session it answers alone.
-      const seekerRoutes = ["/api/seeker", "/api/turn", "/api/voice/start", "/api/voice/turns"];
-      if (seekerRoutes.includes(req.url!) || (req.url === "/api/ask" && b.seekerId !== undefined)) {
+      // Every route but sign-in needs a session: the app is public on Railway and the routes spend
+      // Claude credits. The seeker id always comes from the session token, never from the body.
+      if (!req.url!.startsWith("/api/auth/")) {
         const seekerId = readSession(req.headers.authorization?.replace(/^Bearer /, ""));
         if (!seekerId) throw new Unauthorized("sign in first");
-        b.seekerId = seekerId;
+        const seekerRoutes = ["/api/seeker", "/api/turn", "/api/voice/start", "/api/voice/turns"];
+        // The side guide shares the interview's context only when the page asks for it (it sends a sessionId).
+        if (seekerRoutes.includes(req.url!) || (req.url === "/api/ask" && b.sessionId !== undefined)) b.seekerId = seekerId;
+        else delete b.seekerId;
       }
       check(b, req.url!);
       return send(res, 200, await route(b));
@@ -263,5 +269,4 @@ http
       return send(res, 500, { error: (err as Error).message });
     }
   })
-  // Localhost only: on the venue wifi anyone could otherwise spend our Claude credits.
-  .listen(PORT, "127.0.0.1", () => console.log(`caminos demo on http://localhost:${PORT} (${hasKey ? "Claude on" : "no API key: fixed script, rules order"}; voz natural ${voiceReady() ? "on" : "off"}; ${googleClientId ? "Google sign-in on" : "no GOOGLE_CLIENT_ID: demo sign-in"})`));
+  .listen(PORT, HOST, () => console.log(`caminos on http://${HOST}:${PORT} (store: ${storeKind()}; ${hasKey ? "Claude on" : "no API key: fixed script, rules order"}; voz natural ${voiceReady() ? "on" : "off"}; ${googleClientId ? "Google sign-in on" : "no GOOGLE_CLIENT_ID: demo sign-in"})`));

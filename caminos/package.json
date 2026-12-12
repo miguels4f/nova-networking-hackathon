@@ -13,7 +13,8 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",
-    "@elevenlabs/client": "^1.42.0"
+    "@elevenlabs/client": "^1.42.0",
+    "mysql2": "^3.26.6"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
