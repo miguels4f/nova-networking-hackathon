@@ -168,14 +168,22 @@ function rtItem(x) {
 // --- the page -----------------------------------------------------------------------------------
 function rtSignInBody() {
   const google = rt.config?.googleClientId && !rt.gisFailed
+  // Version A "Hill" (Mario, 13 Dec): the deck's first slide. Hill drawing, Javi's logo in a pill, gold marker on
+  // the goal, the sign-in buttons in one white card. Mock-ups: caminos/web-app/mockups/entrada/ (not committed).
+  const demo = rt.config?.demo
   return `<div class="rtEntry">
-    <span class="rtMark">${rtLogo(40)}</span>
-    <h2>Find someone who already made your move</h2>
-    <p>Your Routes agent gets to know you, shows you the real routes of people who started where you are, and asks them for a chat on your behalf. You only hear back when someone says yes.</p>
-    ${google ? '<div id="routesGis"></div>' : ''}
-    ${rt.config?.demo ? (google ? action('rDemo', 'Skip sign-in (demo)', '', 'link') : action('rDemo', 'Continue in demo mode', 'arrow-right')) : ''}
-    ${rt.note ? `<p class="fine rtNote" role="status">${esc(rt.note)}</p>` : ''}
-    <p class="fine">Signing in keeps your conversations so you can come back. After your first chat with a mentor, you can join the community of the job you want, with mentors and people on the same way.</p>
+    <div class="rtEntryArt" role="img" aria-label="Drawing of a path up a hill to a flag"></div>
+    <span class="rtKicker"><span class="routesLogo" aria-hidden="true"><img src="assets/routes.png" alt=""></span>Routes agent</span>
+    <div class="rtEntryBody">
+      <h2>Find someone who already <em>made your move</em></h2>
+      <p class="rtLead">Your Routes agent gets to know you, shows you the real routes of people who started where you are, and asks them for a chat on your behalf. You only hear back when someone says yes.</p>
+      ${google || demo || rt.note ? `<div class="rtEntryCard">
+        ${google ? '<div id="routesGis"></div>' : ''}
+        ${demo ? (google ? action('rDemo', 'Skip sign-in (demo)', '', 'link') : action('rDemo', 'Continue in demo mode', 'arrow-right')) : ''}
+        ${rt.note ? `<p class="fine rtNote" role="status">${esc(rt.note)}</p>` : ''}
+      </div>` : ''}
+      <p class="fine">Signing in keeps your conversations so you can come back. After your first chat with a mentor, you can join the community of the job you want, with mentors and people on the same way.</p>
+    </div>
   </div>`
 }
 // No buttons around the conversation: the person answers with the mic or by typing. Only the
@@ -265,7 +273,7 @@ function paintRoutes() {
   }
   const gis = screenEl.querySelector('#routesGis')
   if (gis && window.google?.accounts?.id)
-    google.accounts.id.renderButton(gis, { type: 'standard', theme: 'outline', size: 'large', text: 'continue_with', shape: 'pill', locale: 'en', width: 300 })
+    google.accounts.id.renderButton(gis, { type: 'standard', theme: 'outline', size: 'large', text: 'continue_with', shape: 'pill', locale: 'en', width: Math.max(200, Math.min(400, gis.clientWidth || 300)) })
 }
 function rtFit(box) {
   box.style.height = 'auto'

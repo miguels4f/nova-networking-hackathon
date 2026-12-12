@@ -1253,21 +1253,113 @@ select {
   width: 40px;
   height: 40px;
 }
+/* Sign-in screen, version A "Hill" (Mario, 13 Dec): the deck's first slide (nova-pitch-v5 slide 1). */
 .rtEntry {
+  --deck-bg: #edf1f8;
+  --deck-line: #d5deef;
+  --deck-muted: #33427a;
+  position: relative;
   flex: 1;
+  display: flex;
+  flex-direction: column;
   overflow: auto;
-  padding: 34px var(--pad) 24px;
-  background: linear-gradient(180deg, var(--tint), #fff 220px);
+  background: var(--deck-bg);
+}
+/* No top bar on the sign-in screen: its name sits in the pill on the hill. CSS only, so the chat code is not touched. */
+.rtTop:has(+ .rtEntry) {
+  display: none;
+}
+/* The drawing takes the free height, so on tall phones the hill still sits just above the title. */
+.rtEntryArt {
+  flex: 1 0 248px;
+  background: url(assets/hill.jpg) center bottom/100% auto no-repeat;
+  mix-blend-mode: multiply; /* the drawing's white sky takes the page colour */
+  -webkit-mask-image: linear-gradient(#000 65%, transparent);
+  mask-image: linear-gradient(#000 65%, transparent);
+  pointer-events: none;
+}
+.rtKicker {
+  position: absolute;
+  top: calc(16px + env(safe-area-inset-top, 0px));
+  left: 16px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 16px 4px 4px;
+  border: 1px solid var(--deck-line);
+  border-radius: 999px;
+  background: #fff;
+  font-weight: 650;
+  font-size: 15px;
+}
+/* Javi's logo (react/routes-logo.css): the artwork framed inside its white margins. */
+.routesLogo {
+  display: block;
+  position: relative;
+  flex: none;
+  width: 48px;
+  aspect-ratio: 1068 / 560;
+  overflow: hidden;
+  border-radius: 999px;
+}
+.routesLogo img {
+  position: absolute;
+  width: 143.82%;
+  max-width: none;
+  height: auto;
+  left: -21.9%;
+  top: -41.25%;
+}
+.rtEntryBody {
+  position: relative;
+  margin-top: -48px;
+  padding: 0 16px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 .rtEntry h2 {
-  font: 30px/1.12 var(--serif);
-  margin: 18px 0 12px;
+  font: 36px/1.04 var(--serif);
+  letter-spacing: -0.03em;
+  margin: 0;
+}
+.rtEntry h2 em {
+  font-style: normal;
+  background: linear-gradient(transparent 62%, var(--gold) 62%, var(--gold) 90%, transparent 90%);
+}
+.rtLead {
+  margin: 0;
+  line-height: 1.4;
+  color: var(--deck-muted);
+}
+.rtEntryCard {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+  border-radius: 24px;
+  background: #fff;
+  box-shadow: 0 10px 24px #17295914, 0 0 0 1px #192a6b15;
 }
 .rtEntry #routesGis {
   display: flex;
   justify-content: center;
-  margin-top: 22px;
   min-height: 44px;
+}
+.rtEntryCard > * {
+  margin: 0;
+}
+.rtEntryCard .link {
+  justify-content: center;
+  border-radius: 999px;
+  font-size: 15px;
+}
+.rtEntryCard .link:hover {
+  background: #e2e9f6;
+}
+.rtEntryCard .rtNote {
+  text-align: center;
 }
 .rtNote {
   color: var(--wine);
