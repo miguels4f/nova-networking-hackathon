@@ -62,7 +62,7 @@ import { buildDraft, draftSigParts, validateIntroRequest, type Draft, type Draft
 import { BadRequest, codeOf, loggable } from "./errors";
 import { analyzeMeeting, askCommunity, askGuide, draftIntroWhy, matchCommunityQuestion, recommendMember, extractProfile, feedbackTurn, interviewTurn, writePrep, mentorCard, mentorRoomTurn } from "./claude";
 import { prepPayload, templatePrep } from "./prep";
-import { inDemo, recording } from "./replay";
+import { inDemo, recording, replayStats } from "./replay";
 import { checkDraft, contactOf, demoAccount, issueSession, mentorToken, readMentorToken, readSession, sameContact, signDraft, verifyGoogleToken } from "./auth";
 import { approveSchedule, introDryRun, requestIntro, seekerUpdatesView } from "./outreach";
 import { onMeetingCancelled, reminderGate, runReminders } from "./reminders";
@@ -1076,5 +1076,12 @@ http
       startReminders();
     }
     console.log(`caminos on http://${HOST}:${PORT} (store: ${storeKind()}; ${hasKey ? "Claude on" : "no API key: fixed script, rules order"}; natural voice ${voiceReady() ? "on" : "off"}; ${googleClientId ? "Google sign-in on" : "no GOOGLE_CLIENT_ID: demo sign-in"})`);
+    // Once a minute, when it changed: how many demo answers were replayed (free), recorded (paid once) or fell back.
+    let lastStats = "";
+    setInterval(() => {
+      const st = JSON.stringify(replayStats());
+      if (st !== lastStats) console.log(`[caminos] demo replay: ${st}`);
+      lastStats = st;
+    }, 60_000).unref();
     countReplays().then((n) => console.log(`[caminos] demo accounts: ${n} recorded Claude answers, ${recording() ? "new ones are recorded once" : "replay only, no API calls (DEMO_REPLAY=only)"}`), () => {});
   });
