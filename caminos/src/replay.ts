@@ -17,6 +17,7 @@ export const inDemo = <T>(demo: boolean, fn: () => Promise<T>) => scope.run(demo
 export const recording = () => process.env.DEMO_REPLAY !== "only";
 
 const stats = { hits: 0, misses: 0, recorded: 0 };
+let inFlight = 0;
 export const replayStats = () => ({ ...stats });
 
 export const replayFetch: typeof fetch = async (input, init) => {
@@ -30,7 +31,8 @@ export const replayFetch: typeof fetch = async (input, init) => {
     return new Response(saved.body, { status: 200, headers: { "content-type": saved.contentType } });
   }
   const max = Number(process.env.DEMO_REPLAY_MAX) || 1500;
-  if (!recording() || (await countReplays().catch(() => max)) >= max) {
+  // Calls in flight count against the cap too (one server process on Railway), and at most 8 at a time.
+  if (!recording() || inFlight >= 8 || (await countReplays().catch(() => max)) + inFlight >= max) {
     stats.misses++;
     console.warn(`[caminos] demo: no recorded Claude answer (${key.slice(0, 8)}), using the fallback`);
     return new Response(JSON.stringify({ type: "error", error: { type: "invalid_request_error", message: "demo: no recorded answer" } }), {
@@ -38,10 +40,15 @@ export const replayFetch: typeof fetch = async (input, init) => {
       headers: { "content-type": "application/json" },
     });
   }
-  const res = await fetch(input, init);
-  if (!res.ok) return res;
-  const text = await res.text();
-  const contentType = res.headers.get("content-type") ?? "application/json";
-  await putReplay(key, contentType, text).then(() => stats.recorded++, (err) => console.warn(`[caminos] demo: could not record an answer: ${(err as Error).message}`));
-  return new Response(text, { status: res.status, headers: { "content-type": contentType, "request-id": res.headers.get("request-id") ?? "" } });
+  inFlight++;
+  try {
+    const res = await fetch(input, init);
+    if (!res.ok) return res;
+    const text = await res.text();
+    const contentType = res.headers.get("content-type") ?? "application/json";
+    await putReplay(key, contentType, text).then(() => stats.recorded++, (err) => console.warn(`[caminos] demo: could not record an answer: ${(err as Error).message}`));
+    return new Response(text, { status: res.status, headers: { "content-type": contentType, "request-id": res.headers.get("request-id") ?? "" } });
+  } finally {
+    inFlight--;
+  }
 };
