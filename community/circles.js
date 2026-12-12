@@ -211,11 +211,107 @@ university.school = 'Comillas'
 university.employer = 'Palantir'
 university.route = 'iMAT → Data intern → FDE'
 university.tags = 'ingenieros ingenieria forward deployed engineering iMAT'
+const uc3m = {
+  school: 'UC3M',
+  title: 'Mechanical Engineers at UC3M',
+  hero: 'Mechanical<br>Engineers<br>at UC3M',
+  goal: 'Mechanical Engineer',
+  job: 'Mechanical Engineer',
+  employer: 'CAF',
+  route: 'Mechanical engineering → CAD intern → CAF',
+  tags: 'ingeniero ingenieros ingenieria mecanico mecanicos mecanica mechanical engineering',
+  members: directory([
+    [
+      'Elena Ríos',
+      'Mechanical Engineer at CAF',
+      'Design reviews',
+      'I took a prototype and its first failed drawing to my interview. Explaining the change was the most useful part.',
+    ],
+    [
+      'Marco Sáez',
+      'Mechanical Engineer at Airbus',
+      'CAD portfolios',
+      'I showed two versions of one drawing and explained why the second was easier to assemble.',
+    ],
+    [
+      'Ana Grau',
+      'Mechanical Engineer at Talgo',
+      'First internships',
+      'I brought a photo of a team project and walked the interviewer through the part I owned.',
+    ],
+    [
+      'Leo Gil',
+      'Mechanical engineering · Year 3',
+      'Design reviews',
+      'I’m preparing a design review. Could we practice explaining our choices?',
+    ],
+    [
+      'Marta Vila',
+      'Mechanical engineering · Year 4',
+      'Prototyping',
+      'I am comparing two enclosure designs for a student project.',
+    ],
+    [
+      'Nico Sol',
+      'Mechanical Engineer at Siemens',
+      'Manufacturing',
+      'A placement on the factory floor taught me to ask who assembles a design before I draw it.',
+    ],
+    [
+      'Inés Soto',
+      'Mechanical engineering · Year 3',
+      'First internship',
+      'I’d like to compare placements in rail and manufacturing.',
+    ],
+    [
+      'Diego Vidal',
+      'Mechanical engineering · Year 3',
+      'CAD portfolios',
+      'I’m preparing a portfolio for my first engineering internship.',
+    ],
+    [
+      'Lola Rey',
+      'Mechanical engineering · Year 2',
+      'Design tools',
+      'I’m learning how to document design decisions.',
+    ],
+  ]),
+  questions: [
+    ['Which drawings belong in my portfolio?', 1, 'Dec 9'],
+    ['What helped you get an internship?', 2, 'Dec 8'],
+    ['What did you learn in manufacturing?', 5, 'Dec 7'],
+  ],
+  storyQuote: 'My first failed drawing got us talking about the design.',
+  timeline: [
+    ['Sep 2024 · Year 3', 'Built a prototype at UC3M'],
+    ['Jun 2025 · Summer', 'CAD internship'],
+    ['Dec 2026 · First engineering role', 'Joined CAF'],
+  ],
+  meetup: 'Design review circle',
+  place: 'UC3M · Leganés campus',
+  event: 'Bring one drawing. Practice a five-minute design review with Ana.',
+  peer: 'Also preparing a design review',
+  question: 'How do I present a prototype that failed?',
+  reason: 'Your portfolio included a failed prototype. What did you explain first?',
+  task: 'Pick one drawing. Explain what you would change and why.',
+  context: 'Elena suggested showing how you make decisions during a design review.',
+  hint: 'Show the first sketch, the problem and one improvement.',
+  placeholder: 'I compared two drawings…',
+  outcomes: ['I revised my portfolio', 'I applied for a placement', 'I got an interview'],
+  receipt: 'I showed both versions of my drawing and got invited to a second interview!',
+  recipient: 'Portfolio review · Nov 26',
+  follow: 'Review your CAD portfolio',
+  sample: 'I added a sketch showing how the second design takes less time to assemble.',
+  peerMatch:
+    'Leo is practicing a design review too. Swap drawings and ask each other about one decision.',
+}
 careerCircle.employer = 'ICON'
 careerCircle.route = 'Ward nurse → Coordinator → CRA'
 careerCircle.tags = 'nurse nursing healthcare pharma trials cra investigacion clinica salud'
-const scenariosData = [university, careerCircle]
-for (const person of university.members) {
-  person.school = university.school
-  if (person.alum) person.currentRole = person.role.split(' at ')[0]
+const scenariosData = [university, careerCircle, uc3m]
+for (const source of [university, uc3m]) {
+  for (const person of source.members) {
+    person.school = source.school
+    if (person.alum) person.currentRole = person.role.split(' at ')[0]
+  }
 }

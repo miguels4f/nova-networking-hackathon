@@ -6,27 +6,27 @@ import { normalize } from "./text";
 // family label is shown to the seeker.
 export const FAMILIES = {
   comercial: {
-    label: "trato comercial con clientes",
+    label: "face-to-face sales to clients",
     words: ["comercial", "ventas", "vendedor", "banca personal", "banquero", "cajer", "atencion al cliente", "account", "agente de", "asesor financiero", "asesora financiera", "oficina", "sucursal", "dependient", "teleoperador", "bdr", "sdr"],
   },
   tecnologia: {
-    label: "tecnología",
+    label: "technology",
     words: ["desarroll", "developer", "ingenier", "sre", "devops", "platform", "software", "programador", "datos", "data", "cto", "product manager", "front", "backend"],
   },
   analisis: {
-    label: "análisis financiero y control",
+    label: "financial analysis and control",
     words: ["analista", "contable", "contabilidad", "auditor", "auditoria", "private equity", "m&a", "riesgo", "cumplimiento", "kyc", "control", "tesorer", "financier"],
   },
   administracion: {
-    label: "administración y gestión",
+    label: "administration and management",
     words: ["administrativ", "gestora de casos", "gestor de casos", "auxiliar", "secretari", "asistente", "office", "recepcion", "back office", "operaciones"],
   },
   legal: {
-    label: "asesoría legal y fiscal",
+    label: "legal and tax advice",
     words: ["abogad", "fiscal", "legal", "juridic", "laboralista", "notari"],
   },
-  salud: { label: "salud", words: ["enfermer", "medic", "fisioterap", "farmac", "celador"] },
-  educacion: { label: "enseñanza", words: ["profesor", "docente", "maestr", "formador", "tutor", "educador"] },
+  salud: { label: "health", words: ["enfermer", "medic", "fisioterap", "farmac", "celador"] },
+  educacion: { label: "teaching", words: ["profesor", "docente", "maestr", "formador", "tutor", "educador"] },
 } as const;
 export type Family = keyof typeof FAMILIES;
 

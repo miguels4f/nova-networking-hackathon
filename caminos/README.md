@@ -2,6 +2,18 @@
 
 Owner: Miguel. Framework-free TypeScript module; the app imports `caminos/src/index.ts`.
 
+**The product is Javi's community app with the Routes agent inside (`/comunidad/`); the root URL redirects there.**
+The standalone page (`web/index.html`) was removed on Sat 12 Dec (it is in git history): sections below that describe
+"the page" or "the standalone page" describe that history; the same agent, sign-in and voice now live in the Routes tab.
+
+## Language
+
+The Routes agent and the standalone page speak English (decided Sat 12 Dec): every prompt in `src/claude.ts`, the fixed script,
+the glossary, the intro email, the UI copy, and the speech recognition and synthesis (`en-US`). The kit data stays in Spanish
+(job titles, sectors, company kinds, free text, mentors' own words): it is never translated, reasons quote it letter by letter
+in its original language, and keyword lists that read it keep their Spanish words next to the English ones. After changing
+the voice prompt, run `npm run voice:setup` to update the ElevenLabs agent (it is not run automatically).
+
 ## What it does
 
 1. **Discover (`discover`)**: from where the seeker is today (job title, sector, or degree), find the
@@ -23,6 +35,22 @@ Owner: Miguel. Framework-free TypeScript module; the app imports `caminos/src/in
      value; `reasonIsGrounded` drops the ones that don't. On any API error, the rules order stays.
 
 The reasons are also the seeker's brief and the "why we're writing to you" line of the mentor email.
+
+## Entry screen and sign-in
+
+The page opens on the entry card (prototype v1 "Mínima"). With `GOOGLE_CLIENT_ID` in `.env.local` it shows
+Google's own button (Google Identity Services); the browser sends Google's ID token to `POST /api/auth/google`,
+`src/auth.ts` checks it with Google's tokeninfo endpoint (audience, issuer, expiry, verified email) and the seeker
+id becomes `g-<Google sub>`. Without a client id, or when Google's script does not load, the card shows a demo
+button and says "Demo mode"; the demo id (`demo-<random>`) stays in the browser so a returning demo user keeps
+their sessions. Both return a session token (HMAC, 7 days; secret `SESSION_SECRET` or random per server start),
+and `/api/seeker` and `/api/turn` take the seeker id only from that token. "Sign out" signs out.
+
+Google client id: Google Cloud console > APIs & Services > Credentials > Create credentials > OAuth client ID >
+Web application; Authorised JavaScript origins: `http://localhost:5173` and `http://localhost`. Put it in the
+repo root `.env.local` as `GOOGLE_CLIENT_ID=...` and restart `npm run dev`. Open the app at `http://localhost:5173`,
+not `127.0.0.1` (Google checks the origin). The demo button stays available on the server on purpose: it is the
+fallback when Google's script does not load (venue wifi).
 
 ## Intake interview (part 1 of IDEA.md, the step before Caminos)
 
@@ -49,7 +77,7 @@ the seeker by voice (the browser's Web Speech API, es-ES; Chrome, Edge or Safari
 - **Many sessions**: every turn is saved to `data/interviews/<seekerId>.json` (git-ignored: these
   are personal answers). A returning seeker gets their profile back; the next session opens by
   recalling it and asking what changed, and Claude returns the whole revised profile (new answers
-  win). The demo keeps one seeker id per browser (`localStorage`).
+  win). Each seeker is their signed-in account (Google) or, in demo mode, one id per browser.
 - **Without Claude** (no key, or the call fails): a fixed 11-question script (drivers read from likes/dislikes by keywords); on later sessions it
   asks only what is still missing.
 - `toSeeker(intake)` feeds `discover()` (destination in mind and likes first, avoided sectors
@@ -61,7 +89,7 @@ With ElevenLabs keys the page shows «🎙️ Hablar con el agente»: a real spo
 turn-taking and interruptions, instead of the browser's push-to-talk.
 
 - **Who does what.** ElevenLabs runs the call: speech recognition, turn-taking, interruptions and
-  the Spanish voice (`eleven_flash_v2_5`). Its brain is Claude (`ELEVENLABS_LLM`, default
+  the voice (`eleven_flash_v2`: English agents must use turbo or flash v2; the agent language is `en`). Its brain is Claude (`ELEVENLABS_LLM`, default
   `claude-opus-5-5`, reasoning effort low), driven by our interviewer prompt (`voicePrompt()` in
   `src/claude.ts`: the same rules as the text interview, without the JSON). That Claude call is
   billed by ElevenLabs, not by our Anthropic key.
@@ -73,7 +101,7 @@ turn-taking and interruptions, instead of the browser's push-to-talk.
   server) and two dynamic variables: `primer_mensaje` (a returning seeker is greeted with what
   they said last time) and `contexto_previo` (their earlier profile, injected into the prompt).
 - **Set-up (once):** put `ELEVENLABS_API_KEY` in `.env.local`, optionally `ELEVENLABS_VOICE_ID` (a
-  Spanish voice from their library), then run `npm run voice:setup`. It creates the agent and writes
+  English voice from their library), then run `npm run voice:setup`. It creates the agent and writes
   `ELEVENLABS_AGENT_ID` to `.env.local`; run it again after changing the prompt.
 - Without those keys nothing changes: the browser-voice interview above is the fallback.
 - Checked: unit tests and the page flow with a mocked ElevenLabs client (transcript, interruption
@@ -82,6 +110,157 @@ turn-taking and interruptions, instead of the browser's push-to-talk.
 
 Note: Chrome's speech recognition sends audio to Google's servers. Fine for a demo with our own
 voices; say so if a judge asks.
+
+## Inside Javi's community app (`/comunidad/`)
+
+The server also serves `community/` at `/comunidad/`. There the bottom bar has a **Routes** tab
+(`community/routes.js`): the same agent chat, drawn with the community app's components. Google
+sign-in is asked only in that tab; the other tabs open once the seeker joins a community (see the journey below).
+"Ask for a chat" opens the app's request sheet. Today the tab still sends the legacy request shape (the seeker's question,
+the old draft preview, then "Request intro" saves it on the seeker's record, one per mentor, at most 5, nothing is sent);
+the new shape that emails the mentor is in "Mentor email flow (for the Routes tab)" below. Saved requests show in My requests
+and in Messages. The tab
+exists only when served by caminos: the standalone `Comillas.html` / `Demo.html` exports leave it out.
+There are no buttons around the conversation: the agent opens it, and the seeker answers by typing or with the mic.
+During the interview the mic is the ElevenLabs natural voice when `ELEVENLABS_*` is configured (a spoken conversation;
+tap the mic again to finish; the transcript fills the chat and `/api/voice/turns` extracts the profile and returns
+`complete`); otherwise, and after the interview, it is the browser's dictation (tap, talk, tap again and it is sent).
+`GET /api/config` returns `{ googleClientId, demo }`: `demo` is true without `GOOGLE_CLIENT_ID` or with
+`ALLOW_DEMO=1`; both pages offer demo sign-in (also as the fallback when Google fails to load) only then.
+
+### The guided journey (`community/journey.js`, `src/journey.ts`)
+
+At `/comunidad/` a career changer first sees only the agent (the bottom bar is hidden) until they
+join a community:
+
+1. **Interview → routes → mentors → request**, as above. Nothing opens before the agent has the whole
+   profile (`REQUIRED` in `src/interview.ts`: current job, what they dislike, what they want to change,
+   studies, city, what gives them energy, worries, limits, their question; where they lean and sectors
+   to avoid may stay empty). There is no "finish" button in the chat; the model is told what is still
+   missing, a goodbye before that becomes the next missing question (a field asked twice with no answer
+   passes as "(no answer)", so nobody gets stuck), `/api/turn` and `/api/seeker`
+   return `complete`, and `/api/request` refuses an incomplete profile.
+2. **The mentor answers** on the pool's pages only (`/mentor/r/<token>`, the links in the intro email): accept with the
+   times they can talk, decline, or stop all messages. Opt-outs live only in the pool (`pool_suppression`). The seeker's
+   page asks `/api/seeker` every 5 s while a request is open; the server copies the pool's state onto the seeker's
+   record (`syncFromPool`, `src/journey.ts`).
+3. **Only a yes reaches the seeker**: the agent shows the mentor's times, the seeker approves one (`/api/schedule`) and
+   each side gets its own email with the time and the meeting link. A decline, an opt-out or an expiry is never shown
+   (the request just keeps "waiting") and the agent never swaps in another mentor (`swaps` is always empty).
+   Legacy requests (the old shape) still use the old mentor page, `/mentor?t=<token>` (`web/mentor.html`), until the
+   Routes tab moves to the new shape; that page refuses pool requests.
+4. **After the chat**, "I had the chat" starts a feedback chat (`/api/meeting/feedback`, Haiku; four
+   fixed questions without an API key). The seeker can add the transcript (pasted, or a .txt/.vtt/.srt
+   file read in the browser).
+5. **Conclusions** (`/api/meeting/analyze`, Opus; a template without an API key): did the match hold
+   (each reason the agent gave, held or not, and what to learn for future matches), the advice with
+   the quote it comes from (advice whose quote is not found in the transcript or in what the seeker
+   said is dropped), next steps, a reason for a second chat, and a draft post.
+6. **Join the community of X**, X being the concrete job the seeker wants (from the analysis; without
+   Claude, the mentor's current title). It renames the app's career circle to X, unlocks the other
+   tabs, and shows the community's posts (progress and tips, first names only) on Home.
+
+Stored on the seeker's record (`requests[].status/slot/meeting`, `community`, `posts`); match learnings
+are stored but not yet used by the ranking.
+Caps and opt-outs come from the pool export only (`requestsThisMonth`, `capPerMonth`, `optedOut` per mentor; the pool's
+`recordRequest` also applies the seeker cap and the 30-day pair rule). The seeker's record holds no opt-out and no load.
+
+## Mentor email flow (for the Routes tab)
+
+Decided Sat 12 Dec (Pablo, Miguel agreed): the pool is the whole MENTOR side, the guided journey is the SEEKER side.
+Every route needs `authorization: Bearer <token>`; the seeker id always comes from the token, never from the body.
+Everything the users read is English; kit data (job titles, sectors) stays as it is. Calls last 30 minutes.
+
+**1. The draft: `POST /api/draft`**
+
+```jsonc
+// request
+{ "destination": "Tecnología", "bridge": "Analista de datos", "mentorId": "p_123" }   // bridge optional (string or null)
+// response 200
+{
+  "to": "Lucía",                    // the mentor's first name a seeker may see, "" when there is none
+  "subject": "Ana, from gestora de banca to tecnología: a 30-minute chat?",
+  "intro": "I'm the Routes agent, an AI assistant that connects people who want to change jobs with people who already made that move. Ana would like to talk to you.",
+  "why": "I'm writing to you because you started as «…», where Ana is today, and moved into … It's exactly the path Ana is considering.",
+  "ask": "Could you spare 30 minutes to help someone start the path you walked? …",
+  "seeker": { "firstName": "Ana", "picture": "https://lh3.googleusercontent.com/…", "line": "Gestora de banca · Madrid", "studies": "Grado en ADE", "destination": "Tecnología" },
+  "cited": [{ "text": "…", "field": "stages[0].title", "value": "…" }],   // at most 3
+  "by": "claude",                   // or "template"
+  "sig": "…"                        // signs everything but to and by
+}
+// 400 { "error": "finish the interview first" | "this mentor is no longer available" | "this mentor does not match this destination" | "this draft cannot be sent" }
+```
+
+The draft is built from the seeker's stored interview and the server's own match reasons only; the page sends no text.
+Show it as a card (photo or initial, first name, line, studies, destination) with intro, why and ask. The proposal card
+must say: **"Approving shares your name and email with this person."**
+
+**2. Send: `POST /api/request`** with the draft exactly as received (any change is a 400 "the draft changed, ask for it again"):
+
+```jsonc
+// request
+{ "mentorId": "p_123", "subject": "…", "intro": "…", "why": "…", "ask": "…", "seeker": { … }, "cited": [ … ], "sig": "…" }
+// response 200
+{ "ok": true, "message": "I'm contacting profiles. I'll let you know as soon as someone replies.",
+  "requests": [ … ], "swaps": [], "asked": ["p_123", …], "community": null, "posts": [] }   // the same journey as /api/seeker
+{ "ok": false, "reason": "already_asked" | "seeker_cap" | "unavailable" }
+```
+
+The pool records the request (its caps, the seeker cap and the 30-day pair rule) and the mentor gets the intro email
+(only addresses on `EMAIL_ALLOWLIST`; never a Nova profile during the hackathon; otherwise a dry run). The seeker's record
+gets the journey entry (`via: "pool"`), keyed by `mentorId`. The answer is the same whether the mail went, was a dry run or
+failed. A kit mentor or no `DATABASE_URL` is a dry run: nothing in the pool, the journey entry is still saved.
+After sending, show: **"I'm contacting profiles. I'll let you know as soon as someone replies."** (the `message` field).
+
+**3. Updates: `POST /api/updates`** `{}` → only the requests a mentor accepted:
+
+```jsonc
+[{ "requestId": "r_ab12cd34ef56", "mentorFirstName": "Lucía", "slots": ["2026-12-14T09:00:00+01:00", …],
+   "proposal": "2026-12-14T09:00:00+01:00", "scheduledFor": null, "meetingUrl": null }]   // [] without DATABASE_URL
+```
+
+`/api/seeker` carries the same state per request in `requests[]`: `status` is `"sent"` (waiting), `"accepted"` (with
+`slots`, `requestId`), `"scheduled"` (with `scheduledFor`, `slot` as text, `meetingUrl`), `"cancelled"` (with `cancelledBy`: `"mentor"` or
+`"seeker"`; no time, slots or link) or `"met"`; plus `via` (`"pool"` or `"legacy"`). **Declines never appear**: a declined, expired or opted-out request stays `"sent"`, and nothing
+is swapped (`swaps` is always `[]`; `POST /api/request/swapped` is a no-op kept so today's tab does not error).
+
+**4. Schedule: `POST /api/schedule`**
+
+```jsonc
+// request: one of the offered slots, as received
+{ "requestId": "r_ab12cd34ef56", "when": "2026-12-14T09:00:00+01:00" }
+// response 200
+{ "ok": true, "scheduledFor": "2026-12-14T09:00:00+01:00", "meetingUrl": "https://…/reunion/…" }
+{ "ok": false, "reason": "not_found" | "unavailable" | "already_scheduled" | "bad_slot" | "seeker_cap" }   // unavailable also without DATABASE_URL
+```
+
+Each side gets its own email with the time and the meeting link (no `/mentor/` link in either). Then "I had the chat"
+(`/api/meeting/met`) works as before: it needs `"scheduled"`.
+
+**5. Reminders, cancel and profile refresh (`src/reminders.ts`, English, all through `sendMail`)**
+
+The pool decides what is due and holds the claims (`pool/src/reminders.ts`); caminos writes and sends. One pass runs 60 s
+after start and every 15 minutes, never two at once (each pass cut off after 5 minutes, at most 25 mails), only when `DATABASE_URL`
+is set and `REMINDERS=on` (opt-in: `on` only on Railway, off on laptops that use the team database). It refuses to start,
+with one log line, when `POOL_NOW` is set or `PUBLIC_URL` does not start with `https://`. Intro reminders and profile refreshes
+go out only between 09:00 and 20:00 Madrid time; meeting reminders at any hour.
+
+- Intro reminder: one mail, 48 to 72 hours after an unanswered intro whose mail really went out (same Yes / No links), never a second.
+- Call reminder: about 24 h before a call booked at least 36 h ahead ("Coming up: ..."), only when the mentor can be written to, to each side as its own mail (no reply-to). The mentor's copy
+  has the stop link; the seeker's has no mentor link. Each copy has a one-click cancel (`/mentor/x/<token>`).
+- Cancel notice: when a call is cancelled on its page, the other side is told kindly (runs whatever `REMINDERS` says). The
+  seeker's page then shows the request as `"cancelled"` with who cancelled it.
+- Profile refresh: every 4 months a mentor who signed up gets "Update my profile" (login link) and "My path is still
+  current"; asked again every 30 days until they answer.
+- Every item is claimed in the database before its mail is sent, so two runs never send twice; a failed send is logged by
+  code and not retried. Nobody with a Nova source, nobody opted out (checked again right before the send).
+  The log line holds counts only: `[reminders] intro 1, meeting 2, refresh 0, skipped 0, failed 0` (a dry run counts as sent).
+
+**To remove once the Routes tab uses the new shape:** the legacy request path (`legacyRequest` and the `intake` branch of
+`/api/draft` with its `top`/`question`/`bottom` fields, in `src/server.ts`; the open-request cap `MAX_REQUESTS`) and the old
+mentor page (`web/mentor.html`, `GET /mentor`, `/api/mentor/view`, `/api/mentor/answer`, `mentorToken`/`readMentorToken`
+in `src/auth.ts`, `mentorSlots`/`answerRequest` in `src/journey.ts`, `demoMentorLink` and `mentorLink`), and
+`/api/request/swapped` with `swaps`.
 
 ## The mentor pool contract (for Drakit0's pool)
 
@@ -104,11 +283,27 @@ The demo reads the kit from `data/kit_hackathon_networking/json` (unzip
 `resources/kit_hackathon_networking.zip` into `data/`). `--claude` needs `ANTHROPIC_API_KEY` in the
 environment (`.env.local` is never committed).
 
+## Mentor pages
+
+`/mentor/<token>` and `/mentor/r/<token>` (mentor onboarding, booked completion call, accept or decline a request, opt-out)
+are served by `pool/` from this server; the links are signed. Env vars: `PUBLIC_URL` (the app's public address; on Railway
+`https://caminos-production.up.railway.app`, the default `http://localhost:5173` would put localhost in every link),
+`POOL_CALL_WEEKENDS=1` (weekend call slots, for the Sunday demo), `POOL_DB_SSL` (`off`, `on` or `insecure`; `*.railway.internal`
+is encrypted without a certificate check by default, a remote host is verified: use `insecure` from a laptop through the public
+proxy, or `POOL_DB_CA`), `POOL_SECRET` (leave it unset: the secret then lives in the database and everyone shares it; if set, the
+same value on Railway and on every laptop). Less common ones: `PORT` and `HOST` (where the server listens; default 5173 on 127.0.0.1, all interfaces on Railway), `KIT_DIR` (the kit's json folder; default `data/kit_hackathon_networking/json`, read when the server starts), `DATABASE_SSL=off` (the seeker store's TLS to MySQL; otherwise encrypted without a certificate check), `RAILWAY_ENVIRONMENT` (set by Railway; the server then listens on all interfaces), `ANTHROPIC_AUTH_TOKEN` (instead of `ANTHROPIC_API_KEY`), `CAMINOS_CACHE` and `CAMINOS_NOW` (model cache folder and a pinned clock, for tests and rehearsals), `INTERVIEW_DIR` (where seeker files go without a database), `POOL_DATA_DIR` (the pool's Nova data folder, for a git worktree). With `DATABASE_URL` set the mentor pool comes from the pool's MySQL (people who opted
+out are left out), otherwise from the kit; the kit is also the fallback when the database is unreachable, the pool has no complete
+mentor yet, or `POOL_DISABLED=1`. See `pool/README.md`.
+
 ## Known limits
 
 - Caps: this module skips a mentor at `capPerMonth` or `optedOut`, but the app owns the counts
   (`requestsThisMonth`) and the per-seeker request limit. The kit has no caps.
 - A reason must quote a real field value, but its wording is not checked against that value.
+- Demo shortcuts in the legacy journey: a demo account's chat shows the old mentor page's signed link for a legacy
+  request (so one person can play both sides; Google accounts only with `DEMO_MENTOR_LINK=1`), so a demo account can
+  also opt a pool mentor out (it is recorded in `pool_suppression`); joining a community is not checked on the server
+  against a finished chat.
 
 - The kit is small: destinations hold 1 to 4 stories, so bridge roles rarely reach 2. Nova profiles
   will fill this in through the same `Mentor` type.

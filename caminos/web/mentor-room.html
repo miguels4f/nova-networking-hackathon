@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Routes · Your mentor room</title>
+<style>
+  :root { --ink:#16254a; --grey:#5d6781; --line:#e3e7f0; --tint:#eef3ff; --blue:#1f4fd1; --green:#0d6b57; --soft:#f6f8fc; }
+  * { box-sizing:border-box }
+  body { margin:0; font:16px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color:var(--ink); background:var(--soft) }
+  main { max-width:620px; margin:0 auto; padding:22px 16px 60px }
+  header { display:flex; align-items:center; gap:10px; margin-bottom:18px }
+  header strong { font-size:22px; letter-spacing:-.03em }
+  header span { color:var(--grey); font-size:14px }
+  h1 { font-size:28px; line-height:1.1; margin:0 0 8px; letter-spacing:-.02em }
+  h2 { font-size:19px; margin:0 0 6px }
+  p { margin:6px 0 }
+  .fine { color:var(--grey); font-size:14px }
+  .card { background:white; border:1px solid var(--line); border-radius:20px; padding:18px; margin:14px 0; box-shadow:0 6px 20px #16254a0a }
+  .badge { display:inline-block; font-size:12px; font-weight:600; padding:3px 9px; border-radius:12px; background:var(--tint); color:var(--blue); margin-left:6px; vertical-align:middle }
+  .badge.ok { background:#e2f5ef; color:var(--green) }
+  .log { display:flex; flex-direction:column; gap:8px; margin:12px 0 }
+  .msg { max-width:88%; padding:9px 13px; border-radius:16px; white-space:pre-wrap }
+  .agent { background:var(--tint); align-self:flex-start; border-bottom-left-radius:4px }
+  .me { background:var(--ink); color:white; align-self:flex-end; border-bottom-right-radius:4px }
+  .typing { color:var(--grey); font-style:italic }
+  form { display:flex; gap:8px; align-items:flex-end }
+  textarea { flex:1; font:inherit; border:1px solid var(--line); border-radius:14px; padding:10px 12px; resize:vertical; min-height:46px }
+  button { font:inherit; font-weight:600; border:0; border-radius:999px; padding:10px 16px; cursor:pointer; background:var(--ink); color:white }
+  button.secondary { background:white; color:var(--ink); border:1px solid var(--line) }
+  button:disabled { opacity:.5; cursor:default }
+  ul { margin:6px 0 0; padding-left:20px }
+  li { margin:3px 0 }
+  dl { margin:8px 0 0 } dt { font-size:13px; color:var(--grey); margin-top:8px } dd { margin:2px 0 0 }
+  .error { color:#a3261b }
+  .highlight { border-color:#9fd8c6; background:#f3fbf8 }
+  summary { cursor:pointer; margin-top:6px }
+</style>
+</head>
+<body>
+<main>
+  <header><strong>Routes</strong><span>Your mentor room</span></header>
+  <div id="app"><p class="fine">Loading…</p></div>
+</main>
+<script>
+const token = decodeURIComponent(location.pathname.split('/').filter(Boolean)[1] || '')
+const app = document.getElementById('app')
+let room = null
+let busy = false
+let error = ''
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
+
+async function post(path, body) {
+  const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ t: token, ...body }) })
+  const data = await r.json().catch(() => ({}))
+  if (!r.ok) throw new Error(data.error || 'Something went wrong')
+  return data
+}
+
+async function load() {
+  try { room = await post('/api/mentor/room', {}); error = '' } catch (e) { error = e.message }
+  paint()
+}
+
+function when(iso) {
+  if (!iso) return ''
+  return new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Madrid', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(iso)) + ' (Madrid time)'
+}
+
+function chat(kind, turns, done, open, closedText) {
+  const log = turns.map((t) => `<div class="msg ${t.role === 'agent' ? 'agent' : 'me'}">${esc(t.text)}</div>`).join('')
+  if (!open) return `<p class="fine">${closedText}</p>`
+  if (!turns.length) return `<button data-start="${kind}" ${busy ? 'disabled' : ''}>Start</button>`
+  if (done) return `<details><summary class="fine">See the conversation</summary><div class="log">${log}</div></details>`
+  return `<div class="log">${log}${busy === kind ? '<div class="msg agent typing">…</div>' : ''}</div>
+    ${done ? '' : `<form data-kind="${kind}"><textarea name="text" rows="2" maxlength="2000" placeholder="Write your answer" required></textarea>
+      <button ${busy ? 'disabled' : ''}>Send</button></form>
+      <p><button class="secondary" data-done="${kind}" ${busy ? 'disabled' : ''}>Done</button></p>`}`
+}
+
+function paint() {
+  if (error && !room) { app.innerHTML = `<div class="card"><p class="error">${esc(error)}</p></div>`; return }
+  const r = room
+  const s = r.seeker
+  const c = r.card
+  const met = r.status === 'met'
+  app.innerHTML = `
+    <h1>Thank you for helping</h1>
+    <p>You’re talking with someone who starts as <strong>${esc(s.startsAs || 'someone in another field')}</strong> and wants to reach <strong>${esc(s.goal || 'a new job')}</strong>.</p>
+    ${s.question ? `<p class="fine">Their question for you: “${esc(s.question)}”</p>` : ''}
+    ${r.scheduledFor ? `<p class="fine">Your chat: ${esc(when(r.scheduledFor))} · 30 minutes</p>` : ''}
+    ${error ? `<p class="error">${esc(error)}</p>` : ''}
+
+    <section class="card${r.outcome ? ' highlight' : ''}">
+      <h2>What they did with your advice</h2>
+      ${r.outcome ? `
+        <p>They are heading to <strong>${esc(r.outcome.targetRole)}</strong>${r.outcome.joined ? ` and joined the <strong>${esc(r.outcome.joined)}</strong> community` : ''}.</p>
+        ${r.outcome.advice.length ? `<p class="fine">What they took from you</p><ul>${r.outcome.advice.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+        ${r.outcome.nextSteps.length ? `<p class="fine" style="margin-top:10px">What they will do next</p><ul>${r.outcome.nextSteps.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+        ${r.outcome.secondChat ? `<p class="fine" style="margin-top:10px">A reason for a second chat: ${esc(r.outcome.secondChat)}</p>` : ''}`
+      : `<p class="fine">When they tell the agent how it went and choose to share it, you’ll see here what they did with your advice.</p>`}
+    </section>
+
+    <section class="card">
+      <h2>Before the chat: your path ${r.interviewDone ? '<span class="badge ok">Done</span>' : ''}</h2>
+      <p class="fine">A few questions from the agent about your own move, so it can send you the right people. Like the person you’re helping, you only talk; it takes three minutes.</p>
+      ${chat('interview', r.interview, r.interviewDone, true, '')}
+    </section>
+
+    <section class="card">
+      <h2>After the chat: how did it go? ${r.feedbackDone ? '<span class="badge ok">Done</span>' : ''}</h2>
+      ${chat('feedback', r.feedback, r.feedbackDone, met, 'This opens when your chat is over.')}
+    </section>
+
+
+    <section class="card">
+      <h2>Your profile</h2>
+      ${c ? `<dl>
+        ${c.path ? `<dt>Your move</dt><dd>${esc(c.path)}</dd>` : ''}
+        ${c.turningPoints.length ? `<dt>What made it work</dt><dd><ul>${c.turningPoints.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></dd>` : ''}
+        ${c.helpsWith.length ? `<dt>You can help with</dt><dd><ul>${c.helpsWith.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></dd>` : ''}
+        ${c.adviceStyle ? `<dt>How you like to help</dt><dd>${esc(c.adviceStyle)}</dd>` : ''}
+        ${c.aboutTheChat ? `<dt>The chat, for you</dt><dd>${esc(c.aboutTheChat)}</dd>` : ''}
+        ${c.seekerReady ? `<dt>What they need next</dt><dd>${esc(c.seekerReady)}</dd>` : ''}
+        ${c.meetAgain ? `<dt>Meet again</dt><dd>${esc(c.meetAgain)}</dd>` : ''}
+      </dl>` : '<p class="fine">The agent writes it from your answers above.</p>'}
+    </section>`
+}
+
+async function turn(kind, history, end) {
+  busy = kind
+  paint()
+  try {
+    const out = await post('/api/mentor/room/turn', { kind, history, end })
+    room = out.room
+    error = ''
+  } catch (e) { error = e.message }
+  busy = false
+  paint()
+}
+
+app.addEventListener('click', (e) => {
+  const b = e.target.closest('button')
+  if (!b || busy) return
+  if (b.dataset.start) turn(b.dataset.start, [], false)
+  if (b.dataset.done) turn(b.dataset.done, room[b.dataset.done], true)
+})
+app.addEventListener('submit', (e) => {
+  e.preventDefault()
+  if (busy) return
+  const kind = e.target.dataset.kind
+  const text = e.target.text.value.trim()
+  if (!text) return
+  turn(kind, [...room[kind], { role: 'seeker', text }], false)
+})
+// The seeker may share their results later: look again now and then while the page is open.
+setInterval(() => { if (!busy && !document.hidden && !document.activeElement?.matches('textarea')) load() }, 15000)
+load()
+</script>
+</body>
+</html>

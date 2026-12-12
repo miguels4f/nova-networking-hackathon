@@ -46,3 +46,7 @@
 .routesTab[aria-current]::before {border-color:#86cfff}
 .routesTab:active .routesLogo {transform:scale(.94)}
 #app .rtTop .routesLogo {width:48px}
+/* Blue artwork by default; the green copy in the green themes. */
+.routesLogo .green {display:none}
+:is(.career, .founders) .routesLogo .green {display:block}
+:is(.career, .founders) .routesLogo .blue {display:none}

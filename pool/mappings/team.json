@@ -1,0 +1,19 @@
+{
+  "community": { "id": "equipo", "kind": "other", "name": "Equipo (mentores de la demo)", "provides": "mentors" },
+  "file": "data/communities/team.csv",
+  "format": "csv",
+  "legalBasis": "consent",
+  "membershipKind": "participant",
+  "columns": {
+    "key": "id",
+    "name": "nombre",
+    "email": "email",
+    "city": "ciudad",
+    "degree": "titulacion",
+    "currentTitle": "puesto_actual",
+    "currentCompanyKind": "tipo_empresa",
+    "currentArea": "area_actual",
+    "currentFrom": "desde",
+    "stagesJson": "trayectoria"
+  }
+}

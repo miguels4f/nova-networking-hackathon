@@ -39,6 +39,8 @@ function load() {
     education: s(a.formacion),
     city: s(a.ciudad),
     canHelpWith: s(a.p22_tema_mentoria),
+    story: [s(a.trayectoria), s(a.cambios_recientes)].filter(Boolean).join(" "),
+    answersWhen: s(a.p25_que_te_hace_contestar),
     inboundPerMonth: s(a.p24_mensajes_mes),
     stages: (byPerson.get(s(a.id)) ?? [])
       .sort((x, y) => Number(x.orden) - Number(y.orden))

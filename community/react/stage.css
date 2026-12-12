@@ -140,3 +140,7 @@ body.founders .sg-card { background: radial-gradient(ellipse at 115% 115%, #068e
 .sg-intro p {margin:14px 0; color:#425568}
 .demo.guided .sg-intro button {width:100%; color:var(--sg-ink); border:0}
 .demo.guided .sg-intro .sg-next {margin-top:12px; background:var(--sg-ink); color:white}
+
+/* ?solo: the guide with only the seeker's phone (the stage demo at /comunidad/?demo=1). */
+.demo.guided.solo .phones { grid-template-columns: minmax(0, 420px); justify-content: center; }
+.demo.guided.solo .sg-pair { grid-template-columns: 1fr; }

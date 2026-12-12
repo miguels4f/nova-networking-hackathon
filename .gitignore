@@ -44,6 +44,7 @@ next-env.d.ts
 /data/*
 !/data/README.md
 *.csv
+!/pool/tests/fixtures/*.csv
 *.parquet
 *.sqlite
 *.db
@@ -62,3 +63,6 @@ next-env.d.ts
 *.ogg
 *.opus
 *.aac
+
+# Organisers' BuilderBase download (credits PDF with a personal claim link, kit copy): local only
+/doc_NOVA_BuilderBase/

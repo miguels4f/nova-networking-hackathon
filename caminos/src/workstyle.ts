@@ -7,18 +7,18 @@ import { normalize, overlap } from "./text";
 // it is explainable, and every "fits you" line cites the job title it read.
 
 export const DRIVERS = {
-  personas: "Trato con gente",
-  reto_intelectual: "Reto intelectual",
-  construir: "Construir cosas",
-  ayudar: "Ayudar a personas",
-  creatividad: "Trabajo creativo",
-  organizar: "Organizar y poner orden",
-  liderar: "Liderar equipos",
-  vender: "Vender y negociar",
-  analizar: "Analizar datos",
-  ensenar: "Enseñar y explicar",
-  autonomia: "Autonomía",
-  estabilidad: "Estabilidad",
+  personas: "Dealing with people",
+  reto_intelectual: "Intellectual challenge",
+  construir: "Building things",
+  ayudar: "Helping people",
+  creatividad: "Creative work",
+  organizar: "Organising and keeping order",
+  liderar: "Leading teams",
+  vender: "Selling and negotiating",
+  analizar: "Analysing data",
+  ensenar: "Teaching and explaining",
+  autonomia: "Autonomy",
+  estabilidad: "Stability",
 } as const;
 export type Driver = keyof typeof DRIVERS;
 export const DRIVER_KEYS = Object.keys(DRIVERS) as Driver[];
@@ -31,7 +31,7 @@ export const emptyWorkStyle = (): WorkStyle => ({ drivers: [], disciplines: [] }
 
 // Words in a job title or company description -> drivers that job exercises.
 const ROLE_WORDS: Record<Driver, string[]> = {
-  personas: ["atencion", "cliente", "comercial", "account", "recepcion", "recruiter", "talent", "seleccion", "rrhh", "community", "relaciones", "camarer", "dependient", "agente", "enfermer", "trabajador social"],
+  personas: ["atencion", "cliente", "comercial", "account", "recepcion", "recruiter", "talent", "seleccion", "rrhh", "community", "relaciones", "camarer", "dependient", "agente", "enfermer", "trabajador social", "customer", "sales rep", "nurse", "recruit"],
   reto_intelectual: ["investig", "cientific", "ingenier", "arquitect", "analista", "consultor", "desarroll", "data", "datos", "estrateg", "postdoc", "predoc", "biolog", "fisic", "quimic", "abogad", "medic"],
   construir: ["desarroll", "ingenier", "developer", "engineer", "arquitect", "obra", "construc", "fabric", "product", "devops", "platform", "front", "back", "tecnic", "cofundador", "fundador"],
   ayudar: ["enfermer", "medic", "terapeut", "social", "educador", "orientador", "soporte", "atencion", "cuidad", "psicolog", "ong", "voluntari", "talent", "recruiter", "selecc", "clinical"],
@@ -48,18 +48,18 @@ const ROLE_WORDS: Record<Driver, string[]> = {
 // Words a person says about what they like or dislike -> drivers. Used by the fixed script only;
 // Claude rates drivers directly in the interview.
 const TALK_WORDS: Record<Driver, string[]> = {
-  personas: ["gente", "personas", "cliente", "atencion", "tratar", "equipo", "hablar"],
-  reto_intelectual: ["reto", "pensar", "problemas", "aprender", "complej", "resolver", "intelectual"],
-  construir: ["construir", "crear cosas", "fabricar", "montar", "programar", "hacer cosas"],
-  ayudar: ["ayudar", "ayude", "cuidar", "servir", "impacto", "util"],
-  creatividad: ["creativ", "disenar", "crear", "arte", "escribir", "ideas"],
-  organizar: ["organizar", "orden", "planificar", "procesos", "gestionar"],
-  liderar: ["liderar", "dirigir", "mandar", "decidir", "equipo a cargo"],
-  vender: ["vender", "ventas", "negociar", "objetivos comerciales", "presion comercial", "productos que no"],
-  analizar: ["datos", "numeros", "analizar", "excel", "cifras"],
-  ensenar: ["explicar", "ensenar", "formar", "mentor"],
-  autonomia: ["libertad", "autonom", "por mi cuenta", "horario", "independ"],
-  estabilidad: ["estabilidad", "seguridad", "fijo", "tranquil"],
+  personas: ["gente", "personas", "cliente", "atencion", "tratar", "equipo", "hablar", "people", "customer", "client", "team"],
+  reto_intelectual: ["reto", "pensar", "problemas", "aprender", "complej", "resolver", "intelectual", "challeng", "problem", "learn", "solving"],
+  construir: ["construir", "crear cosas", "fabricar", "montar", "programar", "hacer cosas", "build", "making things", "coding"],
+  ayudar: ["ayudar", "ayude", "cuidar", "servir", "impacto", "util", "helping", "help ", "impact", "caring"],
+  creatividad: ["creativ", "disenar", "crear", "arte", "escribir", "ideas", "design", "writing"],
+  organizar: ["organizar", "orden", "planificar", "procesos", "gestionar", "organis", "organiz", "planning", "processes"],
+  liderar: ["liderar", "dirigir", "mandar", "decidir", "equipo a cargo", "leading", "lead a team", "managing people"],
+  vender: ["vender", "ventas", "negociar", "objetivos comerciales", "presion comercial", "productos que no", "selling", "negotiat", "sales target", "sales pressure"],
+  analizar: ["datos", "numeros", "analizar", "excel", "cifras", "data", "numbers", "analys", "analyz", "spreadsheet"],
+  ensenar: ["explicar", "ensenar", "formar", "mentor", "teaching", "explaining", "training people"],
+  autonomia: ["libertad", "autonom", "por mi cuenta", "horario", "independ", "freedom", "my own", "flexib"],
+  estabilidad: ["estabilidad", "seguridad", "fijo", "tranquil", "stability", "security", "stable", "calm"],
 };
 
 const has = (text: string, words: string[]) => {
@@ -73,7 +73,7 @@ export function roleDrivers(title: string, companyKind = ""): Driver[] {
 }
 
 // "me encanta la gente; odio vender": a negative clause inside the likes answer is a dislike.
-const NEGATIVE = /\b(odio|detesto|no me gusta|no soporto|me agota|me quema|me aburre|nada de)\b/;
+const NEGATIVE = /\b(odio|detesto|no me gusta|no soporto|me agota|me quema|me aburre|nada de|i hate|i dislike|i don't like|i do not like|i can't stand|drains me|burns me out|bores me)\b/;
 const clauses = (text: string) =>
   text.split(/[.;,:!?\n]|\s(?:pero|aunque)\s/i).map((c) => normalize(c)).filter(Boolean);
 
@@ -116,12 +116,12 @@ export function jobFit(ws: WorkStyle | undefined, title: string, companyKind = "
   for (const r of ws.drivers) {
     if (!tags.has(r.key)) continue;
     score += r.score;
-    why.push({ text: `${DRIVERS[r.key]}: ${r.score > 0 ? "te gusta" : "no te gusta"}`, title });
+    why.push({ text: `${DRIVERS[r.key]}: ${r.score > 0 ? "you like it" : "you don't like it"}`, title });
   }
   for (const r of ws.disciplines) {
     if (overlap(r.key, `${title} ${companyKind} ${area}`) < 0.5) continue;
     score += r.score;
-    why.push({ text: `${r.key}: ${r.score > 0 ? "te gusta" : "no te gusta"}`, title });
+    why.push({ text: `${r.key}: ${r.score > 0 ? "you like it" : "you don't like it"}`, title });
   }
   return { score, why };
 }

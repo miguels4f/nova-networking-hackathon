@@ -1225,6 +1225,462 @@ select {
   font: inherit;
 }
 
+/* Routes tab: the Routes agent's chat, native (routes.js). The bottom bar stays visible. */
+.routing main {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.rtTop {
+  padding-left: 16px;
+}
+.rtTop .link {
+  color: var(--blue);
+  font-size: 14px;
+  font-weight: 600;
+}
+.rtMark {
+  display: inline-grid;
+  place-items: center;
+  width: 58px;
+  height: 58px;
+  border-radius: 50%;
+  background: var(--tint);
+  color: var(--blue);
+  flex: none;
+}
+.rtMark.small {
+  width: 40px;
+  height: 40px;
+}
+.rtEntry {
+  flex: 1;
+  overflow: auto;
+  padding: 34px var(--pad) 24px;
+  background: linear-gradient(180deg, var(--tint), #fff 220px);
+}
+.rtEntry h2 {
+  font: 30px/1.12 var(--serif);
+  margin: 18px 0 12px;
+}
+.rtEntry #routesGis {
+  display: flex;
+  justify-content: center;
+  margin-top: 22px;
+  min-height: 44px;
+}
+.rtNote {
+  color: var(--wine);
+}
+.rtBlock {
+  margin: 10px 0 14px;
+}
+.rtCard {
+  padding: 16px;
+  overflow: visible;
+}
+.rtCard + .rtCard {
+  margin-top: 12px;
+}
+.rtCard .secondary,
+.rtCard .primary {
+  margin-top: 12px;
+  min-height: 44px;
+}
+.rtPick {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  text-align: left;
+  font-size: 15px;
+}
+.rtDest {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font: 21px/1.2 var(--serif);
+}
+.rtFit {
+  display: flex;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--blue);
+}
+.rtPaths,
+.rtReasons {
+  margin: 12px 0 4px;
+  padding: 0;
+  list-style: none;
+}
+.rtPaths li + li {
+  margin-top: 10px;
+}
+.rtReasons li {
+  font-size: 14px;
+  line-height: 1.4;
+  padding-left: 14px;
+  position: relative;
+  margin-top: 6px;
+}
+.rtReasons li:before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 0.55em;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--gold);
+}
+.rtRoute {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-top: 6px;
+  color: var(--grey);
+}
+.rtStep {
+  padding: 4px 10px;
+  border-radius: 13px;
+  background: white;
+  border: 1px solid var(--line);
+  font-size: 13px;
+  color: var(--ink);
+}
+.rtTyping {
+  opacity: 0.6;
+}
+.rtActions {
+  padding: 12px 14px 0;
+  border-top: 1px solid var(--line);
+}
+.rtActions .primary,
+.rtActions .secondary {
+  margin: 0;
+  min-height: 44px;
+}
+#routesSend {
+  padding: 12px 14px 13px;
+}
+.rtActions + #routesSend {
+  padding-top: 10px;
+}
+.log + #routesSend {
+  border-top: 1px solid var(--line);
+}
+.rtMic {
+  background: var(--tint) !important;
+  color: var(--blue) !important;
+}
+.rtMic.on {
+  background: var(--wine) !important;
+  color: white !important;
+}
+.rtEmail {
+  font-size: 16px;
+}
+.rtQuote {
+  border-left: 3px solid var(--gold);
+  padding-left: 12px;
+}
+
+/* The guided journey (journey.js): until the seeker joins a community, only the agent shows. */
+#app.locked nav {
+  display: none;
+}
+.rtRow {
+  display: flex;
+  gap: 10px;
+}
+.rtRow > * {
+  flex: 1;
+}
+.rtLink {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 10px;
+  min-height: 44px;
+  text-decoration: none;
+}
+.rtAnalysis h3 {
+  font: 19px/1.25 var(--serif);
+  margin: 14px 0 6px;
+}
+.rtAnalysis h3:first-child {
+  margin-top: 0;
+}
+.rtStars {
+  color: var(--gold);
+  letter-spacing: 2px;
+}
+.rtHeld {
+  margin: 8px 0;
+  padding: 0;
+  list-style: none;
+}
+.rtHeld li {
+  display: flex;
+  gap: 8px;
+  font-size: 14px;
+  line-height: 1.4;
+  margin-top: 6px;
+}
+.rtHeld li.yes svg {
+  color: var(--blue);
+  flex: none;
+}
+.rtHeld li.no svg {
+  color: var(--wine);
+  flex: none;
+}
+.rtHeld small,
+.rtSrc {
+  display: block;
+  color: var(--grey);
+  font-size: 13px;
+}
+.rtSrc {
+  font-style: italic;
+  margin-top: 2px;
+}
+.rtCheck {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+.rtCheck input {
+  width: auto;
+  flex: none;
+  margin: 0;
+}
+.rtPost + .rtPost {
+  margin-top: 10px;
+}
+.rtPost .note {
+  margin-top: 8px;
+}
+
+/* The Routes mark and the live mic (routes.js). */
+.rtMark {
+  background: linear-gradient(145deg, var(--tint), #fff);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.rtLogo {
+  display: block;
+}
+.rtMic.live {
+  animation: rtPulse 1.6s ease-out infinite;
+}
+@keyframes rtPulse {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--wine) 45%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 12px transparent;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rtMic.live {
+    animation: none;
+  }
+}
+
+/* The voice dock (routes.js rtVoiceDock): while the mic is on, light rises from the bottom of the
+   chat, one big mic sits in the middle, the agent's sound and the X on the right. */
+.rtVoice {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 4px 16px calc(14px + var(--safe));
+  background: linear-gradient(180deg, color-mix(in srgb, var(--blue) 10%, transparent), color-mix(in srgb, var(--blue) 30%, #fff));
+}
+.rtVoice::before {
+  content: '';
+  position: absolute;
+  inset: -190px 0 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(120% 75% at 50% 100%, color-mix(in srgb, #4d86ff 45%, transparent), transparent 70%),
+    linear-gradient(180deg, transparent, color-mix(in srgb, var(--blue) 10%, transparent) 190px);
+  animation: rtGlow 3.2s ease-in-out infinite;
+}
+.rtVoice.speaking::before {
+  animation-duration: 1.3s;
+}
+.rtVoice.connecting::before,
+.rtVoice.muted::before {
+  animation: none;
+  opacity: 0.45;
+}
+@keyframes rtGlow {
+  50% {
+    opacity: 0.6;
+  }
+}
+.rtVoiceStatus {
+  margin: 0;
+  min-height: 18px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--blue);
+}
+.rtVoiceCaption {
+  margin: 0;
+  max-width: 100%;
+  max-height: 4.2em;
+  overflow: hidden;
+  font: 17px/1.3 var(--serif);
+  text-align: center;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+}
+.rtVoiceCaption:empty {
+  display: none;
+}
+.rtVoiceMic {
+  display: grid;
+  place-items: center;
+  width: 84px;
+  height: 84px;
+  margin: 6px 0 2px;
+  border: 1px solid rgb(255 255 255 / 0.35);
+  border-radius: 50%;
+  color: white;
+  background: radial-gradient(circle at 50% 30%, #5b8fff, #1f56c9 62%, var(--blue));
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--blue) 25%, transparent),
+    0 10px 34px color-mix(in srgb, #3b74ff 55%, transparent),
+    inset 0 1px 0 rgb(255 255 255 / 0.35);
+  cursor: pointer;
+  animation: rtBreathe 2.6s ease-in-out infinite;
+}
+.rtVoice.speaking .rtVoiceMic {
+  animation: rtRings 1.3s ease-out infinite;
+}
+.rtVoice.connecting .rtVoiceMic {
+  animation: none;
+  opacity: 0.7;
+  cursor: default;
+}
+.rtVoice.muted .rtVoiceMic {
+  animation: none;
+  background: radial-gradient(circle at 50% 30%, #8a93a6, #5d6678);
+  box-shadow: 0 8px 24px rgb(25 42 107 / 0.2);
+}
+@keyframes rtBreathe {
+  50% {
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--blue) 25%, transparent),
+      0 12px 46px color-mix(in srgb, #3b74ff 80%, transparent),
+      inset 0 1px 0 rgb(255 255 255 / 0.35);
+  }
+}
+@keyframes rtRings {
+  0% {
+    box-shadow:
+      0 0 0 0 color-mix(in srgb, #3b74ff 45%, transparent),
+      0 10px 34px color-mix(in srgb, #3b74ff 55%, transparent);
+  }
+  100% {
+    box-shadow:
+      0 0 0 22px transparent,
+      0 10px 34px color-mix(in srgb, #3b74ff 55%, transparent);
+  }
+}
+.rtVoiceBar {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  width: 100%;
+  min-height: 56px;
+}
+.rtVoiceBar button {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  cursor: pointer;
+}
+.rtVoiceQuiet {
+  border: 1px solid rgb(255 255 255 / 0.5);
+  color: var(--ink);
+  background: rgb(255 255 255 / 0.45);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+.rtVoiceQuiet.on {
+  color: var(--wine);
+  background: color-mix(in srgb, var(--wine) 16%, rgb(255 255 255 / 0.5));
+}
+.rtVoiceEnd {
+  border: none;
+  color: #14263a;
+  background: white;
+  box-shadow: 0 6px 18px rgb(25 42 107 / 0.18);
+}
+@media (prefers-reduced-motion: reduce) {
+  .rtVoice::before,
+  .rtVoiceMic {
+    animation: none !important;
+  }
+}
+img.avatar {
+  object-fit: cover;
+  background: none; /* a photo that fails to load must not show the sprite of stock faces */
+}
+
+/* Demo mode card: the presenter plays the mentor's answer */
+.rtDemo { border-style: dashed; }
+.rtDemo .badge { align-self: flex-start; }
+
+/* Presenter panel (demo.js, ?demo=1): right of the phone, wide screens only */
+.demoPanel {
+  position: fixed;
+  top: 24px;
+  right: 24px;
+  width: 270px;
+  max-height: calc(100dvh - 48px);
+  overflow: auto;
+  padding: 16px;
+  border-radius: 18px;
+  background: white;
+  box-shadow: 0 8px 30px rgb(25 42 107 / 0.16);
+  font: 14px/1.35 -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif;
+  color: var(--ink);
+  z-index: 10;
+}
+.demoPanel h2 { margin: 0 0 10px; font-size: 16px; }
+.demoPanel h3 { margin: 14px 0 8px; font-size: 13px; }
+.demoPanel h3 small, .demoPanel p { font-weight: 400; color: var(--grey); font-size: 12px; }
+.demoPanel ol { margin: 0; padding-left: 20px; display: grid; gap: 6px; }
+.demoPanel button {
+  width: 100%;
+  text-align: left;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--tint);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+.demoPanel button:disabled { background: white; color: #b3b9c4; cursor: default; }
+.demoPanel button:not(:disabled):hover { border-color: var(--blue); }
+.demoPanel button[aria-current] { background: var(--blue); color: white; }
+.demoTabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.demoTabs button { text-align: center; }
+@media (max-width: 1000px) { .demoPanel { display: none; } }
 /* Keep the next action in view on small phones and in the paired presentation. */
 #app .postCall h1 {
   font-size: clamp(26px, 7.6vw, 34px);
@@ -1311,3 +1767,23 @@ select {
 }
 .career .memberRole { background: #e2f5ef; color: #115c4f; }
 .career .myRole { position: relative; margin: 8px 0 0; background: #ffffffed; }
+
+/* Classic app (/comunidad/index.html): the UC3M circle still uses these. */
+.schoolMark {
+  font-size: 25px;
+  letter-spacing: -0.05em;
+  font-weight: 750;
+  margin-right: auto;
+}
+.uc3m .campus:before {
+  background: repeating-radial-gradient(ellipse at 115% 80%, transparent 0 8px, #3372ae38 9px 10px);
+  mask-image: linear-gradient(90deg, transparent 38%, black);
+}
+.uc3m .campus h1 {
+  font-size: 36px;
+}
+
+/* Your profile (Routes agent): what the agent learned, as a list of labels and answers. */
+.rtProfile { margin: 10px 0 4px; }
+.rtProfile dt { font-size: 13px; color: var(--grey); margin-top: 10px; }
+.rtProfile dd { margin: 2px 0 0; }

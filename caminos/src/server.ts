@@ -1,85 +1,277 @@
 // Demo server: npm run dev -> http://localhost:5173
-// Serves web/index.html and three JSON routes. No framework: node:http only.
-//   POST /api/seeker   { seekerId }                              -> profile and earlier sessions
-//   POST /api/turn     { seekerId, sessionId, history, end? }    -> next line + revised profile (saved)
+// Serves Javi's community app at /comunidad/ (the root redirects there), the React seeker web (web-app/dist) at its
+// own paths (/entrevista, /caminos, /charla/..., /perfil, /preguntar), the mentor pages and the JSON routes below. No framework: node:http only.
+//   GET  /comunidad/            -> the community app with the Routes agent (community/, static; ?demo=1 adds the presenter panel)
+//   GET  /comunidad/stage       -> Javi's React community demo, after the call (community/dist/index.html; ?solo, ?worker, ...)
+//   GET  /api/config                                              -> { googleClientId, demo } ("" = demo mode)
+//   POST /api/auth/google { credential }                          -> { token, account } (ID token checked with Google)
+//   POST /api/auth/demo   { demoId? }                             -> { token, account } (demo mode)
+//   POST /api/auth/test   { key, stage }                          -> { token, account, mentorId, requestId } (test mode, testmode.ts:
+//                      404 without TEST_MODE_KEY, 403 for a wrong key; a fresh demo-test- seeker with sample data for that stage)
+//   Every route but sign-in needs "authorization: Bearer <token>"; the seeker id comes from the token.
+//   POST /api/seeker   {}                                         -> profile, earlier sessions and the journey (requests, community)
+//   POST /api/turn     { sessionId, history, end? }               -> next line + revised profile (saved)
 //   POST /api/caminos  { intake: Intake }                         -> destinations (itineraries)
 //   POST /api/mentors  { intake, destination, bridge?, claude? }  -> mentors with grounded reasons
+// The mentor email flow (the pool is the whole MENTOR side; caminos/README.md, "Mentor email flow (for the Routes tab)"):
+//   POST /api/draft    { destination, bridge?, mentorId } -> { to, subject, intro, why, ask, seeker, by, cited, sig }: the intro
+//                      email the agent writes (the seeker writes nothing); nothing is sent. seeker is the card the mentor sees
+//                      { firstName, picture, line, studies, destination }. sig signs what the server wrote (every field but `to` and `by`).
+//   POST /api/request  { mentorId, subject, intro, why, ask, seeker, cited, sig }
+//                      -> { ok: true, message, ...journey } | { ok: false, reason: already_asked | seeker_cap | unavailable }
+//                      records the request in the pool, emails the mentor (400 if the draft was changed) and saves the journey record
+//                      on the seeker's file; the seeker sees the same on any mail outcome; a kit mentor or no DATABASE_URL is a dry run
+//   POST /api/updates  {}                                         -> [{ requestId, mentorFirstName, slots, proposal, scheduledFor, meetingUrl }]
+//                      only requests a mentor accepted (a decline or a pending request never shows); [] without DATABASE_URL
+//   POST /api/schedule { requestId, when }                        -> { ok: true, scheduledFor, meetingUrl } | { ok: false, reason: ScheduleError code }
+//                      the seeker approves one offered slot; each side gets its own email with the date and the link
+//   GET  /mentor/..., /reunion/<token>                            -> mentor pages and the meeting page (pool/, need DATABASE_URL)
 //   POST /api/ask      { question, history?, intake?, routes? }  -> side guide answer about careers
-//   POST /api/voice/start { seekerId }                           -> signed URL for an ElevenLabs voice call
-//   POST /api/voice/turns { seekerId, sessionId, history, end? } -> transcript saved + profile extracted
+//   POST /api/meetings                                           -> the seeker's accepted requests: offered slots, or the booked call (never declines)
+//   POST /api/meetings/prep     { requestId }                    -> the brief for one call (Claude, or the template; stored once)
+//   POST /api/meetings/feedback { requestId, rating, learned, secondTalk } -> the seeker's feedback after the call
+//   POST /api/voice/start {}                                     -> signed URL for an ElevenLabs voice call
+//   POST /api/voice/turns { sessionId, history, end? }           -> transcript saved + profile extracted
+// The journey after the request (journey.ts, the SEEKER side), all with the seeker's session:
+//   POST /api/request/swapped { mentorId }                 -> DEPRECATED no-op (the agent never swaps after a decline): the journey
+//   POST /api/meeting/met { mentorId }                     -> the chat took place: feedback can start
+//   POST /api/meeting/feedback { mentorId, history, end? } -> next line of the feedback chat (saved)
+//   POST /api/meeting/transcript { mentorId, transcript }  -> meeting transcript (text from Meet/Zoom)
+//   POST /api/meeting/analyze { mentorId }                 -> conclusions: match, advice, next steps, post draft
+//   POST /api/community/join { name, post? }               -> joins the community of what they want to become
+//   POST /api/community/post { kind, text }                -> a tip or progress post
+//   POST /api/community {}                                 -> the community feed
+// DEPRECATED, legacy requests only (the old request shape the current Routes tab sends: no sig, saved on the seeker's file,
+// nothing sent). Remove with that shape once the Routes tab uses the flow above:
+//   POST /api/draft    { intake, ... }                     -> the same draft plus { top, question, bottom } for the old preview
+//   POST /api/request  { intake, destination, bridge?, mentorId, reasons?, question } -> saves the request (nothing is sent)
+//   GET  /mentor?t=<token>                                 -> the old mentor page (web/mentor.html)
+//   POST /api/mentor/view { t }                            -> the intro and times to pick from
+//   POST /api/mentor/answer { t, answer, slot? }           -> accept (with a time), decline, or stop requests
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { discover, kitMentors, kitProfile, matchMentors } from "./index";
-import { remoteCommunity, remoteProfile } from "./communityRemote";
-import { demoAccount, issueSession, readSession } from "./auth";
-import { addPost, joinCommunity, communityFeed, communityKey, JourneyError } from "./journey";
-import { getSeeker, putSeeker, communityMembers } from "./store";
-import { recommendMember, askCommunity, matchCommunityQuestion, askGuide, claudeFailure, extractProfile, interviewTurn } from "./claude";
+import {
+  appMentors, displayName, feedbackOpen, forgetMentors, getMeeting, handleMeeting, handleMentor, meetingLinks, optOut, readFeedback,
+  recordFeedback as recordMeetingFeedback, savePrep, seekerMeetings, setOnMeetingCancelled, sharedDb, warmMentors, withTimeout,
+  get as poolGet, getSecret, readToken,
+} from "../../pool/src/index";
+import { buildDraft, draftSigParts, validateIntroRequest, type Draft, type DraftDeps } from "./draft";
+import { BadRequest, codeOf, loggable } from "./errors";
+import { analyzeMeeting, askCommunity, askGuide, claudeFailure, draftIntroWhy, matchCommunityQuestion, recommendMember, extractProfile, feedbackTurn, interviewTurn, writePrep, mentorCard, mentorRoomTurn } from "./claude";
+import { prepPayload, templatePrep } from "./prep";
+import { inDemo, recording, replayStats } from "./replay";
+import { checkDraft, contactOf, demoAccount, issueSession, mentorToken, readMentorToken, readSession, sameContact, signDraft, verifyGoogleToken } from "./auth";
+import { approveSchedule, introDryRun, requestIntro, seekerUpdatesView } from "./outreach";
+import { onMeetingCancelled, reminderGate, runReminders } from "./reminders";
+import { groundedReasons, introText } from "./intro";
+import {
+  JourneyError, demoAccept, demoSchedule, addPost, answerRequest, communityFeed, feedbackScriptTurn, joinCommunity, markMet, markSwapped, mentorSlots,
+  pendingSwaps, recordAnalysis, recordFeedback, recordTranscript, seekerView, syncFromPool, templateAnalysis, autoMet, mentorRoomView, mentorScriptTurn, recordMentorCard, recordMentorTurns, shareWithMentor, templateMentorCard } from "./journey";
 import { explainTerm } from "./glossary";
 import { dynamicVariables, signedUrl, voiceReady } from "./voice";
-import { loadSeeker, mergeProfile, recordTurn, saveSeeker, scriptTurn, toSeeker, validId, type Intake, type Turn } from "./interview";
+import {
+  MAX_ANSWERS, wrapUp, askForMissing, asidesText, missingFields, mergeProfile, rawStatus, settleAskedTwice, recordAside, recordRequest, recordTurn, scriptTurn, toSeeker, validId,
+  type Intake, type IntroRequest, type SeekerFile, type Turn,
+} from "./interview";
+import { communityMembers, countReplays, getSeeker, putSeeker, storeKind } from "./store";
 import { years } from "./text";
 import { jobFit } from "./workstyle";
+import { checkTestKey, isStage, isTestSeeker, newTestSeekerId, reachesPool, sampleMatch, seedFile, testKey, testMeetings } from "./testmode";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const envFile = path.resolve(here, "../../.env.local");
 if (fs.existsSync(envFile)) process.loadEnvFile(envFile);
 
-const PORT = Number(process.env.PORT ?? 5173);
-const pool = kitMentors();
-const sectors = [...new Set(pool.flatMap((m) => m.stages.map((s) => s.area)))].filter(Boolean).sort();
-const hasKey = !!(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN);
+// Javi's community prototype is plain static files in ../community; /comunidad/ serves them.
+const communityDir = path.resolve(here, "../../community");
+// Javi's React community demo, one self-contained file built by `npm run build` in community/.
+const communityReact = path.resolve(communityDir, "dist/index.html");
+const MIME: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".jpg": "image/jpeg", ".png": "image/png" };
 
-class BadRequest extends Error {}
+// The seeker web (React, web-app/): `npm run web:build` writes web-app/dist. Files from there; any other
+// path without a file gets index.html, so the app's own paths (/caminos, /charla/<id>…) survive a reload.
+const appDir = path.resolve(here, "../web-app/dist");
+const appIndex = path.join(appDir, "index.html");
+const APP_MIME: Record<string, string> = { ...MIME, ".css": "text/css; charset=utf-8", ".ico": "image/x-icon", ".json": "application/json", ".woff2": "font/woff2", ".webp": "image/webp", ".map": "application/json" };
+function serveApp(url: string, res: http.ServerResponse): boolean {
+  if (!fs.existsSync(appIndex)) return false;
+  let rel: string;
+  try { rel = decodeURIComponent(url.split("?")[0]).replace(/^\/+/, ""); } catch { return false; }
+  const file = path.resolve(appDir, rel);
+  const type = APP_MIME[path.extname(file)];
+  if (rel && file.startsWith(appDir + path.sep) && type && fs.statSync(file, { throwIfNoEntry: false })?.isFile()) {
+    // Vite puts a content hash in every asset name, so assets can be cached for good; index.html never.
+    res.writeHead(200, { "content-type": type, "cache-control": rel.startsWith("assets/") ? "public, max-age=31536000, immutable" : "no-cache" });
+    res.end(fs.readFileSync(file));
+    return true;
+  }
+  if (path.extname(rel)) return false; // a missing file (e.g. /favicon.ico) is a 404, not the app
+  res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache" });
+  res.end(fs.readFileSync(appIndex));
+  return true;
+}
+
+const PORT = Number(process.env.PORT ?? 5173);
+const HOST = process.env.HOST ?? (process.env.RAILWAY_ENVIRONMENT ? "0.0.0.0" : "127.0.0.1");
+const kit = kitMentors();
+// The mentor pool: the team's MySQL through pool/ when DATABASE_URL is set, the kit otherwise. The kit is also the
+// fallback when the database is down or the pool is still empty (or POOL_DISABLED=1): the seeker flow never
+// depends on the database. Opted-out people are left out and each mentor carries the pool's own caps
+// (requestsThisMonth, capPerMonth): caps and opt-outs come from the pool export only. Cached, refreshed in the background.
+const mentorPool = async () => (process.env.DATABASE_URL ? await appMentors(kit) : kit);
+const findMentor = async (id: string) => (await mentorPool()).find((m) => m.id === id);
+// What a seeker may see as a mentor's first name: a kit id has the survey's fictitious one; pool ids ask the pool.
+const NEUTRAL_NAME = "Someone who made this move";
+const kitIds = new Set(kit.map((m) => m.id));
+const firstNameOf = async (id: string) => {
+  if (kitIds.has(id)) return kitProfile(id).firstName;
+  try {
+    return (await displayName(id)) ?? NEUTRAL_NAME;
+  } catch {
+    return NEUTRAL_NAME; // the database went away between the list and the name: no first name, but the path still shows
+  }
+};
+/** The role line of a kit mentor on the call screens ("<title> desde <year>"), for test mode. */
+const testMentorRole = (id: string) => {
+  const now = kit.find((m) => m.id === id)?.stages.at(-1);
+  return now ? `${now.title}${now.from ? ` desde ${String(now.from).slice(0, 4)}` : ""}` : "";
+};
+const shownName = async (id: string) => { const n = await firstNameOf(id); return n === NEUTRAL_NAME ? "" : n; };
+const sectors = [...new Set(kit.flatMap((m) => m.stages.map((s) => s.area)))].filter(Boolean).sort();
+// DEPRECATED (legacy requests only): the demo shows the old mentor page's signed link in the seeker's chat so one person can
+// play both sides. Only for demo accounts, or everyone with DEMO_MENTOR_LINK=1: otherwise a seeker could answer as the mentor.
+const demoMentorLink = (seekerId: string) => seekerId.startsWith("demo-") || process.env.DEMO_MENTOR_LINK === "1";
+const googleClientId = process.env.GOOGLE_CLIENT_ID ?? "";
+const hasKey = !!(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN);
+// With Google sign-in configured, demo accounts would let anyone mint a session and spend credits.
+const isDemo = (seekerId: string) => seekerId.startsWith("demo-");
+const demoAllowed = () => !googleClientId || process.env.ALLOW_DEMO === "1";
+
+/** What the seeker reads after sending a request: the same whatever happens next (caminos/README.md). */
+const SENT_MESSAGE = "I'm contacting profiles. I'll let you know as soon as someone replies.";
+/** The pool database for the call routes; without it (kit only) there are no calls: a 400, not a 500. */
+const meetingsDb = () => {
+  if (!process.env.DATABASE_URL || process.env.POOL_DISABLED === "1") throw new BadRequest("no calls without the database");
+  return sharedDb();
+};
+class Unauthorized extends Error {}
+class Forbidden extends Error {}
+class NotFound extends Error {}
+
+// Routes that act on the signed-in seeker's record: the seeker id comes from the session token.
+// Journey routes check their own input (journey.ts throws JourneyError -> 400).
+const JOURNEY_ROUTES = [
+  "/api/request/swapped", "/api/meeting/met", "/api/meeting/share", "/api/meeting/feedback", "/api/meeting/transcript", "/api/meeting/analyze",
+  "/api/community/join", "/api/community/post", "/api/community",
+];
+const MEETING_ROUTES = ["/api/meetings", "/api/meetings/prep", "/api/meetings/feedback"];
+const SEEKER_ROUTES = [
+  "/api/seeker", "/api/turn", "/api/voice/start", "/api/voice/turns", "/api/draft", "/api/request", "/api/updates", "/api/schedule", "/api/demo/accept", "/api/demo/mentor-room", ...JOURNEY_ROUTES, "/api/community/recommend",
+  ...MEETING_ROUTES,
+];
+const turnsOk = (h: unknown, max: number) =>
+  Array.isArray(h) && h.length <= max && h.every((t: any) => (t?.role === "agent" || t?.role === "seeker") && typeof t.text === "string" && t.text.length <= 2000);
+
+/** The profile the page sends (/api/caminos, /api/mentors and the legacy request): types only. */
+function checkIntake(b: any) {
+  if (!b?.intake || typeof b.intake !== "object") throw new BadRequest("intake is required");
+  const i = b.intake;
+  const strings = ["currentRole", "sector", "education", "city", "likes", "dislikes", "motivation", "worries", "constraints", "destinationHint", "question"];
+  if (strings.some((k) => i[k] !== undefined && typeof i[k] !== "string")) throw new BadRequest("intake fields must be text");
+  if ((i.insights !== undefined && !Array.isArray(i.insights)) || (i.avoidSectors !== undefined && !Array.isArray(i.avoidSectors))) throw new BadRequest("intake lists must be lists");
+}
+
+const checkDestination = (b: any) => {
+  if (typeof b.destination !== "string" || !b.destination || b.destination.length > 200) throw new BadRequest("destination is required");
+  if (b.bridge !== undefined && b.bridge !== null && typeof b.bridge !== "string") throw new BadRequest("bridge must be text");
+};
+const checkMentorId = (b: any) => {
+  // Whether the mentor exists is checked by the route, against the pool or the kit (async).
+  if (typeof b.mentorId !== "string" || !b.mentorId || b.mentorId.length > 191) throw new BadRequest("mentorId is required");
+};
+
+/** The request shape: the new one carries the draft's signature; the legacy one (current Routes tab) does not. */
+const isLegacyRequest = (b: any) => b?.sig === undefined;
 
 function check(b: any, path: string) {
-  if (["/api/seeker", "/api/turn", "/api/voice/start", "/api/voice/turns"].includes(path)) {
-    if (!validId(b?.seekerId)) throw new BadRequest("seekerId is required");
+  if (path.startsWith("/api/auth/") || path.startsWith("/api/mentor/")) return; // those modules check their own input
+  if (SEEKER_ROUTES.includes(path) && !validId(b?.seekerId)) throw new BadRequest("seekerId is required");
+  if (path === "/api/seeker" || path === "/api/voice/start" || path === "/api/updates") return;
+  if (path === "/api/draft") {
+    // The draft is built from the seeker's stored file: an `intake` sent by the legacy page is never read.
+    checkDestination(b);
+    checkMentorId(b);
+    return;
   }
-  if (path === "/api/seeker" || path === "/api/voice/start") return;
-  if (path === "/api/auth/demo" || path === "/api/community") return;
-  if (path === "/api/community/join" || path === "/api/community/post") {
-    if (path.endsWith("/join") ? typeof b?.name !== "string" : typeof b?.text !== "string") throw new BadRequest("Invalid community request");
+  // The pool calls of the React web (S1-S3): pool/src/meetings.ts.
+  if (MEETING_ROUTES.includes(path)) {
+    if (path !== "/api/meetings" && (typeof b.requestId !== "string" || !b.requestId || b.requestId.length > 191)) throw new BadRequest("requestId is required");
+    return;
+  }
+  if (path === "/api/request") {
+    if (!isLegacyRequest(b)) {
+      validateIntroRequest(b);
+      return;
+    }
+    // DEPRECATED legacy shape.
+    checkIntake(b);
+    checkDestination(b);
+    checkMentorId(b);
+    if (typeof b.question !== "string" || !b.question.trim() || b.question.length > 500) throw new BadRequest("question (1-500 chars) is required");
+    return;
+  }
+  if (path === "/api/demo/accept" || path === "/api/demo/mentor-room") return checkMentorId(b);
+  if (path === "/api/schedule") {
+    if (typeof b.requestId !== "string" || !b.requestId || b.requestId.length > 191) throw new BadRequest("requestId is required");
+    if (typeof b.when !== "string" || !b.when || b.when.length > 40) throw new BadRequest("when is required");
+    return;
+  }
+  if (JOURNEY_ROUTES.includes(path)) {
+    if (path.startsWith("/api/request/") || path.startsWith("/api/meeting/")) checkMentorId(b);
+    if (path === "/api/meeting/feedback" && !turnsOk(b.history, 40)) throw new BadRequest("history must be a list of up to 40 {role, text} turns");
+    if (path === "/api/meeting/transcript" && typeof b.transcript !== "string") throw new BadRequest("transcript must be text");
+    if (path === "/api/community/join" && (typeof b.name !== "string" || (b.post !== undefined && typeof b.post !== "string"))) throw new BadRequest("name is required");
+    if (path === "/api/community/post" && (typeof b.text !== "string" || typeof b.kind !== "string")) throw new BadRequest("kind and text are required");
     return;
   }
   if (path === "/api/community/recommend") {
-    const {context,candidates}=b;
-    const valid=(v:unknown)=>typeof v==="string" && v.length<=600;
-    if (!context || typeof context.helping!=="boolean" ||
-        ![context.role,context.goal,context.question,context.community].every(valid) ||
-        !Array.isArray(candidates) || !candidates.length || candidates.length>12 ||
-        !candidates.every(c=>Number.isInteger(c?.id) && c.id>=0 && [c.role,c.topic,c.story].every(valid)))
-      throw new BadRequest("Invalid recommendation context");
+    const { context, candidates } = b ?? {};
+    const valid = (v: unknown) => typeof v === "string" && v.length <= 600;
+    if (!context || typeof context.helping !== "boolean" || ![context.role, context.goal, context.question, context.community].every(valid) ||
+        !Array.isArray(candidates) || !candidates.length || candidates.length > 12 ||
+        !candidates.every((c: any) => Number.isInteger(c?.id) && c.id >= 0 && [c.role, c.topic, c.story].every(valid)))
+      throw new BadRequest("invalid recommendation context");
     return;
   }
   if (path === "/api/community/match") {
     if (typeof b?.question !== "string" || !b.question.trim() || b.question.length > 240 ||
         !Array.isArray(b.titles) || !b.titles.length || b.titles.length > 20 ||
-        b.titles.some((s: unknown) => typeof s !== "string" || s.length > 240)) throw new BadRequest("Invalid community questions");
+        b.titles.some((t: unknown) => typeof t !== "string" || t.length > 240)) throw new BadRequest("invalid community questions");
     return;
   }
   if (path === "/api/ask") {
+    // The whole roster of a community (up to ~60 short public profiles) fits under 40,000 chars.
+    if (b.community !== undefined && (typeof b.community !== "string" || b.community.length > 40000)) throw new BadRequest("invalid community context");
     if (typeof b?.question !== "string" || !b.question.trim() || b.question.length > 500) throw new BadRequest("question (1-500 chars) is required");
     const h = b.history ?? [];
     if (!Array.isArray(h) || h.length > 20 || !h.every((t: any) => (t?.role === "user" || t?.role === "guide") && typeof t.text === "string" && t.text.length <= 3000))
       throw new BadRequest("history must be up to 20 {role, text} turns");
-    // The whole roster of a community (about 60 short public profiles) fits well under this.
-    if (b.community !== undefined && (typeof b.community !== "string" || b.community.length > 40000)) throw new BadRequest("Invalid community context");
     if (b.routes !== undefined && (!Array.isArray(b.routes) || JSON.stringify(b.routes).length > 20000)) throw new BadRequest("routes too large");
+    if (b.seekerId !== undefined && (!validId(b.seekerId) || !validId(b.sessionId))) throw new BadRequest("seekerId and sessionId must be valid ids");
     return;
   }
   if (path === "/api/turn" || path === "/api/voice/turns") {
     if (!validId(b?.sessionId)) throw new BadRequest("sessionId is required");
-    const h = b?.history;
     const max = path === "/api/turn" ? 120 : 300; // spoken turns are shorter and more frequent
-    if (!Array.isArray(h) || h.length > max || !h.every((t: any) => (t?.role === "agent" || t?.role === "seeker") && typeof t.text === "string" && t.text.length <= 2000))
-      throw new BadRequest(`history must be a list of up to ${max} {role, text} turns`);
-  } else {
-    if (!b?.intake || typeof b.intake !== "object") throw new BadRequest("intake is required");
-    if (path === "/api/mentors" && typeof b.destination !== "string") throw new BadRequest("destination is required");
+    if (!turnsOk(b?.history, max)) throw new BadRequest(`history must be a list of up to ${max} {role, text} turns`);
+    return;
   }
+  // /api/caminos and /api/mentors
+  checkIntake(b);
+  if (path === "/api/mentors") checkDestination(b);
 }
 
 async function body(req: http.IncomingMessage): Promise<any> {
@@ -88,7 +280,9 @@ async function body(req: http.IncomingMessage): Promise<any> {
     raw += chunk;
     if (raw.length > 100_000) throw new BadRequest("body too large");
   }
-  return raw ? JSON.parse(raw) : {};
+  const parsed = raw ? JSON.parse(raw) : {};
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new BadRequest("body must be a JSON object");
+  return parsed;
 }
 
 function send(res: http.ServerResponse, status: number, data: unknown, type = "application/json") {
@@ -96,154 +290,294 @@ function send(res: http.ServerResponse, status: number, data: unknown, type = "a
   res.end(type === "application/json" ? JSON.stringify(data) : (data as string));
 }
 
-const routes: Record<string, (b: any) => Promise<unknown>> = {
-  "/api/auth/demo": async ({demoId}) => {
-    const account = demoAccount(demoId);
-    return {account, token:issueSession(account.seekerId)};
-  },
-  "/api/community/join": async ({seekerId,name,displayName}) => {
-    const f = await getSeeker(seekerId);
-    if (f.community && communityKey(f.community.name) !== communityKey(name)) throw new JourneyError("Already in another community");
-    if (!f.community) await putSeeker(joinCommunity(f,name,typeof displayName==="string"?displayName:""));
-    return {ok:true};
-  },
-  "/api/community/post": async ({seekerId,kind,text}) => {
-    await putSeeker(addPost(await getSeeker(seekerId),kind,text));
-    return {ok:true};
-  },
-  "/api/community": async ({seekerId}) => {
-    const f = await getSeeker(seekerId);
-    if (!f.community) return {feed:null};
-    const name = f.community.name;
-    return {feed:communityFeed(await communityMembers(name),name,seekerId)};
-  },
-  "/api/community/recommend": async ({seekerId,context,candidates}) => {
-    if (!hasKey) return {id:null};
-    const {role,goal,question,community,helping}=context;
-    let profile:Partial<Intake> = {};
-    if (!helping) {
-      try {
-        const saved = process.env.ROUTES_RAILWAY==="1"
-          ? await remoteProfile(seekerId) : (await getSeeker(seekerId)).profile;
-        const {currentRole,destinationHint,question:initialQuestion,likes,motivation,constraints}=saved;
-        profile={currentRole,destinationHint,question:initialQuestion,likes,motivation,constraints};
-      } catch { /* The demo can use its existing local role and goal. */ }
-    }
-    // A real intake takes precedence over the demo's default task. A newer
-    // community question can narrow the options again.
-    const hasIntake = !!(profile.question || profile.destinationHint || profile.motivation);
-    const direct = candidates.filter((c:{direct?:boolean})=>c.direct===true);
-    const options = direct.length && (question || !hasIntake) ? direct : candidates;
-    if (options.length===1) return {id:options[0].id};
-    const roster=options.map(({id,role,topic,story}:any)=>({id,role,topic,story}));
+const draftDeps: DraftDeps = {
+  getSeeker,
+  mentors: mentorPool,
+  // The greeting carries only a name the seeker may see (kit or a mentor who signed up); otherwise none.
+  shownName,
+  claude: hasKey ? draftIntroWhy : null,
+  log: console.warn,
+};
+
+/** DEPRECATED: the old preview's three blocks (the current Routes tab renders top, question, bottom). */
+function legacyDraftText(d: Draft, question: string) {
+  return {
+    top: [d.to ? `Hello ${d.to},` : "Hello,", d.intro, d.why].join("\n\n"),
+    question: question.trim(),
+    bottom: `${d.ask}\n\nKind regards,\nThe Routes agent`,
+  };
+}
+
+/**
+ * The pool's state copied onto the seeker's pool requests (accepted with slots, scheduled with time and link). Without the
+ * database, or when it fails, the file is returned as it is: the seeker then sees "waiting", never an error.
+ */
+async function synced(f: SeekerFile): Promise<SeekerFile> {
+  if (!process.env.DATABASE_URL || !(f.requests ?? []).some((r) => r.via === "pool" && r.poolRequestId)) return f;
+  try {
+    return syncFromPool(f, await seekerUpdatesView(await sharedDb(), f.id));
+  } catch (err) {
+    console.warn(`[caminos] pool updates unavailable: ${codeOf(err)}`);
+    return f;
+  }
+}
+
+/**
+ * Whose mentor room a link opens: the app's own mentor link (seeker.mentor.signature: demo and legacy requests) or the
+ * pool's link for one request (the "r" token in the mentor's emails and pages). Unknown or forged links are a 400.
+ */
+async function mentorRoomTarget(t: unknown): Promise<{ f: SeekerFile; mentorId: string }> {
+  let target = readMentorToken(t);
+  if (!target && typeof t === "string" && t.length <= 300 && process.env.DATABASE_URL) {
     try {
-      return {id:await recommendMember({role:profile.currentRole || role,goal:profile.destinationHint || goal,question:question || profile.question,community,helping,profile},roster)};
+      const db = await sharedDb();
+      const tok = readToken(await getSecret(db), t);
+      const row = tok?.kind === "r" ? await poolGet<{ seeker_id: string; mentor_id: string }>(db, "SELECT seeker_id, mentor_id FROM pool_request WHERE id = ?", tok.id) : undefined;
+      if (row) target = { seekerId: row.seeker_id, mentorId: row.mentor_id };
     } catch (err) {
-      console.warn(`[community] recommendation unavailable: ${claudeFailure(err)}`);
-      return {id:null};
+      console.warn(`[caminos] mentor room link check failed: ${codeOf(err)}`);
     }
-  },
-  "/api/community/match": async ({question, titles}) => {
-    if (!hasKey) return {index: null};
-    try { return {index: await matchCommunityQuestion(question, titles)}; }
-    catch (err) {
-      console.warn(`[community] question matching unavailable: ${claudeFailure(err)}`);
-      return {index: null};
+  }
+  if (!target) throw new BadRequest("this link is not valid");
+  const f = await seekerWithPool(target.seekerId);
+  if (!(f.requests ?? []).some((r) => r.mentorId === target!.mentorId)) throw new BadRequest("this link is not valid");
+  return { f, mentorId: target.mentorId };
+}
+
+/** The seeker's file with the pool's state, for the routes that read the journey. A call whose time is over is saved as held. */
+const seekerWithPool = async (seekerId: string) => {
+  const f = await synced(await getSeeker(seekerId));
+  const held = autoMet(f);
+  if (held !== f) await putSeeker(held);
+  return held;
+};
+
+/** The seeker presses "Send" on a signed draft: the pool records the request and the mentor gets the intro email. */
+async function poolRequest({ seekerId, mentorId, subject, intro, why, ask, seeker, cited, sig }: any) {
+  if (!checkDraft(draftSigParts(seekerId, mentorId, { subject, intro, why, ask, seeker, cited }), sig)) throw new BadRequest("the draft changed, ask for it again");
+  const f = await getSeeker(seekerId);
+  if (missingFields(f.profile).length) throw new BadRequest("finish your conversation with the agent first");
+  const to = await shownName(mentorId);
+  // The journey record on the seeker's file (Miguel's meeting, feedback and community steps read it, keyed by mentorId).
+  const record = (poolRequestId?: string): Omit<IntroRequest, "at"> => ({
+    mentorId,
+    firstName: to || "your mentor", // a pool mentor without a public first name
+    destination: seeker.destination,
+    question: f.profile.question || "",
+    subject,
+    email: introText({ to, intro, why, ask }),
+    reasons: (cited as { text: string }[]).map((c) => c.text),
+    via: "pool",
+    ...(poolRequestId ? { poolRequestId } : {}),
+  });
+  // The seeker's own record refuses first (an answered request with this mentor): then nothing reaches the pool or the mentor.
+  try {
+    recordRequest(f, record());
+  } catch (err) {
+    if (err instanceof RangeError) return { ok: false, reason: "already_asked" };
+    throw err;
+  }
+  let poolRequestId: string | undefined;
+  // Nothing to record in the pool (no database, or a kit mentor): a dry run, so the demo never dead-ends on the fallback.
+  // A demo account is a rehearsal: its request never reaches the pool or an inbox, so it uses up no real mentor (demo mode).
+  if (reachesPool(seekerId) && !introDryRun({ mentorId, hasDatabase: !!process.env.DATABASE_URL, kitIds })) {
+    const r = await requestIntro(await sharedDb(), { seekerId, mentorId, subject, intro, why, ask, seeker, cited });
+    if (!r.ok) return r;
+    poolRequestId = r.requestId;
+  }
+  // Re-read: an interview turn may have been saved meanwhile. The pool already holds the request, so the answer is ok either way.
+  let saved = await getSeeker(seekerId);
+  try {
+    saved = recordRequest(saved, record(poolRequestId));
+    await putSeeker(saved);
+  } catch (err) {
+    console.warn(`[caminos] journey record not saved: ${codeOf(err)}`);
+  }
+  return { ok: true, message: SENT_MESSAGE, ...journeyView(await synced(saved)) };
+}
+
+/** DEPRECATED legacy request (the current Routes tab): saved on the seeker's record only, never in the pool, nothing sent. */
+async function legacyRequest(b: any) {
+  let f = await getSeeker(b.seekerId);
+  if (missingFields(f.profile).length) throw new BadRequest("finish your conversation with the agent first");
+  const live = await findMentor(b.mentorId);
+  if (!live) throw new BadRequest("this mentor is no longer available");
+  const mine = f.requests?.some((r) => r.mentorId === b.mentorId);
+  // Caps and opt-outs come from the pool export only (the list already leaves opted-out people out).
+  if (!mine && (live.optedOut || (live.capPerMonth != null && (live.requestsThisMonth ?? 0) >= live.capPerMonth)))
+    throw new BadRequest("this person can't take more requests right now; ask someone else");
+  const d = await buildDraft({ seekerId: b.seekerId, destination: b.destination, bridge: b.bridge, mentorId: b.mentorId }, draftDeps);
+  const text = legacyDraftText(d, b.question);
+  try {
+    const reasons = groundedReasons(live, b.reasons, []).map((r) => r.text);
+    f = recordRequest(f, {
+      mentorId: b.mentorId, firstName: d.to || "your mentor", destination: b.destination, bridge: b.bridge || undefined,
+      question: text.question, subject: d.subject, email: [text.top, text.question, text.bottom].join("\n\n"), reasons,
+    });
+  } catch (err) {
+    if (err instanceof RangeError) throw new BadRequest(err.message);
+    throw err;
+  }
+  await putSeeker(f);
+  return journeyView(await synced(f));
+}
+
+const routes: Record<string, (b: any) => Promise<unknown>> = {
+  // Sign-in: Google (the ID token is checked with Google) or demo. Both return a session token.
+  "/api/auth/google": async ({ credential }) => {
+    let account;
+    try { account = await verifyGoogleToken(credential, googleClientId); }
+    catch (err) { throw new Unauthorized((err as Error).message); }
+    const { givenName, picture, ...shown } = account;
+    // The address, first name and Google picture are kept in the seeker's file, to email them the call's date and to show the mentor
+    // who is asking (best effort: sign-in never waits on it). A changed or missing picture replaces the old one.
+    const contact = contactOf(account);
+    if (contact) {
+      try {
+        const f = await getSeeker(account.seekerId);
+        if (!sameContact(f.contact, contact)) await putSeeker({ ...f, contact });
+      } catch (err) {
+        console.warn(`[caminos] could not store the seeker's contact: ${codeOf(err)}`);
+      }
     }
+    return { token: issueSession(account.seekerId), account: shown };
   },
-  // Earlier sessions and the profile they built, so the page can greet a returning seeker.
+  "/api/auth/demo": async ({ demoId }) => {
+    if (!demoAllowed()) throw new Unauthorized("demo sign-in is off");
+    const account = demoAccount(demoId);
+    return { token: issueSession(account.seekerId), account }; // a demo account stores no contact
+  },
+  // Test mode (testmode.ts): the key from ?test=<key>, then a NORMAL signed session for a fresh test seeker with sample data.
+  "/api/auth/test": async ({ key, stage }) => {
+    const ok = checkTestKey(key, testKey());
+    if (ok === "off") throw new NotFound("not found");
+    if (ok === "bad") throw new Forbidden("wrong test key");
+    if (!isStage(stage)) throw new BadRequest("unknown stage");
+    const seekerId = newTestSeekerId();
+    const { mentor, destination } = sampleMatch(kit); // always a kit mentor (synthetic): never a real person
+    await putSeeker(seedFile(seekerId, stage, mentor, await firstNameOf(mentor.id), new Date(), destination));
+    const account = { seekerId, name: "Test seeker", email: "", demo: true, test: true };
+    return { token: issueSession(seekerId), account, mentorId: mentor.id, requestId: `demo_${mentor.id}` };
+  },
+
+  // Earlier sessions and the profile they built, so the page can greet a returning seeker; the journey with the pool's state.
   "/api/seeker": async ({ seekerId }: { seekerId: string }) => {
-    const f = loadSeeker(seekerId);
-    return { voice: voiceReady(), profile: f.profile, sessions: f.sessions.map((s) => ({ id: s.id, startedAt: s.startedAt, turns: s.turns.length, done: s.done })) };
+    const f = await seekerWithPool(seekerId);
+    return { voice: voiceReady(), profile: f.profile, complete: missingFields(f.profile).length === 0, ...journeyView(f), sessions: f.sessions.map((s) => ({ id: s.id, startedAt: s.startedAt, turns: s.turns.length, done: s.done })) };
   },
 
   // One interview turn. The session is saved after every turn, so nothing is lost if the tab closes.
   "/api/turn": async ({ seekerId, sessionId, history, end }: { seekerId: string; sessionId: string; history: Turn[]; end?: boolean }) => {
-    const f = loadSeeker(seekerId);
+    const f = await getSeeker(seekerId);
     const earlier = f.sessions.filter((s) => s.id !== sessionId && s.turns.length > 1);
     // The profile before this session: kept on the first turn of the session, so a re-run of the
     // same session revises from the same starting point.
     const prior = f.sessions.find((s) => s.id === sessionId)?.priorProfile ?? f.profile;
     let r: { reply: string; done: boolean; intake: Intake } | null = null;
     let mode = "script";
+    // The demo interview stops at MAX_ANSWERS answers: the agent says goodbye and the routes open.
+    const closing = !!end || history.filter((t) => t.role === "seeker").length >= MAX_ANSWERS;
     if (hasKey) {
       try {
-        r = await interviewTurn(history, sectors, { profile: prior, sessions: earlier.length, lastSeen: earlier.at(-1)?.updatedAt.slice(0, 10) }, !!end);
+        // What the agent still has to find out (the model sees it so it does not finish early).
+        const soFar = f.sessions.some((s) => s.id === sessionId) ? f.profile : prior; // saved after the previous turn
+        r = await interviewTurn(history, sectors, { profile: prior, sessions: earlier.length, lastSeen: earlier.at(-1)?.updatedAt.slice(0, 10), asides: asidesText(f), missing: missingFields(soFar) }, closing);
         mode = "claude";
       } catch (err) {
-        console.warn(`[caminos] interview via Claude failed, using the script: ${(err as Error).message}`);
+        console.warn(`[caminos] interview via Claude failed, using the script: ${codeOf(err)}`);
       }
     }
-    r ??= scriptTurn(history, sectors, prior, !!end);
+    r ??= scriptTurn(history, sectors, prior, closing);
+    if (closing) r = { ...r, done: true };
     const turns: Turn[] = [...history, { role: "agent", text: r.reply }];
     // Merge over the profile from before this session, so a field the model leaves empty keeps its value.
-    const profile = mergeProfile(prior, r.intake);
-    saveSeeker(recordTurn(f, sessionId, turns, profile, r.done, prior));
+    const profile = settleAskedTwice(mergeProfile(prior, r.intake), history);
+    // Nothing else opens until the agent has the whole profile: a goodbye before that becomes the next question.
+    const missing = missingFields(profile);
+    if (r.done && missing.length && !end) {
+      r = { ...r, done: false, reply: "Before I look for people for you, one more thing. " + askForMissing(profile) };
+      turns[turns.length - 1] = { role: "agent", text: r.reply };
+    } else if (!r.done && !missing.length && missingFields(prior).length && history.some((t) => t.role === "seeker")) {
+      // The profile became complete in this conversation: the agent wraps up instead of asking more (short demo interview).
+      r = { ...r, done: true, reply: wrapUp(r.reply) };
+      turns[turns.length - 1] = { role: "agent", text: r.reply };
+    }
+    await putSeeker(recordTurn(f, sessionId, turns, profile, r.done, prior));
     r = { ...r, intake: profile };
-    return { ...r, mode, session: earlier.length + 1 };
+    return { ...r, mode, session: earlier.length + 1, complete: missing.length === 0 };
   },
 
   // Natural voice (ElevenLabs Agents + Claude). Without ELEVENLABS_* keys the page keeps the
   // browser-voice interview above.
   "/api/voice/start": async ({ seekerId }: { seekerId: string }) => {
     if (!voiceReady()) return { ready: false };
-    return { ready: true, signedUrl: await signedUrl(), dynamicVariables: dynamicVariables(loadSeeker(seekerId)) };
+    return { ready: true, signedUrl: await signedUrl(), dynamicVariables: dynamicVariables(await getSeeker(seekerId)) };
   },
 
   // The voice conversation runs in ElevenLabs; the page sends us the transcript after each agent
   // turn and we extract the profile apart, so the talking never waits for it.
   "/api/voice/turns": async ({ seekerId, sessionId, history, end }: { seekerId: string; sessionId: string; history: Turn[]; end?: boolean }) => {
-    const f = loadSeeker(seekerId);
+    const f = await getSeeker(seekerId);
     const prior = f.sessions.find((s) => s.id === sessionId)?.priorProfile ?? f.profile;
     let profile = prior;
-    let mode = "sin perfil (falta la key de Claude)";
+    let mode = "no profile (Claude key missing)";
     if (hasKey && history.some((t) => t.role === "seeker")) {
       try {
-        profile = mergeProfile(prior, await extractProfile(history, sectors, prior));
+        profile = settleAskedTwice(mergeProfile(prior, await extractProfile(history, sectors, prior, asidesText(f))), history);
         mode = "claude";
       } catch (err) {
-        console.warn(`[caminos] profile extraction failed: ${(err as Error).message}`);
-        mode = "error al extraer el perfil";
+        console.warn(`[caminos] profile extraction failed: ${codeOf(err)}`);
+        mode = "error extracting the profile";
       }
     }
-    saveSeeker(recordTurn(f, sessionId, history, profile, !!end, prior));
-    return { intake: profile, mode };
+    await putSeeker(recordTurn(f, sessionId, history, profile, !!end, prior));
+    return { intake: profile, mode, complete: missingFields(profile).length === 0 };
   },
 
-  // Side guide: questions about careers ("¿qué es un BDR?"). Claude with the seeker's profile and
+  // Side guide: questions about careers ("what is a BDR?"). Claude with the seeker's profile and
   // the routes on screen as context; without Claude, a small glossary.
-  "/api/ask": async ({ question, history = [], intake, routes = [], community }) => {
+  // Same agent as the interview: with a seekerId it reads the interview so far and earlier
+  // side-panel questions from the seeker's file, and saves this exchange there for the interview.
+  "/api/ask": async ({ question, history = [], intake, routes = [], seekerId, sessionId, community }) => {
+    // Javi's React community asks with its own (fictional, public) community as context; nothing is saved.
     if (community !== undefined) {
-      if (!hasKey) return {mode:"offline"};
-      // {answer, action}: the text and the one button the phone may show under it.
-      try { return {mode:"claude",...(await askCommunity(question.trim(),history,community))}; }
-      catch (err) {
-        console.warn(`[community] Routes agent unavailable: ${claudeFailure(err)}`);
-        return {mode:"offline"};
-      }
+      if (!hasKey) return { mode: "offline" };
+      try { return { mode: "claude", ...(await askCommunity(question.trim(), history, community)) }; }
+      catch (err) { console.warn(`[caminos] community guide failed: ${claudeFailure(err)}`); return { mode: "offline" }; }
     }
-    const p: Partial<Intake> = intake ?? {};
+    const f = seekerId ? await getSeeker(seekerId) : null;
+    const p: Partial<Intake> = f && f.sessions.length ? f.profile : (intake ?? {});
+    const talk = f?.sessions.find((x) => x.id === sessionId)?.turns ?? f?.sessions.at(-1)?.turns ?? [];
+    if (f) history = (f.asides ?? []).slice(-10).flatMap((x) => [{ role: "user", text: x.q }, { role: "guide", text: x.a }]);
     const context = [
-      `Su puesto hoy: ${p.currentRole || "no lo sabemos"}. Le gusta: ${p.likes || "-"}. No le gusta: ${p.dislikes || "-"}.`,
-      ...routes.slice(0, 8).map((r: any) => `Destino ${String(r.destination)}: ${(r.paths ?? []).slice(0, 6).map((x: any) => (x.steps ?? []).map(String).join(" → ")).join(" | ")}`),
+      `Profile: ${JSON.stringify({ today: p.currentRole, likes: p.likes, dislikes: p.dislikes, wantsToChange: p.motivation, holdsThemBack: p.worries, ideas: p.insights })}`,
+      talk.length ? `Your interview (latest turns):\n${talk.slice(-16).map((t) => `${t.role === "agent" ? "You" : "Person"}: ${t.text}`).join("\n")}` : "You have not done the interview yet.",
+      ...routes.slice(0, 8).map((r: any) => `Destination ${String(r.destination)}: ${(r.paths ?? []).slice(0, 6).map((x: any) => (x.steps ?? []).map(String).join(" → ")).join(" | ")}`),
     ].join("\n");
     if (hasKey) {
       try {
-        return { answer: await askGuide(question.trim(), history, context), mode: "claude" };
+        const answer = await askGuide(question.trim(), history, context);
+        // Re-read: an interview turn may have been saved while Claude was answering.
+        if (f) await putSeeker(recordAside(await getSeeker(f.id), sessionId, question.trim(), answer));
+        return { answer, mode: "claude" };
       } catch (err) {
-        console.warn(`[caminos] guide via Claude failed, using the glossary: ${(err as Error).message}`);
+        console.warn(`[caminos] guide via Claude failed, using the glossary: ${codeOf(err)}`);
       }
     }
+    const known = explainTerm(question);
+    if (f && known) await putSeeker(recordAside(f, sessionId, question.trim(), known));
     return {
-      answer: explainTerm(question) ?? "Ahora mismo solo puedo explicarte los puestos y siglas que salen en las rutas (BDR, SDR, Account executive, Product owner, KYC…). Prueba a pulsar uno.",
-      mode: "glosario",
+      answer: known ?? "Right now I can only explain the jobs and acronyms that appear in the routes (BDR, SDR, Account executive, Product owner, KYC...). Try tapping one.",
+      mode: "glossary",
     };
   },
 
   "/api/caminos": async ({ intake }: { intake: Intake }) => {
     const seeker = toSeeker(intake);
-    const its = discover(seeker, pool);
-    return its.slice(0, 6).map((it) => ({
+    const pool = await mentorPool();
+    const its = discover(seeker, pool).slice(0, 6);
+    const names = new Map(await Promise.all([...new Set(its.flatMap((it) => it.stories.map((st) => st.mentorId)))].map(async (id) => [id, await firstNameOf(id)] as const)));
+    return its.map((it) => ({
       destination: it.destination,
       count: it.count,
       base: it.base,
@@ -261,9 +595,9 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
           const stages = pool.find((m) => m.id === st.mentorId)!.stages;
           const steps = stages.slice(st.originIndex, stages.indexOf(st.current) + 1).map((x) => x.title);
           return {
-            firstName: kitProfile(st.mentorId).firstName, // invented name from the synthetic kit
+            firstName: names.get(st.mentorId), // invented name from the synthetic kit, or the pool's displayName
             // How their start matches the seeker's: shown as a badge next to the first step.
-            start: { role: "mismo puesto que tú", family: `también ${st.originFamily}`, area: "mismo sector, otro puesto", education: "mismos estudios" }[st.originMatch],
+            start: { role: "same job as you", family: `also ${st.originFamily}`, area: "same sector, different job", education: "same studies" }[st.originMatch],
             steps: steps.filter((t, i) => i === 0 || t !== steps[i - 1]),
             yearsToMove: years(st.monthsToMove),
             yearsSinceArrival: years(st.monthsSinceArrival),
@@ -276,59 +610,482 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
     }));
   },
 
+  // Opted-out and full mentors are already left out by the pool export (its own caps): the matcher skips them.
   "/api/mentors": async ({ intake, destination, bridge, claude }) => {
-    const ms = await matchMentors(toSeeker(intake), pool, { destination, bridge, useClaude: !!claude && hasKey, limit: 5 });
-    return ms.map((m) => ({
+    const ms = await matchMentors(toSeeker(intake), await mentorPool(), { destination, bridge, useClaude: !!claude && hasKey, limit: 5 });
+    return Promise.all(ms.map(async (m) => ({
       id: m.mentorId,
-      firstName: kitProfile(m.mentorId).firstName, // invented name from the synthetic kit
+      firstName: await firstNameOf(m.mentorId), // invented name from the synthetic kit, or the pool's displayName
       path: [m.story.origin, ...m.story.bridges, m.story.current].map((s) => s.title),
+      now: m.story.current.companyKind,
       yearsSinceArrival: years(m.story.monthsSinceArrival),
       reasons: m.reasons,
       rankedBy: m.rankedBy,
-    }));
+    })));
+  },
+
+  // Intro email to one mentor, as a draft in the chat. The seeker writes nothing: the agent writes it from the seeker's
+  // stored interview and the chosen path (never from what the page sends), see draft.ts. Nothing is sent here; sig lets
+  // /api/request check that the page returns exactly this draft.
+  "/api/draft": async ({ seekerId, destination, bridge, mentorId, intake }) => {
+    const d = await buildDraft({ seekerId, destination, bridge, mentorId }, draftDeps);
+    const out = { ...d, sig: signDraft(draftSigParts(seekerId, mentorId, d)) };
+    if (intake === undefined) return out;
+    // DEPRECATED: the current Routes tab (it sends `intake`) previews top, question and bottom, with the question it edited.
+    const question = typeof intake?.question === "string" ? intake.question.slice(0, 500) : (await getSeeker(seekerId)).profile.question;
+    return { ...out, ...legacyDraftText(d, question) };
+  },
+
+  // The seeker pressed "Send". The new shape (signed draft) goes to the pool and emails the mentor; the legacy shape is only saved.
+  "/api/request": async (b) => (isLegacyRequest(b) ? legacyRequest(b) : poolRequest(b)),
+
+  // What the seeker may hear: the mentors who accepted, with the slots they offered. Nothing about the rest.
+  "/api/updates": async ({ seekerId }) => (process.env.DATABASE_URL ? seekerUpdatesView(await sharedDb(), seekerId) : []),
+
+  // The seeker approves one of the offered slots: each side gets its own email with the date and the link to the meeting page.
+  "/api/schedule": async ({ seekerId, requestId, when }) => {
+    if (isDemo(seekerId) && requestId.startsWith("demo_")) {
+      const out = demoSchedule(await getSeeker(seekerId), requestId, when);
+      if (!out.ok) return out;
+      await putSeeker(out.f);
+      return { ok: true, scheduledFor: out.scheduledFor, meetingUrl: null };
+    }
+    if (!process.env.DATABASE_URL || !reachesPool(seekerId)) return { ok: false, reason: "unavailable" }; // a demo or test seeker never books in the pool
+    const seekerContact = (await getSeeker(seekerId)).contact;
+    return approveSchedule(await sharedDb(), { seekerId, requestId, when, seekerContact });
+  },
+
+  // Demo mode: the mentor's yes, simulated (demo accounts only; their requests never reach a real mentor).
+  "/api/demo/accept": async ({ seekerId, mentorId }) => {
+    if (!isDemo(seekerId)) throw new BadRequest("only demo accounts can simulate a mentor's answer");
+    const f = demoAccept(await getSeeker(seekerId), mentorId);
+    await putSeeker(f);
+    return journeyView(f);
+  },
+
+  // ---- the journey after the request (the seeker side) ----
+  // DEPRECATED no-op: the agent never swaps in another mentor after a decline. Kept so the current Routes tab does not error.
+  "/api/request/swapped": async ({ seekerId, mentorId }) => journeyView(markSwapped(await seekerWithPool(seekerId), mentorId)),
+  "/api/meeting/met": async ({ seekerId, mentorId }) => {
+    const f = markMet(await seekerWithPool(seekerId), mentorId);
+    await putSeeker(f);
+    return journeyView(f);
+  },
+  "/api/meeting/feedback": async ({ seekerId, mentorId, history, end }: { seekerId: string; mentorId: string; history: Turn[]; end?: boolean }) => {
+    const f = await getSeeker(seekerId);
+    const r = (f.requests ?? []).find((x) => x.mentorId === mentorId);
+    if (!r || rawStatus(r) !== "met") throw new BadRequest("tell me first that the chat took place");
+    let out: { reply: string; done: boolean } | null = null;
+    let mode = "script";
+    if (hasKey) {
+      const mentor = await findMentor(mentorId);
+      // No name goes to Claude: the mentor is "the mentor", described by their path only.
+      const context = [
+        `The mentor${mentor ? `: path ${mentor.stages.map((x) => x.title).join(" → ")}` : ""}.`,
+        r.reasons?.length ? `Why you matched them: ${r.reasons.join(" | ")}.` : "",
+        r.question ? `The question the person wanted to ask them: «${r.question}».` : "",
+        `Transcript added: ${r.meeting?.transcript ? "yes" : "no"}.`,
+      ].filter(Boolean).join(" ");
+      try { out = await feedbackTurn(history, context, !!end); mode = "claude"; }
+      catch (err) { console.warn(`[caminos] feedback via Claude failed, using fixed questions: ${codeOf(err)}`); }
+    }
+    out ??= feedbackScriptTurn(history, r.firstName, !!end);
+    await putSeeker(recordFeedback(f, mentorId, [...history, { role: "agent", text: out.reply }], out.done));
+    return { ...out, mode };
+  },
+  // The seeker shows (or hides) how it went to the mentor: next steps and advice, never their own notes.
+  "/api/meeting/share": async ({ seekerId, mentorId, share }) => {
+    const f = shareWithMentor(await getSeeker(seekerId), mentorId, share !== false);
+    await putSeeker(f);
+    return journeyView(f);
+  },
+  // Demo mode: the presenter opens the demo mentor's room (demo accounts only).
+  "/api/demo/mentor-room": async ({ seekerId, mentorId }) => {
+    if (!isDemo(seekerId)) throw new BadRequest("only demo accounts can open the mentor's room");
+    mentorRoomView(await getSeeker(seekerId), mentorId); // throws unless the chat is booked
+    return { url: `/mentor-room/${encodeURIComponent(mentorToken(seekerId, mentorId))}` };
+  },
+
+  // ---- Mentor room (/mentor-room/<token>): the token is the key, no session ----
+  "/api/mentor/room": async ({ t }) => {
+    const { f, mentorId } = await mentorRoomTarget(t);
+    return mentorRoomView(f, mentorId);
+  },
+  "/api/mentor/room/turn": async ({ t, kind, history, end }) => {
+    if (kind !== "interview" && kind !== "feedback") throw new BadRequest("kind is interview or feedback");
+    if (!turnsOk(history, 40)) throw new BadRequest("history must be a list of up to 40 {role, text} turns");
+    const { f, mentorId } = await mentorRoomTarget(t);
+    // A demo seeker's mentor room replays recorded Claude answers too (src/replay.ts).
+    return inDemo(isDemo(f.id), async () => {
+    const view = mentorRoomView(f, mentorId);
+    if (kind === "feedback" && view.status !== "met") throw new BadRequest("the feedback opens after the call");
+    let out: { reply: string; done: boolean } | null = null;
+    let mode = "script";
+    if (hasKey) {
+      const mentor = await findMentor(mentorId);
+      const context = [
+        mentor ? `Their path in our data: ${mentor.stages.map((x) => x.title).join(" → ")}.` : "",
+        `The person they ${kind === "interview" ? "will talk" : "talked"} with starts as ${view.seeker.startsAs || "someone in another field"} and wants to reach ${view.seeker.goal || "a new job"}.`,
+        view.seeker.question ? `Their question for the mentor: «${view.seeker.question}».` : "",
+      ].filter(Boolean).join(" ");
+      try { out = await mentorRoomTurn(kind, history, context, !!end); mode = "claude"; }
+      catch (err) { console.warn(`[caminos] mentor room via Claude failed, using fixed questions: ${codeOf(err)}`); }
+    }
+    out ??= mentorScriptTurn(kind, history, !!end);
+    let g = recordMentorTurns(f, mentorId, kind, [...history, { role: "agent", text: out.reply }], out.done);
+    if (out.done) {
+      // The card is rewritten after each finished conversation, so it gathers both.
+      const side = g.requests!.find((x) => x.mentorId === mentorId)!.mentorSide!;
+      const path = (await findMentor(mentorId))?.stages.map((x) => x.title) ?? [];
+      let card = templateMentorCard(side, path);
+      if (hasKey) {
+        try { card = await mentorCard({ path, interview: side.interview, feedback: side.feedback }); }
+        catch (err) { console.warn(`[caminos] mentor card via Claude failed, using their words: ${codeOf(err)}`); }
+      }
+      g = recordMentorCard(g, mentorId, card);
+    }
+    // Claude took a few seconds: re-read the seeker and write back only the mentor's side, so nothing the seeker saved meanwhile is lost.
+    const mentorSide = g.requests!.find((x) => x.mentorId === mentorId)!.mentorSide;
+    const fresh = await getSeeker(f.id);
+    const saved: SeekerFile = { ...fresh, requests: (fresh.requests ?? []).map((x) => (x.mentorId === mentorId ? { ...x, mentorSide } : x)) };
+    await putSeeker(saved);
+    return { ...out, mode, room: mentorRoomView(saved, mentorId) };
+    });
+  },
+
+  "/api/meeting/transcript": async ({ seekerId, mentorId, transcript }) => {
+    const f = recordTranscript(await getSeeker(seekerId), mentorId, transcript);
+    await putSeeker(f);
+    return journeyView(await synced(f));
+  },
+  "/api/meeting/analyze": async ({ seekerId, mentorId }) => {
+    const f = await getSeeker(seekerId);
+    const r = (f.requests ?? []).find((x) => x.mentorId === mentorId);
+    if (!r?.meeting || rawStatus(r) !== "met") throw new BadRequest("tell me first that the chat took place");
+    const mentorPath = (await findMentor(mentorId))?.stages.map((x) => x.title) ?? [r.destination];
+    const goal = f.profile.destinationHint || "";
+    let analysis = templateAnalysis(r, goal, mentorPath);
+    if (hasKey && r.meeting.feedback.some((t) => t.role === "seeker")) {
+      try {
+        const out = await analyzeMeeting({
+          seeker: { startsAs: f.profile.currentRole, goal: goal || r.destination },
+          mentor: { firstName: "the mentor", path: mentorPath }, // no name goes to Claude
+          reasons: r.reasons ?? [],
+          feedback: r.meeting.feedback,
+          transcript: r.meeting.transcript,
+        });
+        analysis = { ...out, by: "claude" };
+      } catch (err) { console.warn(`[caminos] meeting analysis via Claude failed, using the plain summary: ${codeOf(err)}`); }
+    }
+    const saved = recordAnalysis(f, mentorId, analysis);
+    await putSeeker(saved);
+    return { analysis, ...journeyView(await synced(saved)) };
+  },
+  "/api/community/join": async ({ seekerId, name, post, displayName }) => {
+    let f = joinCommunity(await getSeeker(seekerId), name, typeof displayName === "string" ? displayName : "");
+    if (typeof post === "string" && post.trim()) f = addPost(f, "progress", post); // the first post tells how the first chat went
+    await putSeeker(f);
+    return journeyView(await synced(f));
+  },
+  "/api/community/post": async ({ seekerId, kind, text }) => {
+    const f = addPost(await getSeeker(seekerId), kind, text);
+    await putSeeker(f);
+    return journeyView(await synced(f));
+  },
+  // Javi's React community: which member to talk to next. Uses the seeker's interview profile when there is one.
+  "/api/community/recommend": async ({ seekerId, context, candidates }) => {
+    if (!hasKey) return { id: null };
+    const { role, goal, question, community, helping } = context;
+    let profile: Partial<Intake> = {};
+    if (!helping) {
+      try {
+        const { currentRole, destinationHint, question: q, likes, motivation, constraints } = (await getSeeker(seekerId)).profile;
+        profile = { currentRole, destinationHint, question: q, likes, motivation, constraints };
+      } catch { /* the demo's own role and goal are enough */ }
+    }
+    // A real intake takes precedence over the demo's default task; a newer community question narrows the options again.
+    const hasIntake = !!(profile.question || profile.destinationHint || profile.motivation);
+    const direct = candidates.filter((c: { direct?: boolean }) => c.direct === true);
+    const options = direct.length && (question || !hasIntake) ? direct : candidates;
+    if (options.length === 1) return { id: options[0].id };
+    const roster = options.map(({ id, role, topic, story }: any) => ({ id, role, topic, story }));
+    try {
+      return { id: await recommendMember({ role: profile.currentRole || role, goal: profile.destinationHint || goal, question: question || profile.question, community, helping, profile }, roster) };
+    } catch { return { id: null }; }
+  },
+  "/api/community/match": async ({ question, titles }) => {
+    if (!hasKey) return { index: null };
+    try { return { index: await matchCommunityQuestion(question, titles) }; }
+    catch { return { index: null }; }
+  },
+  "/api/community": async ({ seekerId }) => {
+    const f = await getSeeker(seekerId);
+    if (!f.community) return { feed: null };
+    // Test seekers (test mode) never show up in a real seeker's community: only other test seekers see their posts.
+    const members = (await communityMembers(f.community.name)).filter((m) => isTestSeeker(f.id) || !isTestSeeker(m.id));
+    return { feed: communityFeed(members, f.community.name, f.id) };
+  },
+
+  // ---- DEPRECATED: the old mentor page, legacy requests only (no account: the signed link is the key) ----
+  // Pool requests are answered only on the pool's pages (/mentor/r/<token>); this page refuses them.
+  "/api/mentor/view": async ({ t }) => {
+    const { r } = await mentorRequest(t);
+    // The mentor's own page may show their own answer (a decline included); the seeker's views never do.
+    return { firstName: r.firstName, email: r.email, question: r.question, status: rawStatus(r), slot: r.slot ?? null, slots: mentorSlots() };
+  },
+  "/api/mentor/answer": async ({ t, answer, slot }) => {
+    if (!["accept", "decline", "optout"].includes(answer)) throw new BadRequest("answer must be accept, decline or optout");
+    const { f, r } = await mentorRequest(t);
+    // Re-read right before saving: the seeker may have written meanwhile.
+    const saved = answerRequest(await getSeeker(f.id), r.mentorId, answer, slot);
+    await putSeeker(saved);
+    // Opt-out lives only in the pool: a pool mentor who stops requests here is suppressed there too (a kit mentor has no pool record).
+    if (answer === "optout" && process.env.DATABASE_URL && !kitIds.has(r.mentorId)) {
+      try {
+        await optOut(await sharedDb(), { personId: r.mentorId }, "stop_link");
+        forgetMentors();
+      } catch (err) {
+        console.warn(`[caminos] opt-out not recorded in the pool: ${codeOf(err)}`);
+      }
+    }
+    const now = saved.requests!.find((x) => x.mentorId === r.mentorId)!;
+    return { status: rawStatus(now), slot: now.slot ?? null };
+  },
+
+  // The call after a mentor accepts (pool/src/meetings.ts). Only accepted requests reach the seeker; without
+  // the database (kit only, or POOL_DISABLED) there are no requests, so the list is empty.
+  "/api/meetings": async ({ seekerId }) => {
+    if (isTestSeeker(seekerId)) return { meetings: testMeetings(await getSeeker(seekerId), testMentorRole, meetingLinks) }; // test mode: from the file
+    if (!process.env.DATABASE_URL || process.env.POOL_DISABLED === "1") return { meetings: [] };
+    let list;
+    try { list = await seekerMeetings(await sharedDb(), seekerId); }
+    catch (err) { console.warn(`[caminos] meetings unavailable (${(err as { code?: string }).code ?? "error"})`); return { meetings: [] }; }
+    const pool = await mentorPool();
+    return {
+      meetings: await Promise.all(list.map(async ({ requestId, mentorId, slots, meeting: m }) => {
+        const now = pool.find((x) => x.id === mentorId)?.stages.at(-1);
+        return {
+          requestId,
+          mentorName: await firstNameOf(mentorId),
+          mentorRole: now ? `${now.title}${now.from ? ` desde ${now.from.slice(0, 4)}` : ""}` : "",
+          // Until the seeker approves one (POST /api/schedule, main's flow), the slots the mentor offered.
+          slots: m ? [] : slots,
+          call: m && { when: m.scheduledFor, ...meetingLinks(m), feedbackOpen: feedbackOpen(m), feedbackGiven: !!m.seekerFeedback, prep: m.prep },
+        };
+      })),
+    };
+  },
+  "/api/meetings/prep": async ({ seekerId, requestId }) => {
+    if (isTestSeeker(seekerId)) {
+      // Test mode: the template brief (no Claude credits, nothing stored in the pool).
+      const f = await getSeeker(seekerId);
+      const r = (f.requests ?? []).find((x) => x.poolRequestId === requestId && x.scheduledFor);
+      if (!r) throw new BadRequest("no call booked for this request");
+      return { ...templatePrep(f.profile, kit.find((m) => m.id === r.mentorId)), by: "template" };
+    }
+    const db = await meetingsDb();
+    const m = await getMeeting(db, requestId);
+    if (!m || m.seekerId !== seekerId) throw new BadRequest("no call booked for this request");
+    if (m.prep) return m.prep;
+    const intake = (await getSeeker(seekerId)).profile;
+    const mentor = (await mentorPool()).find((x) => x.id === m.mentorId);
+    let text = templatePrep(intake, mentor);
+    let by: "claude" | "template" = "template";
+    if (hasKey) {
+      try { text = await writePrep(prepPayload(intake, mentor)); by = "claude"; }
+      catch (err) { console.warn(`[caminos] brief via Claude failed, using the template: ${(err as Error).message}`); }
+    }
+    return savePrep(db, requestId, { ...text, by });
+  },
+  "/api/meetings/feedback": async ({ seekerId, requestId, rating, learned, secondTalk }) => {
+    if (isTestSeeker(seekerId)) {
+      // Test mode: checked like a real answer, then the call counts as held on the file (no pool row).
+      try { readFeedback({ rating, learned, secondTalk }); } catch { throw new BadRequest("bad_feedback"); }
+      const f = await getSeeker(seekerId);
+      const r = (f.requests ?? []).find((x) => x.poolRequestId === requestId && x.scheduledFor);
+      if (!r) throw new BadRequest("no call booked for this request");
+      if (rawStatus(r) === "met") throw new BadRequest("already_given");
+      await putSeeker(markMet(f, r.mentorId));
+      return { ok: true };
+    }
+    const db = await meetingsDb();
+    const m = await getMeeting(db, requestId);
+    if (!m || m.seekerId !== seekerId) throw new BadRequest("no call booked for this request");
+    try { await recordMeetingFeedback(db, requestId, "seeker", readFeedback({ rating, learned, secondTalk })); }
+    catch (err) {
+      const code = (err as Error).message;
+      if (["bad_feedback", "too_early", "already_given"].includes(code)) throw new BadRequest(code);
+      throw err;
+    }
+    return { ok: true };
   },
 };
+
+/** DEPRECATED: the legacy request an old mentor link points to. A pool request is never answered here. */
+async function mentorRequest(t: unknown): Promise<{ f: SeekerFile; r: IntroRequest }> {
+  const link = readMentorToken(t);
+  if (!link) throw new Unauthorized("this link is not valid");
+  const f = await getSeeker(link.seekerId);
+  const r = (f.requests ?? []).find((x) => x.mentorId === link.mentorId);
+  if (!r || r.via === "pool") throw new Unauthorized("this link is not valid");
+  return { f, r };
+}
+
+/** What the seeker's page needs about the journey. A decline is never shown (statusOf) and nobody is swapped in. */
+// What the browser may know about the seeker's requests. A pool request the mentor has not accepted (waiting, declined
+// or expired, which look the same) is left out altogether: the seeker hears only "I'm contacting profiles" and, later,
+// the accepts (docs/DECISIONS.md, 12 Dec 18:00: no list of sent requests, no count). Asking the same mentor again is
+// answered by the pool (already_asked), which says nothing about a decline either.
+const visible = (r: { via?: string; status: string }) => !(r.via === "pool" && r.status === "sent");
+function journeyView(f: SeekerFile) {
+  const open = new Set((f.requests ?? []).filter((r) => r.via !== "pool" && rawStatus(r) === "sent").map((r) => r.mentorId));
+  const shown = seekerView(f).filter(visible);
+  return {
+    requests: shown.map((r) => ({
+      ...r,
+      // DEPRECATED (legacy requests only): in the demo the seeker's page can open the old mentor page.
+      mentorLink: open.has(r.mentorId) && demoMentorLink(f.id) ? `/mentor?t=${encodeURIComponent(mentorToken(f.id, r.mentorId))}` : undefined,
+    })),
+    swaps: pendingSwaps(f).map((r) => ({ mentorId: r.mentorId, destination: r.destination, bridge: r.bridge ?? null })), // always []
+    asked: shown.map((r) => r.mentorId),
+    community: f.community ?? null,
+    posts: f.posts ?? [],
+  };
+}
+
+const REMINDER_FIRST_MS = 60_000;
+const REMINDER_EVERY_MS = 15 * 60_000;
+const REMINDER_PASS_TIMEOUT_MS = 5 * 60_000; // a hung pass must release the running flag
+
+/**
+ * Reminder mail (caminos/src/reminders.ts): the callback that tells the other side when a call is cancelled on its page, and
+ * (only with REMINDERS=on, never with POOL_NOW set or a PUBLIC_URL that is not https://: reminderGate) a pass 60 s after
+ * start and every 15 minutes, never two at once, each pass cut off after 5 minutes. Opt-in on purpose: a laptop that uses
+ * the team database must not send the team's reminders; only Railway sets REMINDERS=on. The cancel notice is not a
+ * reminder: it stays on whatever REMINDERS says, because the other side would otherwise wait for someone who is not coming.
+ */
+function startReminders(): void {
+  setOnMeetingCancelled(async (c) => {
+    await onMeetingCancelled(c, { db: await sharedDb() });
+  });
+  const gate = reminderGate();
+  if (!gate.run) {
+    console.log(`[reminders] ${gate.reason}`);
+    return;
+  }
+  let running = false;
+  const pass = async () => {
+    if (running) return;
+    running = true;
+    try {
+      await withTimeout(runReminders(await sharedDb()), REMINDER_PASS_TIMEOUT_MS);
+    } catch (err) {
+      console.warn(`[reminders] pass failed: ${codeOf(err)}`);
+    } finally {
+      running = false;
+    }
+  };
+  setTimeout(() => {
+    void pass();
+    setInterval(() => void pass(), REMINDER_EVERY_MS);
+  }, REMINDER_FIRST_MS);
+}
 
 http
   .createServer(async (req, res) => {
     try {
-      if (req.method === "GET" && (req.url === "/" || req.url === "/index.html")) {
-        return send(res, 200, fs.readFileSync(path.resolve(here, "../web/index.html"), "utf8"), "text/html; charset=utf-8");
+      if (await handleMentor(req, res)) return; // the mentor pages, /mentor/... (pool/)
+      if (await handleMeeting(req, res)) return; // the meeting page, /reunion/<token> (pool/)
+      // The product is Javi's community app with the Routes agent inside: the root leads there (302, so it can change).
+      // The React seeker web keeps its own paths (its interview is /entrevista), served by serveApp below.
+      if (req.method === "GET" && (req.url === "/" || req.url === "/index.html" || req.url?.startsWith("/?"))) {
+        // /?test=<key> opens test mode in the classic app (the one with the Routes agent); any other query is dropped as before.
+        const q = req.url!.indexOf("?");
+        const test = q >= 0 && new URLSearchParams(req.url!.slice(q + 1)).has("test");
+        res.writeHead(302, { location: test ? "/comunidad/index.html" + req.url!.slice(q) : "/comunidad/" });
+        return res.end();
       }
-      if (req.method === "GET" && req.url?.split("?")[0].match(/^\/(community|comunidad)\/?$/)) {
-        const community = path.resolve(here, "../../community/dist/index.html");
-        if (!fs.existsSync(community)) {
-          return send(res, 503, "Community needs a build. Run npm ci && npm run build in community/.", "text/plain; charset=utf-8");
+      if (req.method === "GET" && (req.url === "/community" || req.url === "/community/" || req.url?.startsWith("/community/?")) && fs.existsSync(communityReact)) {
+        return send(res, 200, fs.readFileSync(communityReact, "utf8"), "text/html; charset=utf-8");
+      }
+      if (req.method === "GET" && req.url === "/comunidad") { res.writeHead(301, { location: "/comunidad/" }); return res.end(); }
+      if (req.method === "GET" && req.url!.startsWith("/comunidad/")) {
+        let rel: string;
+        // /comunidad/ (and ?demo=1, the presenter panel) is the classic app with the Routes agent: interview, mentors,
+        // booking, every step up to the call. Javi's React demo (after the call) is at /comunidad/stage once built.
+        const [pathname, query = ""] = req.url!.split("?");
+        if (pathname === "/comunidad/stage" && fs.existsSync(communityReact)) {
+          return send(res, 200, fs.readFileSync(communityReact, "utf8"), "text/html; charset=utf-8");
         }
-        return send(res, 200, fs.readFileSync(community, "utf8"), "text/html; charset=utf-8");
+        // Old links to Javi's demo (/comunidad/?solo, ?worker, ...) keep working.
+        const params = new URLSearchParams(query);
+        if (pathname === "/comunidad/" && ["solo", "worker", "student", "role", "scenario", "founders"].some((k) => params.has(k))) {
+          res.writeHead(302, { location: "/comunidad/stage?" + query });
+          return res.end();
+        }
+        try { rel = decodeURIComponent(req.url!.split("?")[0].slice("/comunidad".length)).replace(/^\/+/, "") || "index.html"; }
+        catch { return send(res, 404, { error: "not found" }); }
+        const file = path.resolve(communityDir, rel);
+        const type = MIME[path.extname(file)];
+        if (!file.startsWith(communityDir + path.sep) || !type || !fs.statSync(file, { throwIfNoEntry: false })?.isFile()) return send(res, 404, { error: "not found" });
+        res.writeHead(200, { "content-type": type });
+        return res.end(fs.readFileSync(file));
       }
       if (req.method === "GET" && req.url === "/vendor/elevenlabs-client.js") {
         const lib = path.resolve(here, "../node_modules/@elevenlabs/client/dist/lib.iife.js");
         return send(res, 200, fs.readFileSync(lib, "utf8"), "text/javascript; charset=utf-8");
       }
+      // The mentor room: the mentor's interview, their feedback after the call and what the seeker shared (web/mentor-room.html).
+      if (req.method === "GET" && /^\/mentor-room\/[^/?]+(\?.*)?$/.test(req.url!)) {
+        return send(res, 200, fs.readFileSync(path.resolve(here, "../web/mentor-room.html"), "utf8"), "text/html; charset=utf-8");
+      }
+      // DEPRECATED: the old mentor page (legacy requests only).
+      if (req.method === "GET" && (req.url === "/mentor" || req.url!.startsWith("/mentor?"))) {
+        return send(res, 200, fs.readFileSync(path.resolve(here, "../web/mentor.html"), "utf8"), "text/html; charset=utf-8");
+      }
+      if (req.method === "GET" && req.url === "/api/config") return send(res, 200, { googleClientId, demo: demoAllowed() });
+      if (req.method === "GET" && !/^\/(api|mentor)(\/|\?|$)/.test(req.url!) && serveApp(req.url!, res)) return;
       const route = req.method === "POST" && routes[req.url ?? ""];
       if (!route) return send(res, 404, { error: "not found" });
       const b = await body(req);
-      if (!b || typeof b !== "object" || Array.isArray(b)) throw new BadRequest("Expected object");
-      if (req.url === "/api/auth/demo" && process.env.GOOGLE_CLIENT_ID && process.env.ALLOW_DEMO !== "1") return send(res,401,{error:"Demo disabled"});
-      if (req.headers.origin && req.headers.origin !== "http://" + req.headers.host) return send(res,403,{error:"Wrong origin"});
-      if (req.url!.startsWith("/api/community") || (req.url === "/api/ask" && b.community !== undefined)) {
-        const id = readSession(req.headers.authorization?.replace(/^Bearer /,""));
-        if (!id) return send(res,401,{error:"Sign in required"});
-        b.seekerId = id;
+      // Every route but sign-in needs a session: the app is public on Railway and the routes spend
+      // Claude credits. The seeker id always comes from the session token, never from the body.
+      // The old mentor page's routes carry their own key: the signed link.
+      let demoCall = false;
+      if (!req.url!.startsWith("/api/auth/") && !req.url!.startsWith("/api/mentor/")) {
+        const seekerId = readSession(req.headers.authorization?.replace(/^Bearer /, ""));
+        if (!seekerId) throw new Unauthorized("sign in first");
+        demoCall = isDemo(seekerId);
+        // The side guide shares the interview's context only when the page asks for it (it sends a sessionId).
+        if (SEEKER_ROUTES.includes(req.url!) || (req.url === "/api/ask" && b.sessionId !== undefined)) b.seekerId = seekerId;
+        else delete b.seekerId;
       }
       check(b, req.url!);
-      if (process.env.ROUTES_RAILWAY === "1" && ["/api/community","/api/community/join","/api/community/post"].includes(req.url!))
-        return send(res,200,await remoteCommunity(req.url!,b));
-      return send(res, 200, await route(b));
+      // A demo account replays recorded Claude answers and never calls the API (src/replay.ts).
+      return send(res, 200, await inDemo(demoCall, () => route(b)));
     } catch (err) {
-      if (err instanceof JourneyError || err instanceof BadRequest || err instanceof SyntaxError) return send(res, 400, { error: (err as Error).message });
-      console.error("Request failed", (err as NodeJS.ErrnoException).code);
-      return send(res, 500, { error: "Request failed" });
+      if (err instanceof Unauthorized) return send(res, 401, { error: (err as Error).message });
+      if (err instanceof Forbidden) return send(res, 403, { error: (err as Error).message });
+      if (err instanceof NotFound) return send(res, 404, { error: "not found" });
+      if (err instanceof BadRequest || err instanceof SyntaxError || err instanceof JourneyError) return send(res, 400, { error: (err as Error).message });
+      console.error(loggable(err)); // a database error is reduced to its code: its SQL and message can hold names and addresses
+      return send(res, 500, { error: "server error" });
     }
   })
-  // Localhost only: on the venue wifi anyone could otherwise spend our Claude credits.
-  .listen(PORT, "127.0.0.1", () => {
-    console.log(`caminos demo on http://localhost:${PORT} (${hasKey ? "Claude on" : "no API key: fixed script, rules order"}; voz natural ${voiceReady() ? "on" : "off"})`);
-    console.log(`community demo on http://localhost:${PORT}/community/ (Routes agent: ${hasKey ? "Claude" : "local examples, no API key"})`);
+  // Laptops: localhost only (on the venue wifi anyone could otherwise spend our Claude credits).
+  // Railway: all interfaces, so its proxy reaches the server (HOST overrides both).
+  .listen(PORT, HOST, () => {
+    if (process.env.DATABASE_URL) {
+      void warmMentors(); // the first seeker should not wait for the pool to load
+      startReminders();
+    }
+    console.log(`caminos on http://${HOST}:${PORT} (store: ${storeKind()}; ${hasKey ? "Claude on" : "no API key: fixed script, rules order"}; natural voice ${voiceReady() ? "on" : "off"}; ${googleClientId ? "Google sign-in on" : "no GOOGLE_CLIENT_ID: demo sign-in"})`);
+    // Once a minute, when it changed: how many demo answers were replayed (free), recorded (paid once) or fell back.
+    let lastStats = "";
+    setInterval(() => {
+      const st = JSON.stringify(replayStats());
+      if (st !== lastStats) console.log(`[caminos] demo replay: ${st}`);
+      lastStats = st;
+    }, 60_000).unref();
+    countReplays().then((n) => console.log(`[caminos] demo accounts: ${n} recorded Claude answers, ${recording() ? "new ones are recorded once" : "replay only, no API calls (DEMO_REPLAY=only)"}`), () => {});
   });

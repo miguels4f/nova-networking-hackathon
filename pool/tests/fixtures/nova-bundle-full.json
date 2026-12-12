@@ -1,0 +1,21 @@
+{
+  "format": "nova-bundle-1",
+  "searchId": 3908,
+  "profileId": "anon-test-0001",
+  "fullName": "Lucia Ejemplo Prueba",
+  "location": "Madrid, Comunidad de Madrid, España",
+  "experiences": [
+    { "title": "Head of Data", "company": "Empresa Ficticia Uno", "location": "Madrid, España", "startDate": "2024-02-01T00:00:00Z", "employmentType": "Full-time", "description": "dropped", "logoUrl": "https://example.invalid/a.png", "companyLinkedinUrl": "https://example.invalid/c" },
+    { "title": "Advisor", "company": "Fundacion Inventada", "location": null, "startDate": "2025-01-01T00:00:00Z", "employmentType": "Part-time" },
+    { "title": "Data Analyst", "company": "Empresa Ficticia Dos", "location": "Barcelona, España", "startDate": "2019-09-01T00:00:00Z", "endDate": "2022-06-01T00:00:00Z", "employmentType": "Full-time" },
+    { "title": "Data Scientist", "company": "Empresa Ficticia Tres", "location": "Lisboa, Portugal", "startDate": "2022-07-01T00:00:00Z", "endDate": "2024-01-01T00:00:00Z", "employmentType": "Full-time" }
+  ],
+  "educations": [
+    { "school": "Universidad Inventada de Madrid", "degreeName": "Grado en Matematicas", "fieldOfStudy": "Matematicas", "startDate": "2015-09-01T00:00:00Z", "endDate": "2019-06-01T00:00:00Z" },
+    { "school": "Univ. Inventada", "degreeName": "Grado en Matematicas", "fieldOfStudy": null, "startDate": "2015-09-01T00:00:00Z", "endDate": "2019-06-01T00:00:00Z" },
+    { "school": "Escuela Imaginaria de Negocios", "degreeName": "Master en Analitica", "fieldOfStudy": "Big Data", "startDate": "2019-09-01T00:00:00Z", "endDate": "2020-06-01T00:00:00Z" },
+    { "school": "Colegio Ficticio", "degreeName": "International Baccalaureate", "fieldOfStudy": null, "startDate": "2013-09-01T00:00:00Z", "endDate": "2015-06-01T00:00:00Z" },
+    { "school": "Instituto Inventado", "degreeName": null, "fieldOfStudy": "School and High School", "startDate": "2011-09-01T00:00:00Z", "endDate": "2013-06-01T00:00:00Z" },
+    { "school": "Academia Vacia", "degreeName": null, "fieldOfStudy": null }
+  ]
+}

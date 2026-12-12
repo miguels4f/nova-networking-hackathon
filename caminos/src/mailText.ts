@@ -1,0 +1,292 @@
+// The two emails the agent sends (docs/IDEA.md, step 4 and "Reglas"): pure functions, English copy, no I/O.
+// Every email says it comes from an AI agent; the mentor's says how to stop receiving messages. Data and draft text are
+// escaped in the html; the plain-text part is the same content in the same order without markup.
+// The html follows the app's look (Comillas blue and gold, serif headlines, pill buttons, rounded cards) with email-safe
+// markup only: one centred table of at most 560px (inside an MSO-only fixed 560px table, so Outlook on Windows, which
+// ignores max-width, does not stretch it), inline styles, a light colour scheme, no external CSS, fonts, scripts or remote
+// resources except the seeker's Google picture.
+import { CALL_MINUTES, type IntroCard } from "./intro";
+import { googlePicture } from "./text";
+
+export type Rendered = { subject: string; text: string; html: string };
+
+const AGENT_LINE = "Routes is an AI agent, not a person.";
+
+/** HTML escape for text from data or from the draft. */
+export function esc(s: string): string {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+
+/** "Sunday 13 December, 16:00" in Madrid time. */
+export function whenText(iso: string): string {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Europe/Madrid", weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  }).formatToParts(new Date(iso));
+  const p = (t: string) => parts.find((x) => x.type === t)?.value ?? "";
+  return `${p("weekday")} ${p("day")} ${p("month")}, ${p("hour")}:${p("minute")}`;
+}
+
+// The app's palette and type (the Routes look). Georgia stands in for 'New York' where it is missing.
+const C = { gold: "#ffb81c", ink: "#192a6b", blue: "#003594", grey: "#53565a", line: "#e6eaf1", tint: "#edf3ff", cardBg: "#f3f7ff", cardLine: "#d5e1fc", page: "#e6ebf2", text: "#14263a" };
+const SERIF = "'New York',Georgia,'Times New Roman',serif";
+const SANS = "-apple-system,BlinkMacSystemFont,'Segoe UI','Helvetica Neue',Arial,sans-serif";
+
+/** Plain text to html: blank lines split paragraphs, single newlines become <br>. */
+const paragraphs = (s: string) =>
+  s.split(/\n{2,}/).map((b) => b.trim()).filter(Boolean).map((b) => `<p style="margin:0 0 12px">${esc(b).replace(/\n/g, "<br>")}</p>`).join("\n");
+
+const pill = (url: string, label: string, primary: boolean) =>
+  `<a href="${esc(url)}" style="display:inline-block;margin:0 8px 8px 0;padding:12px 22px;border-radius:25px;text-decoration:none;font-weight:600;font-size:15px;` +
+  (primary ? `background:${C.blue};border:2px solid ${C.blue};color:#ffffff` : `background:#ffffff;border:2px solid ${C.blue};color:${C.blue}`) + `">${esc(label)}</a>`;
+
+const wordmark =
+  `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>` +
+  `<td width="30" height="30" align="center" valign="middle" style="width:30px;height:30px;border-radius:15px;background:${C.gold};color:${C.ink};font:normal 18px/30px ${SERIF}">R</td>` +
+  `<td style="padding-left:10px;font:normal 24px/1 ${SERIF};letter-spacing:-0.5px;color:${C.ink}">Routes</td></tr></table>`;
+
+/** One row of the frame. */
+const row = (inner: string, pad = "0 24px 14px") => `<tr><td style="padding:${pad}">${inner}</td></tr>`;
+
+/**
+ * The frame both emails share: the wordmark, the rows, and the small grey footer (each footer entry is already html).
+ * Outlook on Windows (Word rendering) ignores max-width, so an MSO-only conditional table fixes the width at 560px there.
+ */
+function frame(title: string, rows: string[], footerLines: string[]): string {
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><meta name="supported-color-schemes" content="light"><title>${esc(title)}</title></head>
+<body style="margin:0;padding:20px 12px;background:${C.page}">
+<!--[if mso]><table role="presentation" align="center" width="560" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
+<table role="presentation" align="center" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:560px;margin:0 auto;background:#ffffff;border-radius:22px;font:15px/1.5 ${SANS};color:${C.text}">
+${row(wordmark, "22px 24px 16px")}
+${rows.join("\n")}
+${row(`<p style="margin:0;padding-top:12px;border-top:1px solid ${C.line};font-size:12px;line-height:1.5;color:${C.grey}">${footerLines.join("<br>")}</p>`, "4px 24px 22px")}
+</table>
+<!--[if mso]></td></tr></table><![endif]-->
+</body></html>`;
+}
+
+const stopLink = (url: string) => `<a href="${esc(url)}" style="color:${C.grey}">stop receiving messages</a>`;
+
+/** The round photo, or a round initial when there is no (valid) picture. */
+function avatar(card: IntroCard): string {
+  const pic = googlePicture(card.picture);
+  const name = card.firstName || "";
+  if (pic) return `<img src="${esc(pic)}" width="64" height="64" alt="${esc(name || "Profile picture")}" style="display:block;width:64px;height:64px;border-radius:32px;border:0;object-fit:cover;background:${C.tint}">`;
+  const initial = Array.from(name)[0]?.toUpperCase() ?? "?";
+  return `<div style="width:64px;height:64px;border-radius:32px;background:${C.gold};color:${C.ink};text-align:center;font:normal 28px/64px ${SERIF}">${esc(initial)}</div>`;
+}
+
+/** Who is asking: photo, first name, role and city, studies, where they want to get to. */
+function cardHtml(card: IntroCard): string {
+  const small = (t: string) => `<div style="font-size:14px;line-height:1.4;color:${C.grey}">${esc(t)}</div>`;
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;background:${C.cardBg};border:1px solid ${C.cardLine};border-radius:18px"><tr>` +
+    `<td width="64" valign="top" style="width:64px;padding:16px 0 16px 16px">${avatar(card)}</td>` +
+    `<td valign="top" style="padding:16px">` +
+    `<div style="font:normal 22px/1.15 ${SERIF};letter-spacing:-0.4px;color:${C.ink};margin:0 0 4px">${esc(card.firstName || "Someone")}</div>` +
+    (card.line ? small(card.line) : "") + (card.studies ? small(card.studies) : "") +
+    `<div style="font-size:14px;line-height:1.4;font-weight:600;color:${C.ink};margin-top:6px">Wants to move into ${esc(card.destination)}</div>` +
+    `</td></tr></table>`;
+}
+
+const cardText = (card: IntroCard) =>
+  [card.firstName || "Someone", card.line, card.studies ?? "", `Wants to move into ${card.destination}`].filter(Boolean).join("\n");
+
+export type IntroInput = {
+  mentorFirstName: string | null;
+  subject: string;
+  intro: string; // "I'm the Routes agent, ... <Name> would like to talk to you."
+  why: string; // why you: the mentor's path against the seeker's
+  ask: string; // the 30 minutes and the way out
+  seeker: IntroCard;
+  cited: { text: string }[]; // at most 3 are shown
+  acceptUrl: string;
+  declineUrl: string;
+  onboardingUrl: string | null; // only the first time we write to this mentor
+  contactOrigin: string;
+  stopUrl: string;
+};
+
+/** The first email to a mentor: who is asking (photo and first name), why this mentor, what they have in common, the ask and the two answer links. */
+export function introEmail(x: IntroInput): Rendered {
+  const greeting = x.mentorFirstName ? `Hello ${x.mentorFirstName},` : "Hello,";
+  const cited = x.cited.slice(0, 3).map((c) => c.text);
+  const commonTitle = "What you have in common";
+  const onboardingText = x.onboardingUrl ? `This is the first time we write to you. If you like, review your mentor profile (two minutes): ${x.onboardingUrl}` : "";
+
+  const text = [
+    "Routes",
+    `${greeting}\n${x.intro.trim()}`,
+    cardText(x.seeker),
+    x.why.trim(),
+    cited.length ? `${commonTitle}\n${cited.map((c) => `- ${c}`).join("\n")}` : "",
+    x.ask.trim(),
+    `Yes, I accept: ${x.acceptUrl}\nNo, thanks: ${x.declineUrl}`,
+    `--\n${[onboardingText, x.contactOrigin, AGENT_LINE, `If you don't want to receive more messages: ${x.stopUrl}`].filter(Boolean).join("\n")}`,
+  ].filter(Boolean).join("\n\n");
+
+  const html = frame(x.subject, [
+    row(`<p style="margin:0 0 4px;font:normal 20px/1.25 ${SERIF};color:${C.ink}">${esc(greeting)}</p><p style="margin:0">${esc(x.intro.trim())}</p>`),
+    row(cardHtml(x.seeker)),
+    row(paragraphs(x.why), "0 24px 2px"),
+    cited.length
+      ? row(`<p style="margin:0 0 4px;font:normal 17px/1.3 ${SERIF};color:${C.ink}">${commonTitle}</p><ul style="margin:0;padding-left:20px">${cited.map((c) => `<li style="margin:0 0 3px">${esc(c)}</li>`).join("")}</ul>`)
+      : "",
+    row(paragraphs(x.ask), "0 24px 6px"),
+    row(`${pill(x.acceptUrl, "Yes, I accept", true)}${pill(x.declineUrl, "No, thanks", false)}`, "0 24px 10px"),
+  ].filter(Boolean), [
+    x.onboardingUrl ? `This is the first time we write to you. If you like, <a href="${esc(x.onboardingUrl)}" style="color:${C.grey}">review your mentor profile</a> (two minutes).` : "",
+    esc(x.contactOrigin),
+    esc(AGENT_LINE),
+    `If you don't want to receive more messages: ${stopLink(x.stopUrl)}`,
+  ].filter(Boolean));
+
+  return { subject: x.subject, text, html };
+}
+
+export type ScheduleInput = {
+  toFirstName: string | null; // the person this copy is for
+  otherFirstName: string | null; // the other side of the call, named in the reply line
+  whenIso: string;
+  meetingUrl: string;
+  stopUrl: string | null; // the mentor's copy only: the seeker's copy never carries a mentor link
+  canReply: boolean; // the other side can be written to by replying (the mail has a reply-to)
+};
+
+/** The email to ONE side once the call has a date. The mentor's copy has the stop link, the seeker's copy has no link but the meeting's. */
+export function scheduleEmail(x: ScheduleInput): Rendered {
+  const when = whenText(x.whenIso);
+  const greeting = x.toFirstName ? `Hello ${x.toFirstName},` : "Hello,";
+  const intro = `This is the Routes agent, an AI assistant. Your ${CALL_MINUTES}-minute chat now has a date: ${when} (Madrid time).`;
+  const reply = x.canReply ? `If you want to write before the chat, reply to this email: it will reach ${x.otherFirstName || "the other person"}.` : "";
+  const stop = x.stopUrl ? `If you don't want to receive more messages from Routes: ${x.stopUrl}` : "";
+
+  const text = ["Routes", greeting, intro, `Join here at that time: ${x.meetingUrl}`, reply, `--\n${[AGENT_LINE, stop].filter(Boolean).join(" ")}`].filter(Boolean).join("\n\n");
+  const html = frame(`Your Routes chat: ${when}`, [
+    row(`<p style="margin:0 0 4px;font:normal 20px/1.25 ${SERIF};color:${C.ink}">${esc(greeting)}</p>${paragraphs(intro)}`),
+    row(pill(x.meetingUrl, "Join the chat", true), "0 24px 6px"),
+    reply ? row(paragraphs(reply)) : "",
+  ].filter(Boolean), [esc(AGENT_LINE), x.stopUrl ? `If you don't want to receive more messages from Routes: ${stopLink(x.stopUrl)}` : ""].filter(Boolean));
+
+  return { subject: `Your ${CALL_MINUTES}-minute Routes chat: ${when}`, text, html };
+}
+
+// ---- Reminders, the cancel notice and the profile refresh (caminos/src/reminders.ts) ----------------------------
+
+export type IntroReminderInput = {
+  mentorFirstName: string | null;
+  seekerFirstName: string | null;
+  subject: string | null; // the original subject: the reminder is "Reminder: <subject>"
+  acceptUrl: string;
+  declineUrl: string;
+  onboardingUrl: string | null; // only when this mentor is still at their first mail
+  contactOrigin: string;
+  stopUrl: string;
+};
+
+/** The one reminder a mentor gets for an intro (never a third mail). Same links as the intro, shorter text. */
+export function introReminderEmail(x: IntroReminderInput): Rendered {
+  const greeting = x.mentorFirstName ? `Hello ${x.mentorFirstName},` : "Hello,";
+  const subject = (x.subject?.trim() ? `Reminder: ${x.subject.trim()}` : "A quick reminder from Routes").slice(0, 200);
+  const body =
+    `A few days ago I wrote to you on behalf of ${x.seekerFirstName || "someone"}, who would love ${CALL_MINUTES} minutes to hear how you made your move. ` +
+    `No pressure at all: if now is not a good time, just let me know and they will never receive a rejection.`;
+  const onboardingText = x.onboardingUrl ? `This is the first time we write to you. If you like, review your mentor profile (two minutes): ${x.onboardingUrl}` : "";
+
+  const text = [
+    "Routes",
+    `${greeting}\n${body}`,
+    `Yes, I accept: ${x.acceptUrl}\nNo, thanks: ${x.declineUrl}`,
+    `--\n${[onboardingText, x.contactOrigin, AGENT_LINE, `If you don't want to receive more messages: ${x.stopUrl}`].filter(Boolean).join("\n")}`,
+  ].join("\n\n");
+
+  const html = frame(subject, [
+    row(`<p style="margin:0 0 4px;font:normal 20px/1.25 ${SERIF};color:${C.ink}">${esc(greeting)}</p>${paragraphs(body)}`),
+    row(`${pill(x.acceptUrl, "Yes, I accept", true)}${pill(x.declineUrl, "No, thanks", false)}`, "0 24px 10px"),
+  ], [
+    x.onboardingUrl ? `This is the first time we write to you. If you like, <a href="${esc(x.onboardingUrl)}" style="color:${C.grey}">review your mentor profile</a> (two minutes).` : "",
+    esc(x.contactOrigin),
+    esc(AGENT_LINE),
+    `If you don't want to receive more messages: ${stopLink(x.stopUrl)}`,
+  ].filter(Boolean));
+
+  return { subject, text, html };
+}
+
+export type MeetingReminderInput = {
+  toFirstName: string | null;
+  otherFirstName: string | null;
+  whenIso: string;
+  meetingUrl: string;
+  cancelUrl: string;
+  stopUrl: string | null; // the mentor's copy only
+};
+
+/** The reminder about 24 hours before a call ("Coming up", not "Tomorrow": it can land a day and a few hours ahead), to ONE side, with a one-click cancel. */
+export function meetingReminderEmail(x: MeetingReminderInput): Rendered {
+  const when = whenText(x.whenIso);
+  const other = x.otherFirstName || "the other person";
+  const greeting = x.toFirstName ? `Hello ${x.toFirstName},` : "Hello,";
+  const head = `Coming up: your ${CALL_MINUTES}-minute chat with ${other} at ${when} (Madrid time).`;
+  const cancel = `Can't make it? Cancel in one click and we'll let ${other} know kindly.`;
+  const stop = x.stopUrl ? `If you don't want to receive more messages from Routes: ${x.stopUrl}` : "";
+  const subject = `Coming up: your ${CALL_MINUTES}-minute Routes chat with ${other}`.slice(0, 200);
+
+  const text = ["Routes", greeting, head, `Join here at that time: ${x.meetingUrl}`, `${cancel}\n${x.cancelUrl}`, `--\n${[AGENT_LINE, stop].filter(Boolean).join(" ")}`].join("\n\n");
+  const html = frame(subject, [
+    row(`<p style="margin:0 0 4px;font:normal 20px/1.25 ${SERIF};color:${C.ink}">${esc(greeting)}</p>${paragraphs(head)}`),
+    row(pill(x.meetingUrl, "Join the chat", true), "0 24px 6px"),
+    row(paragraphs(cancel), "0 24px 6px"),
+    row(pill(x.cancelUrl, "Cancel the chat", false), "0 24px 10px"),
+  ], [esc(AGENT_LINE), x.stopUrl ? `If you don't want to receive more messages from Routes: ${stopLink(x.stopUrl)}` : ""].filter(Boolean));
+
+  return { subject, text, html };
+}
+
+export type MeetingCancelledInput = {
+  toFirstName: string | null;
+  otherFirstName: string | null; // the one who cancelled
+  whenIso: string;
+  by: "mentor" | "seeker"; // who cancelled; the mail goes to the other side
+  stopUrl: string | null; // the mentor's copy only
+};
+
+/** Tells the OTHER side that a call will not happen, kindly. */
+export function meetingCancelledEmail(x: MeetingCancelledInput): Rendered {
+  const when = whenText(x.whenIso);
+  const greeting = x.toFirstName ? `Hello ${x.toFirstName},` : "Hello,";
+  const text0 = x.by === "mentor"
+    ? `${x.otherFirstName || "Your mentor"} can't make it to your chat on ${when} (Madrid time). These things happen, and it isn't about you. ` +
+      `You can talk to someone else on your route in Routes.`
+    : `${x.otherFirstName || "The person who asked"} can't make it to your chat on ${when} (Madrid time). Thank you for offering your time; ` +
+      `we'll get in touch if someone else would like to talk.`;
+  const stop = x.stopUrl ? `If you don't want to receive more messages from Routes: ${x.stopUrl}` : "";
+  const subject = `Your Routes chat on ${when} is cancelled`;
+
+  const text = ["Routes", greeting, text0, `--\n${[AGENT_LINE, stop].filter(Boolean).join(" ")}`].join("\n\n");
+  const html = frame(subject, [
+    row(`<p style="margin:0 0 4px;font:normal 20px/1.25 ${SERIF};color:${C.ink}">${esc(greeting)}</p>${paragraphs(text0)}`),
+  ], [esc(AGENT_LINE), x.stopUrl ? `If you don't want to receive more messages from Routes: ${stopLink(x.stopUrl)}` : ""].filter(Boolean));
+
+  return { subject, text, html };
+}
+
+export type RefreshInput = { mentorFirstName: string | null; profileUrl: string; freshUrl: string; stopUrl: string };
+
+/** Every 4 months (and every month until they answer): update the profile, or say it has not changed. */
+export function refreshEmail(x: RefreshInput): Rendered {
+  const greeting = x.mentorFirstName ? `Hello ${x.mentorFirstName},` : "Hello,";
+  const body = "It's been a few months since you last checked your profile. People choose who to talk to from it, so it's worth keeping current.";
+  const subject = "Is your path still up to date?";
+
+  const text = [
+    "Routes", `${greeting}\n${body}`,
+    `Update my profile: ${x.profileUrl}\nMy path is still current: ${x.freshUrl}`,
+    `--\n${[AGENT_LINE, `If you don't want to receive more messages: ${x.stopUrl}`].join("\n")}`,
+  ].join("\n\n");
+  const html = frame(subject, [
+    row(`<p style="margin:0 0 4px;font:normal 20px/1.25 ${SERIF};color:${C.ink}">${esc(greeting)}</p>${paragraphs(body)}`),
+    row(`${pill(x.profileUrl, "Update my profile", true)}${pill(x.freshUrl, "My path is still current", false)}`, "0 24px 10px"),
+  ], [esc(AGENT_LINE), `If you don't want to receive more messages: ${stopLink(x.stopUrl)}`]);
+
+  return { subject, text, html };
+}

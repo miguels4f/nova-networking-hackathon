@@ -179,7 +179,7 @@ function destinationFit(stories: Story[], seeker: Seeker): Itinerary["fit"] {
   const score = Math.round((fits.reduce((t, f) => t + f.score, 0) / stories.length) * 10) / 10;
   const counts = new Map<string, number>();
   for (const f of fits) for (const w of new Set(f.why.map((x) => x.text))) counts.set(w, (counts.get(w) ?? 0) + 1);
-  const why = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([t, n]) => `${t} (${n} de ${stories.length})`);
+  const why = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([t, n]) => `${t} (${n} of ${stories.length})`);
   return { score, why };
 }
 

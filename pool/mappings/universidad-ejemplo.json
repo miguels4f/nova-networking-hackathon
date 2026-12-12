@@ -1,0 +1,22 @@
+{
+  "community": { "id": "universidad-ejemplo", "kind": "university", "name": "Universidad Ejemplo (alumni)", "provides": "mentors" },
+  "file": "data/communities/universidad-ejemplo-alumni.csv",
+  "format": "csv",
+  "legalBasis": "synthetic",
+  "membershipKind": "alumnus",
+  "columns": {
+    "key": "id_alumni",
+    "linkKit": "kit_id",
+    "name": "nombre",
+    "email": "email",
+    "city": "ciudad",
+    "degree": "titulacion",
+    "year": "promocion",
+    "currentTitle": "puesto_actual",
+    "currentCompanyKind": "tipo_empresa",
+    "currentArea": "area_actual",
+    "currentFrom": "desde",
+    "stagesJson": "trayectoria"
+  },
+  "constants": { "university": "Universidad Ejemplo", "languages": ["es"] }
+}
