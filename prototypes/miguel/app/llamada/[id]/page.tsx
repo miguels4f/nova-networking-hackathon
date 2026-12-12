@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { becomeGuide, markOutcome } from "@/app/actions";
-import { Chip } from "@/components/Chip";
+import { becomeGuide, markOutcome, sendFollowUp } from "@/app/actions";
+import { GuideChip, SourceChip } from "@/components/Chip";
 import { SlotGrid } from "@/components/SlotGrid";
-import { getGuide, getRequest } from "@/lib/flow";
+import { SubmitButton } from "@/components/SubmitButton";
+import { getGuide, getRequest, prepareFollowUp } from "@/lib/flow";
 import { when } from "@/lib/format";
 import { getHero } from "@/lib/heroes";
 import { getPersona } from "@/lib/kit";
@@ -21,22 +22,30 @@ export default async function LlamadaPage({ params, searchParams }: Props) {
   const hero = getHero(r.heroId);
   const p = getPersona(hero.kitId);
   const firstName = p.name.split(" ")[0];
+  const guideName = guide?.firstName ?? "su guía";
+  const followUp = r.status === "ayudo" ? await prepareFollowUp(r.id) : null;
 
   return (
     <>
       <div className="card receipt">
-        <div className="muted small">Reservada en un hueco que {guide?.firstName} aceptó</div>
+        <div className="muted small">
+          Reservada en un hueco que {guideName} aceptó
+          {guide && <GuideChip kind={guide.kind} kitId={guide.kitId} />}
+        </div>
         <div className="big">{when(r.slotStart)}</div>
         <div>
-          {r.durationMin} minutos · {firstName} y {guide?.firstName}
+          {r.durationMin} minutos · {firstName} y {guideName}
         </div>
+        <p className="small">
+          <a href={`/llamada/${r.id}/ics`}>Añadir al calendario (.ics)</a>
+        </p>
       </div>
 
-      <h2>Lo que recibe {guide?.firstName}</h2>
+      <h2>Lo que recibe {guideName}</h2>
       <div className="card">
         <div className="muted small">
           Brief
-          <Chip kind={r.brief.source === "plantilla" ? "plantilla" : "claude"} />
+          <SourceChip source={r.brief.source} />
         </div>
         <p>{r.brief.paraElGuia}</p>
         <ul>
@@ -56,23 +65,50 @@ export default async function LlamadaPage({ params, searchParams }: Props) {
           <p className="muted small">En la demo pulsamos esto como si la llamada ya hubiera pasado.</p>
           <form action={markOutcome} style={{ display: "flex", gap: ".6rem" }}>
             <input type="hidden" name="requestId" value={r.id} />
-            <button name="helped" value="si">
+            <SubmitButton name="helped" value="si" pending="Guardando…">
               Me ayudó
-            </button>
-            <button name="helped" value="no" className="secondary">
+            </SubmitButton>
+            <SubmitButton name="helped" value="no" className="secondary">
               No me ayudó
-            </button>
+            </SubmitButton>
           </form>
         </>
       )}
 
       {r.status === "no-ayudo" && <p className="card">Gracias. Esta llamada cuenta en la base de la cadena, no en los aciertos.</p>}
 
+      {followUp && (
+        <>
+          <h2>
+            Tu mensaje para {guideName}
+            <SourceChip source={followUp.source} />
+          </h2>
+          {followUp.sent ? (
+            <div className="card">
+              <div className="muted small">Enviado</div>
+              <blockquote>«{followUp.sent}»</blockquote>
+            </div>
+          ) : (
+            <form action={sendFollowUp}>
+              <input type="hidden" name="requestId" value={r.id} />
+              <label className="field">
+                <span>Gracias y siguiente paso</span>
+                <textarea name="text" defaultValue={`${followUp.gracias}\n\n${followUp.siguientePaso}`} rows={5} required />
+                <span className="muted small">
+                  {followUp.source === "plantilla" ? "Es una propuesta" : "Claude lo propone"}; tú lo cambias antes de enviarlo.
+                </span>
+              </label>
+              <SubmitButton className="secondary">Enviar</SubmitButton>
+            </form>
+          )}
+        </>
+      )}
+
       {r.status === "ayudo" && !r.paidForwardGuideId && (
         <>
           <h2>¿Te ofreces tú para la siguiente persona?</h2>
           <p className="muted">
-            {guide?.firstName} te dio 20 minutos. Si quieres, tú puedes dar 20 a alguien que está donde tú estabas.
+            {guideName} te dio 20 minutos. Si quieres, tú puedes dar 20 a alguien que está donde tú estabas.
           </p>
           <form action={becomeGuide}>
             <input type="hidden" name="requestId" value={r.id} />
@@ -94,9 +130,12 @@ export default async function LlamadaPage({ params, searchParams }: Props) {
             </label>
             <label className="opt">
               <input type="checkbox" name="consent" />
-              <span>Acepto que me reserven llamadas de 20 minutos solo en esos huecos y hasta ese tope.</span>
+              <span>
+                Acepto que me reserven llamadas de 20 minutos solo en esos huecos, hasta ese tope y con 12 horas de antelación como
+                mínimo. Ofrezco lo que puse en la encuesta: «{p.canHelpWith}».
+              </span>
             </label>
-            <button type="submit">Me ofrezco como guía</button>
+            <SubmitButton pending="Guardando…">Me ofrezco como guía</SubmitButton>
           </form>
         </>
       )}

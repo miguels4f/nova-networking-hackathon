@@ -1,5 +1,7 @@
 import { notFound } from "next/navigation";
-import { Chip } from "@/components/Chip";
+import { leaveAsGuide } from "@/app/actions";
+import { GuideChip } from "@/components/Chip";
+import { SubmitButton } from "@/components/SubmitButton";
 import { getGuide } from "@/lib/flow";
 import { when, windowLabel } from "@/lib/format";
 import { callsInMonth } from "@/lib/slots";
@@ -23,12 +25,21 @@ export default async function GuiaAgenda({ params }: { params: Promise<{ id: str
     <>
       <h1>
         Agenda de {g.firstName}
-        <Chip kind={g.kind === "real" ? "real" : "sintetico"} />
+        <GuideChip kind={g.kind} kitId={g.kitId} />
       </h1>
       <p className="muted">
         {g.jump}. Huecos: {g.windows.map(windowLabel).join(", ")}. Tope: {g.capPerMonth} al mes ({thisMonth} de{" "}
         {g.capPerMonth} usadas este mes).
       </p>
+      {g.kind !== "kit" && (
+        <form action={leaveAsGuide}>
+          <input type="hidden" name="guideId" value={g.id} />
+          <p>
+            <SubmitButton className="secondary">Borrarme</SubmitButton>{" "}
+            <span className="muted small">Quita tus datos y tus llamadas pendientes de este portátil.</span>
+          </p>
+        </form>
+      )}
       {calls.length === 0 && <p className="card">Aún no tienes llamadas. Te avisaremos con un brief cuando alguien reserve.</p>}
       {calls.map((c) => (
         <div key={c.id} className="card">

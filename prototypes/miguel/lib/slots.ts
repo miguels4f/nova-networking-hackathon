@@ -3,6 +3,8 @@ import type { Window } from "./types";
 // Pure scheduling rules: no I/O, unit-tested in tests/slots.test.ts.
 
 export const CALL_MINUTES = 20;
+/** Minimum notice before a call, so nobody is booked for "in 25 minutes". */
+export const MIN_LEAD_HOURS = 12;
 
 const toMinutes = (hhmm: string) => {
   const [h, m] = hhmm.split(":").map(Number);

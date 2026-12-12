@@ -13,8 +13,11 @@ export type Guide = {
   capPerMonth: number;
   consentAt: string; // ISO time of the explicit opt-in
   paused: boolean;
-  kind: "real" | "synthetic"; // synthetic = a kit persona who paid it forward in the demo
+  // real = signed up at the venue; synthetic = test guide or a kit persona who paid it forward;
+  // kit = a kit persona who already left the hero's area, with invented windows (never stored).
+  kind: "real" | "synthetic" | "kit";
   parentRequestId?: string; // set when they joined after being helped
+  kitId?: string; // kit guides only
 };
 
 export type Brief = {
@@ -24,6 +27,8 @@ export type Brief = {
   porQue: string;
   source: "claude" | "cache" | "plantilla";
 };
+
+export type FollowUp = { gracias: string; siguientePaso: string; source: Brief["source"]; sent?: string };
 
 export type RequestStatus = "reservada" | "ayudo" | "no-ayudo";
 
@@ -41,4 +46,6 @@ export type CallRequest = {
   createdAt: string;
   closedAt?: string;
   paidForwardGuideId?: string;
+  formId?: string; // one per rendered form, so a double submit books once
+  followUp?: FollowUp;
 };

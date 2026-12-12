@@ -1,6 +1,6 @@
 import Link from "next/link";
-import { Chip } from "@/components/Chip";
-import { chainStats } from "@/lib/flow";
+import { GuideChip } from "@/components/Chip";
+import { chainGuides, chainStats } from "@/lib/flow";
 import { getHero } from "@/lib/heroes";
 import { getPersona } from "@/lib/kit";
 import { read } from "@/lib/store";
@@ -15,7 +15,7 @@ function GuideNode({ g, guides, requests }: { g: Guide; guides: Guide[]; request
   return (
     <li>
       <b>{g.firstName}</b>
-      <Chip kind={g.kind === "real" ? "real" : "sintetico"} /> <span className="muted small">{g.jump}</span>
+      <GuideChip kind={g.kind} kitId={g.kitId} /> <span className="muted small">{g.jump}</span>
       {calls.length > 0 && (
         <ul className="tree">
           {calls.map((c) => {
@@ -41,9 +41,11 @@ function GuideNode({ g, guides, requests }: { g: Guide; guides: Guide[]; request
 }
 
 export default function CadenaPage() {
-  const { guides, requests } = read();
+  const { requests } = read();
+  const guides = chainGuides();
   const s = chainStats();
-  const roots = guides.filter((g) => !g.parentRequestId);
+  // A guide whose parent call was deleted ("Borrarme") becomes a root rather than disappearing.
+  const roots = guides.filter((g) => !g.parentRequestId || !requests.some((r) => r.id === g.parentRequestId));
 
   return (
     <>

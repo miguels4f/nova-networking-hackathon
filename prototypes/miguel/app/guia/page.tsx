@@ -1,10 +1,10 @@
 import { joinAsGuide } from "@/app/actions";
 import { SlotGrid } from "@/components/SlotGrid";
 
-type Props = { searchParams: Promise<{ error?: string }> };
+type Props = { searchParams: Promise<{ error?: string; borrado?: string }> };
 
 export default async function GuiaPage({ searchParams }: Props) {
-  const { error } = await searchParams;
+  const { error, borrado } = await searchParams;
   return (
     <>
       <h1>Apúntate como guía</h1>
@@ -12,6 +12,7 @@ export default async function GuiaPage({ searchParams }: Props) {
         Para quien ya cambió de sector. Das 20 minutos a alguien que está donde tú estabas, solo en los huecos que marques y
         hasta tu tope. Nada de mensajes en frío: recibes un brief y una pregunta concreta.
       </p>
+      {borrado && <p className="card">Te hemos borrado, junto con tus llamadas pendientes.</p>}
       {error && <p className="error">{error === "consent" ? "Falta marcar el consentimiento." : error}</p>}
       <form action={joinAsGuide}>
         <label className="field">
@@ -45,8 +46,10 @@ export default async function GuiaPage({ searchParams }: Props) {
         <label className="opt">
           <input type="checkbox" name="consent" />
           <span>
-            Acepto que me reserven llamadas de 20 minutos solo en esos huecos y hasta ese tope, y que mi nombre de pila y mi
-            salto se muestren en la demo.
+            Acepto que me reserven llamadas de 20 minutos solo en esos huecos, hasta ese tope y con 12 horas de antelación
+            como mínimo, y que mi nombre de pila y mi salto se muestren en la demo. Mi salto (no mi nombre) se envía a Claude
+            para escribir el brief. Todo se guarda solo en este portátil hasta el domingo, y puedo borrarme cuando quiera
+            desde mi agenda.
           </span>
         </label>
         <button type="submit">Apuntarme</button>

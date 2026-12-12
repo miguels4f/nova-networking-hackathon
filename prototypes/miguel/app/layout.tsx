@@ -2,7 +2,7 @@ import "./globals.css";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
-export const metadata = { title: "Llamada de 20 minutos · prototipo Miguel" };
+export const metadata = { title: "Llamada de 20 minutos" };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (

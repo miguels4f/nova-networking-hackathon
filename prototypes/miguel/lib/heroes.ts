@@ -6,6 +6,8 @@ export type Hero = {
   kitId: string;
   jump: string;
   targetTag: Tag;
+  originArea: string; // kit area she wants to leave
+  kitGuideKeywords: string[]; // rank kit guides by closeness to her jump
   availabilityNote: string;
   windows: Window[];
 };

@@ -1,20 +1,71 @@
-import { getHero } from "./heroes";
-import { getPersona } from "./kit";
+import { getHero, HEROES, type Hero } from "./heroes";
+import { getPersona, leaversOf } from "./kit";
 import { getRoute } from "./recruiter";
-import { generateBrief, type BriefInput } from "./claude";
-import { findSlot, CALL_MINUTES } from "./slots";
+import { generateBrief, generateFollowUp, type BriefInput } from "./claude";
+import { findSlot, CALL_MINUTES, MIN_LEAD_HOURS } from "./slots";
 import { read, update, newId } from "./store";
-import type { CallRequest, Guide, Tag, Window } from "./types";
+import type { Brief, CallRequest, Guide, Tag, Window } from "./types";
 
 // Product rules. Pages call these functions, never the sources directly.
 
 export const MAX_OPEN_REQUESTS = 3;
+/** How many kit guides to offer next to the real ones. */
+export const KIT_GUIDES_SHOWN = 5;
+const KIT_PREFIX = "kit-";
 
-export function guidesFor(tag: Tag): Guide[] {
-  return read().guides.filter((g) => g.tag === tag && !g.paused);
+// ---------- Guides ----------
+
+const lcFirst = (t: string) => (/^[A-ZÁÉÍÓÚ][a-záéíóúñ]/.test(t) ? t[0].toLowerCase() + t.slice(1) : t);
+
+/** How many of the hero's keywords appear in the guide's jump: a rough "how close is this to her". */
+export const closeness = (hero: Hero, g: Guide) =>
+  hero.kitGuideKeywords.filter((k) => g.jump.toLowerCase().includes(k.toLowerCase())).length;
+
+/**
+ * Kit personas who already left the hero's area, as guides with invented windows.
+ * They are never stored: the id `kit-R170` is enough to rebuild them, and their calls are stored like any other.
+ * Each one gets the hero's windows minus one (a different one per guide), so they do not all share one slot.
+ */
+export function kitGuidesFor(hero: Hero): Guide[] {
+  const heroKitIds = new Set(HEROES.map((h) => h.kitId));
+  return leaversOf(hero.originArea)
+    .filter((l) => !heroKitIds.has(l.kitId) && l.now)
+    .map((l, i) => {
+      const skip = hero.windows.length > 1 ? i % hero.windows.length : -1;
+      return {
+        id: KIT_PREFIX + l.kitId,
+        firstName: l.firstName,
+        jump: `De ${lcFirst(l.from)} a ${lcFirst(l.now)}`,
+        tag: hero.targetTag,
+        windows: hero.windows.filter((_, j) => j !== skip),
+        capPerMonth: 2,
+        consentAt: "",
+        paused: false,
+        kind: "kit" as const,
+        kitId: l.kitId,
+      };
+    });
+}
+
+/** Guides the hero may book: signed-up ones first, then kit ones. Never herself (after paying it forward). */
+export function guidesFor(heroId: string): Guide[] {
+  const hero = getHero(heroId);
+  const { guides, requests } = read();
+  const ownRequestIds = new Set(requests.filter((r) => r.heroId === heroId).map((r) => r.id));
+  const stored = guides.filter(
+    (g) => g.tag === hero.targetTag && !g.paused && !(g.parentRequestId && ownRequestIds.has(g.parentRequestId)),
+  );
+  return [...stored, ...kitGuidesFor(hero)];
 }
 
 export function getGuide(id: string): Guide | undefined {
+  if (id.startsWith(KIT_PREFIX)) {
+    for (const h of HEROES) {
+      const g = kitGuidesFor(h).find((x) => x.id === id);
+      if (g) return g;
+    }
+    return undefined;
+  }
   return read().guides.find((g) => g.id === id);
 }
 
@@ -36,6 +87,17 @@ export function addGuide(g: Omit<Guide, "id" | "consentAt" | "paused">): Guide {
   return guide;
 }
 
+/** "Borrarme": the guide leaves, with their pending calls. Calls already held stay, without the guide's name. */
+export function removeGuide(guideId: string) {
+  update((db) => {
+    db.guides = db.guides.filter((g) => g.id !== guideId);
+    db.requests = db.requests.filter((r) => !(r.guideId === guideId && r.status === "reservada"));
+    for (const k of Object.keys(db.shown)) if (k.endsWith(`|${guideId}`)) delete db.shown[k];
+  });
+}
+
+// ---------- Briefs ----------
+
 function briefInput(heroId: string, routeId: string, guide: Guide): BriefInput {
   const hero = getHero(heroId);
   const p = getPersona(hero.kitId);
@@ -50,9 +112,10 @@ function briefInput(heroId: string, routeId: string, guide: Guide): BriefInput {
       challenge: p.challenge,
       wantsToMeet: p.wantsToMeet,
       frustration: p.frustration,
+      answersWhen: p.answersWhen,
       stages: p.stages.map((s) => `${s.title} (${s.from}–${s.to})`),
     },
-    guide: { firstName: guide.firstName, jump: guide.jump },
+    guide: { jump: guide.jump },
     route: { role: route.role, why: route.why },
   };
 }
@@ -60,15 +123,35 @@ function briefInput(heroId: string, routeId: string, guide: Guide): BriefInput {
 export async function prepareBrief(heroId: string, routeId: string, guideId: string) {
   const guide = getGuide(guideId);
   if (!guide) throw new Error("Guía no encontrado");
-  return generateBrief(briefInput(heroId, routeId, guide));
+  return generateBrief(briefInput(heroId, routeId, guide), guide.firstName);
 }
+
+const shownKey = (heroId: string, routeId: string, guideId: string) => `${heroId}|${routeId}|${guideId}`;
+
+/**
+ * The brief for the booking screen. Reuses the one she already saw unless it came from the template
+ * (then Claude gets another try). Whatever is returned is saved, and book() stores exactly that one.
+ */
+export async function briefToShow(heroId: string, routeId: string, guideId: string): Promise<Brief> {
+  const key = shownKey(heroId, routeId, guideId);
+  const seen = read().shown[key];
+  if (seen && seen.source !== "plantilla") return seen;
+  const brief = await prepareBrief(heroId, routeId, guideId);
+  update((db) => {
+    db.shown[key] = brief;
+  });
+  return brief;
+}
+
+// ---------- Slots and booking ----------
 
 const bookedFor = (guideId: string) =>
   read()
     .requests.filter((r) => r.guideId === guideId)
     .map((r) => new Date(r.slotStart));
 
-export function nextSlot(heroId: string, guideId: string, from = new Date()): Date | null {
+/** First common slot at least MIN_LEAD_HOURS from now. */
+export function nextSlot(heroId: string, guideId: string, now = new Date()): Date | null {
   const guide = getGuide(guideId);
   if (!guide) return null;
   return findSlot({
@@ -76,8 +159,24 @@ export function nextSlot(heroId: string, guideId: string, from = new Date()): Da
     seekerWindows: getHero(heroId).windows,
     booked: bookedFor(guideId),
     capPerMonth: guide.capPerMonth,
-    from,
+    from: new Date(now.getTime() + MIN_LEAD_HOURS * 3_600_000),
   });
+}
+
+/**
+ * Guides for the hero with their first common slot. Signed-up guides first, earliest slot first;
+ * then the kit guides closest to her jump (bookable ones before full ones).
+ */
+export function guidesWithSlots(heroId: string, now = new Date()) {
+  const hero = getHero(heroId);
+  const all = guidesFor(heroId).map((g) => ({ guide: g, slot: nextSlot(heroId, g.id, now) }));
+  const time = (x: { slot: Date | null }) => x.slot?.getTime() ?? Infinity;
+  const real = all.filter((x) => x.guide.kind !== "kit").sort((a, b) => time(a) - time(b));
+  const kit = all
+    .filter((x) => x.guide.kind === "kit")
+    .sort((a, b) => Number(!a.slot) - Number(!b.slot) || closeness(hero, b.guide) - closeness(hero, a.guide) || time(a) - time(b))
+    .slice(0, KIT_GUIDES_SHOWN);
+  return { list: [...real, ...kit], kitTotal: all.length - real.length };
 }
 
 export type BookResult = { ok: true; request: CallRequest } | { ok: false; error: string };
@@ -88,22 +187,34 @@ export async function book(input: {
   guideId: string;
   question: string;
   approved: boolean;
+  formId?: string;
+  now?: Date;
 }): Promise<BookResult> {
+  // Double submit: the same form books once.
+  if (input.formId) {
+    const dup = read().requests.find((r) => r.formId === input.formId);
+    if (dup) return { ok: true, request: dup };
+  }
   if (!input.approved) return { ok: false, error: "Revisa la pregunta y confirma que la envías tú." };
   const question = input.question.trim();
   if (question.length < 10) return { ok: false, error: "La pregunta es demasiado corta." };
+
+  const guide = getGuide(input.guideId);
+  if (!guide || !guidesFor(input.heroId).some((g) => g.id === guide.id))
+    return { ok: false, error: "Este guía no está disponible para ti." };
 
   const open = read().requests.filter((r) => r.heroId === input.heroId && r.status === "reservada");
   if (open.length >= MAX_OPEN_REQUESTS)
     return { ok: false, error: `Ya tienes ${MAX_OPEN_REQUESTS} llamadas pendientes. Cierra una antes de pedir otra.` };
 
-  const noSlot = "No hay hueco común en las próximas dos semanas o el guía llegó a su tope.";
-  if (!nextSlot(input.heroId, input.guideId)) return { ok: false, error: noSlot };
+  const slot = nextSlot(input.heroId, input.guideId, input.now);
+  if (!slot) return { ok: false, error: "No hay hueco común en las próximas dos semanas o el guía llegó a su tope." };
 
-  const brief = await prepareBrief(input.heroId, input.routeId, input.guideId); // may take seconds
-  // Pick the slot again now: another booking may have landed while Claude was writing.
-  const slot = nextSlot(input.heroId, input.guideId);
-  if (!slot) return { ok: false, error: noSlot };
+  // The brief she saw on screen. Only if there is none (she never opened the screen) is one prepared now.
+  const brief =
+    read().shown[shownKey(input.heroId, input.routeId, input.guideId)] ??
+    (await prepareBrief(input.heroId, input.routeId, input.guideId));
+
   const request: CallRequest = {
     id: newId(),
     heroId: input.heroId,
@@ -116,27 +227,64 @@ export async function book(input: {
     durationMin: CALL_MINUTES,
     status: "reservada",
     createdAt: new Date().toISOString(),
+    formId: input.formId,
   };
   update((db) => db.requests.push(request));
   return { ok: true, request };
 }
 
-export function closeCall(requestId: string, helped: boolean) {
-  update((db) => {
+/** Only a booked call can be closed, once. Unknown ids return false instead of throwing. */
+export function closeCall(requestId: string, helped: boolean): boolean {
+  return update((db) => {
     const r = db.requests.find((x) => x.id === requestId);
-    if (!r) throw new Error("Llamada no encontrada");
+    if (!r || r.status !== "reservada") return false;
     r.status = helped ? "ayudo" : "no-ayudo";
     r.closedAt = new Date().toISOString();
+    return true;
+  });
+}
+
+/** Claude drafts a thank-you and a next step; she edits it on the call page. Prepared once per call. */
+export async function prepareFollowUp(requestId: string) {
+  const r = getRequest(requestId);
+  if (!r || r.status !== "ayudo") return null;
+  if (r.followUp) return r.followUp;
+  const hero = getHero(r.heroId);
+  const route = getRoute(hero.targetTag, r.routeId);
+  const followUp = await generateFollowUp({
+    seekerRole: getPersona(hero.kitId).role,
+    guideJump: getGuide(r.guideId)?.jump ?? "",
+    question: r.question,
+    route: route?.role ?? "",
+  });
+  update((db) => {
+    const x = db.requests.find((y) => y.id === requestId);
+    if (x && !x.followUp) x.followUp = followUp;
+  });
+  return getRequest(requestId)?.followUp ?? followUp;
+}
+
+export function saveFollowUp(requestId: string, text: string) {
+  update((db) => {
+    const r = db.requests.find((y) => y.id === requestId);
+    if (r?.followUp) r.followUp.sent = text.trim().slice(0, 1000);
   });
 }
 
 export function payForward(requestId: string, g: { firstName: string; windows: Window[]; capPerMonth: number }) {
   const r = getRequest(requestId);
   if (!r || r.status !== "ayudo") throw new Error("Solo se ofrece como guía quien cerró una llamada que le ayudó");
+  // Double submit: one guide per helped call.
+  if (r.paidForwardGuideId) {
+    const existing = getGuide(r.paidForwardGuideId);
+    if (existing) return existing;
+  }
   const hero = getHero(r.heroId);
+  const p = getPersona(hero.kitId);
   const guide = addGuide({
     firstName: g.firstName,
-    jump: `${hero.jump} (en curso)`,
+    // What she can offer, in her own words from the kit (P22).
+    jump: p.canHelpWith || `${hero.jump} (en curso)`,
     tag: hero.targetTag,
     windows: g.windows,
     capPerMonth: g.capPerMonth,
@@ -148,6 +296,15 @@ export function payForward(requestId: string, g: { firstName: string; windows: W
     if (x) x.paidForwardGuideId = guide.id;
   });
   return guide;
+}
+
+// ---------- Chain ----------
+
+/** Stored guides plus the kit guides that have calls, for the chain screen. */
+export function chainGuides(): Guide[] {
+  const { guides, requests } = read();
+  const kitIds = [...new Set(requests.map((r) => r.guideId).filter((id) => id.startsWith(KIT_PREFIX)))];
+  return [...guides, ...kitIds.flatMap((id) => getGuide(id) ?? [])];
 }
 
 /** Figures for the chain screen, each with its base. */
