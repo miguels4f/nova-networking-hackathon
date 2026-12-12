@@ -1,0 +1,92 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import {
+  SCRIPT, emptyIntake, loadSeeker, mergeProfile, recordTurn, saveSeeker, scriptTurn, sectorsIn, toSeeker, type Turn,
+} from "../src/interview";
+
+const sectors = ["Finanzas y seguros", "Hostelería, turismo y ocio", "Salud", "Tecnología"];
+
+function runScript(answers: string[], prior = emptyIntake()) {
+  const h: Turn[] = [];
+  let r = scriptTurn(h, sectors, prior);
+  const asked = [r.reply];
+  for (const a of answers) {
+    if (r.done) break;
+    h.push({ role: "agent", text: r.reply }, { role: "seeker", text: a });
+    r = scriptTurn(h, sectors, prior);
+    asked.push(r.reply);
+  }
+  return { r, asked };
+}
+
+describe("fixed-script interview (used when Claude is unavailable)", () => {
+  const answers = ["Soy gestora de banca personal", "La presión comercial", "Me aburro y no aprendo", "Filología inglesa", "Málaga",
+    "Tratar con gente", "Empezar de cero a los 40", "Nada de hostelería", "No mudarme", "Tecnología", "¿Cómo diste el salto?"];
+
+  it("asks every question once, then ends with a filled profile", () => {
+    const { r } = runScript(answers);
+    expect(answers).toHaveLength(SCRIPT.length);
+    expect(r.done).toBe(true);
+    expect(r.intake.sector).toBe("Finanzas y seguros");
+    expect(r.intake.motivation).toBe("Me aburro y no aprendo");
+    expect(r.intake.avoidSectors).toEqual(["Hostelería, turismo y ocio"]);
+    expect(r.intake.question).toBe("¿Cómo diste el salto?");
+    const s = toSeeker(r.intake);
+    expect(s.origin).toEqual({ title: "gestora de banca personal", area: "Finanzas y seguros", education: "Filología inglesa" });
+  });
+
+  it("on a second session, only asks what is still missing and keeps the rest", () => {
+    const prior = { ...runScript(answers).r.intake, question: "", worries: "" };
+    const { r, asked } = runScript(["Me da miedo cobrar menos", "¿Qué harías distinto?"], prior);
+    expect(asked[0]).toMatch(/^Hola de nuevo/);
+    expect(r.done).toBe(true);
+    expect(r.intake.worries).toBe("Me da miedo cobrar menos");
+    expect(r.intake.city).toBe("Málaga");
+  });
+
+  it("with nothing missing, still asks what changed and keeps the answer", () => {
+    const full = runScript(answers).r.intake;
+    const { r, asked } = runScript(["Ahora me tira más la formación"], full);
+    expect(asked[0]).toMatch(/Qué ha cambiado/);
+    expect(r.done).toBe(true);
+    expect(r.intake.insights).toContain("Ahora me tira más la formación");
+  });
+
+  it("ends at once when the person wants to stop", () => {
+    expect(scriptTurn([], sectors, emptyIntake(), true).done).toBe(true);
+  });
+
+  it("maps spoken words to the pool's sectors only", () => {
+    expect(sectorsIn("soy enfermera en un hospital", sectors)).toEqual(["Salud"]);
+    expect(sectorsIn("trabajo en una fábrica", sectors)).toEqual([]);
+  });
+});
+
+describe("profile across sessions", () => {
+  it("newer answers win, empty ones keep the old value, insights add up", () => {
+    const a = { ...emptyIntake(), city: "Málaga", likes: "gente", avoidSectors: ["Salud"], insights: ["valora aprender"] };
+    const b = { ...emptyIntake(), likes: "enseñar", avoidSectors: ["Tecnología"], insights: ["valora aprender", "le ilusiona formar"] };
+    expect(mergeProfile(a, b)).toMatchObject({
+      city: "Málaga", likes: "enseñar", avoidSectors: ["Tecnología"], insights: ["valora aprender", "le ilusiona formar"],
+    });
+    expect(mergeProfile(a, emptyIntake()).avoidSectors).toEqual(["Salud"]);
+  });
+
+  it("stores sessions per seeker and rejects ids that could escape the folder", () => {
+    process.env.INTERVIEW_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "caminos-"));
+    const id = "seeker-0001";
+    let f = loadSeeker(id);
+    expect(f.sessions).toHaveLength(0);
+    const p = { ...emptyIntake(), city: "Málaga" };
+    f = recordTurn(f, "session-0001", [{ role: "agent", text: "Hola" }], p, false, emptyIntake());
+    f = recordTurn(f, "session-0001", [{ role: "agent", text: "Hola" }, { role: "seeker", text: "x" }], p, true, emptyIntake());
+    saveSeeker(f);
+    const back = loadSeeker(id);
+    expect(back.sessions).toHaveLength(1);
+    expect(back.sessions[0].turns).toHaveLength(2);
+    expect(back.profile.city).toBe("Málaga");
+    expect(() => loadSeeker("../../etc/passwd")).toThrow();
+  });
+});
