@@ -39,6 +39,41 @@ El kit es la encuesta sintética de 200 personas que nos dio Nova: son datos sim
    - recoge lo que aprendiste y actualiza tu ruta;
    - te da un motivo para una segunda charla, como un mini reto real que te propone el guía.
 
+## El diagrama del MVP
+
+![Diagrama del MVP dibujado por el equipo](img/diagrama-mvp.jpg)
+
+Lo mismo, pasado a limpio:
+
+```mermaid
+flowchart LR
+  subgraph BUS["Buscador (agente de voz)"]
+    direction LR
+    S[Start] --> I[Entrevista] --> D[Descarte] --> R[Request + brief] --> E[Espera]
+  end
+  subgraph MEN["Mentor (alumni o comunidad de Nova)"]
+    direction LR
+    O[Onboarding] --> A{Aceptar o rechazar}
+  end
+  R -->|"1.ª vez: mail y onboarding"| O
+  R -->|"2.ª vez: automático"| A
+  A -->|acepta| REU[Reunión]
+  E --> REU
+  REU --> FB[Feedback del buscador]
+  REU --> FM[Feedback del mentor]
+  FB -.-> C[Se mantiene el contacto: comunidad]
+  FM -.-> C
+  C -.-> U[Ideas de engagement para la universidad]
+```
+
+Cómo se lee:
+
+- **Dos carriles.** Arriba está el buscador, que habla con un agente de voz. Abajo está el mentor, que sale de los alumni de la universidad o de la comunidad de Nova.
+- **Hasta el descarte, el buscador trabaja solo con el agente.** Con «Request + brief» empieza la puesta en contacto.
+- **El mentor solo pasa por el onboarding una vez.** La primera vez que recibe una solicitud le llega por mail y hace un onboarding corto. A partir de la segunda, la solicitud le llega directamente para aceptarla o rechazarla.
+- **Mientras, el buscador espera.** Si el mentor acepta, hay reunión, y después los dos dan feedback.
+- **Fuera del MVP queda el siguiente paso** (líneas discontinuas): mantener el contacto en la comunidad, con ideas de engagement para la universidad.
+
 ## Las comunidades: por qué vuelves
 
 Entras en la comunidad de tu destino, por ejemplo «FDEs de Comillas»: estudiantes que quieren llegar y alumni que ya están.
