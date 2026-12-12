@@ -21,7 +21,7 @@ export const dbDescribe = describe.skipIf(!HAS_DB);
 export const dbIt = it.skipIf(!HAS_DB);
 
 // Children before parents, so DELETE never meets a foreign key.
-const TABLES = ["event", "request", "suppression", "enrichment", "mentor_profile", "membership", "stage", "education", "contact", "source_record", "community", "person", "cache", "meta"];
+const TABLES = ["event", "meeting", "request", "suppression", "enrichment", "mentor_profile", "membership", "stage", "education", "contact", "source_record", "community", "person", "cache", "meta"];
 
 let shared: { db: Db; name: string } | undefined;
 

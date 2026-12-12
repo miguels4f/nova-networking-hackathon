@@ -11,6 +11,8 @@ COPY pool/package.json pool/package-lock.json pool/
 RUN cd pool && npm ci
 COPY pool pool
 COPY community community
+# The seeker web (React, caminos/web-app) -> web-app/dist, served by src/server.ts at /.
+RUN cd caminos && npm run web:build
 COPY resources/kit_hackathon_networking.zip /tmp/kit.zip
 # Kit -> data/kit_hackathon_networking; interviews and the caminos model cache are files for now
 # (lost on every redeploy). The pool keeps everything it needs in MySQL.

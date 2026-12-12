@@ -217,6 +217,46 @@ export async function draftIntroWhy(payload: unknown): Promise<{ subject: string
 }
 
 // ---------------------------------------------------------------------------------------------
+// The seeker's brief before the call (docs/IDEA.md, step 5: "te prepara la llamada"). The pool stores the
+// first brief (pool_meeting.prep), so this runs once per call; prep.ts has the template without a key.
+
+const PREP_SYSTEM = `Preparas a una persona para una videollamada de 30 minutos con un mentor que ya hizo el cambio de trabajo que ella quiere hacer.
+
+Te doy lo que ella contó en una entrevista (seeker) y el perfil del mentor (mentor: estudios y puestos, sin nombres).
+
+Devuelve, en español y hablándole a ella de tú:
+- about: 2 o 3 frases cortas con lo que le conviene contar de sí misma al empezar (de dónde viene, adónde quiere llegar, qué le frena). Solo hechos de la entrevista.
+- questions: exactamente 3 preguntas concretas para el mentor, que salgan de su trayectoria (puestos, fechas, el paso que dio) y de lo que ella quiere saber. Si ella ya tiene una pregunta propia (seeker.question), úsala como la primera, con sus palabras.
+
+Reglas: no inventes datos del mentor ni de ella. No cuentes datos personales que no hagan falta (salud, familia, dinero). Frases cortas y claras, sin halagos.`;
+
+const PREP_SCHEMA = {
+  type: "object",
+  properties: { about: { type: "string" }, questions: { type: "array", items: { type: "string" } } },
+  required: ["about", "questions"],
+  additionalProperties: false,
+} as const;
+
+/** The brief: what to tell about yourself and 3 questions. Throws on any API problem; the caller uses the template. */
+export async function writePrep(payload: unknown): Promise<{ about: string; questions: string[] }> {
+  const client = new Anthropic();
+  const res = await client.beta.messages.create({
+    model: MODEL,
+    max_tokens: 3000,
+    betas: ["server-side-fallback-2026-07-01"],
+    fallbacks: "default",
+    output_config: { effort: "low", format: { type: "json_schema", schema: PREP_SCHEMA } },
+    system: PREP_SYSTEM,
+    messages: [{ role: "user", content: JSON.stringify(payload) }],
+  });
+  if (res.stop_reason !== "end_turn") throw new Error(`Claude stopped with ${res.stop_reason}`);
+  const out = JSON.parse(res.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("")) as { about: string; questions: string[] };
+  const questions = (out.questions ?? []).map((q) => String(q).trim()).filter(Boolean).slice(0, 3);
+  if (!out.about?.trim() || questions.length < 3) throw new Error("empty brief");
+  return { about: out.about.trim(), questions };
+}
+
+// ---------------------------------------------------------------------------------------------
 // Intake interview (part 1 of docs/IDEA.md). One call per turn: Claude writes the next spoken line
 // and the whole profile as revised so far. The person can come back for more sessions: the profile
 // from earlier sessions goes in, and this session revises it.
