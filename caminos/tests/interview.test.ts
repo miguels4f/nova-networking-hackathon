@@ -102,3 +102,18 @@ describe("one agent, two windows", () => {
     expect(f.asides).toHaveLength(30);
   });
 });
+
+describe("intro requests", () => {
+  it("keeps one request per mentor and caps open requests", async () => {
+    const { recordRequest, emptyIntake, MAX_REQUESTS } = await import("../src/interview");
+    const r = (mentorId: string, question = "q") => ({ mentorId, firstName: "A", destination: "D", question, subject: "s", email: "e" });
+    let f = { id: "demo-12345678", profile: emptyIntake(), sessions: [] } as any;
+    f = recordRequest(f, r("R001", "first"));
+    f = recordRequest(f, r("R001", "second"));
+    expect(f.requests.map((x: any) => x.question)).toEqual(["second"]);
+    for (let i = 2; i <= MAX_REQUESTS; i++) f = recordRequest(f, r(`R00${i}`));
+    expect(f.requests).toHaveLength(MAX_REQUESTS);
+    expect(() => recordRequest(f, r("R999"))).toThrow(RangeError);
+    expect(recordRequest(f, r("R001", "again")).requests).toHaveLength(MAX_REQUESTS);
+  });
+});

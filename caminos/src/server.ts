@@ -4,12 +4,13 @@
 //   GET  /api/config                                              -> { googleClientId } ("" = demo mode)
 //   POST /api/auth/google { credential }                          -> { token, account } (ID token checked with Google)
 //   POST /api/auth/demo   { demoId? }                             -> { token, account } (demo mode)
-//   /api/seeker and /api/turn need "authorization: Bearer <token>"; the seeker id comes from the token.
+//   Every route but sign-in needs "authorization: Bearer <token>"; the seeker id comes from the token.
 //   POST /api/seeker   { seekerId }                              -> profile and earlier sessions
 //   POST /api/turn     { seekerId, sessionId, history, end? }    -> next line + revised profile (saved)
 //   POST /api/caminos  { intake: Intake }                         -> destinations (itineraries)
 //   POST /api/mentors  { intake, destination, bridge?, claude? }  -> mentors with grounded reasons
 //   POST /api/draft    { intake, destination, bridge?, mentorId, reasons? } -> intro email draft (nothing is sent)
+//   POST /api/request  { intake, destination, bridge?, mentorId, reasons?, question } -> saves the request (nothing is sent)
 //   POST /api/ask      { question, history?, intake?, routes? }  -> side guide answer about careers
 //   POST /api/voice/start { seekerId }                           -> signed URL for an ElevenLabs voice call
 //   POST /api/voice/turns { seekerId, sessionId, history, end? } -> transcript saved + profile extracted
@@ -18,12 +19,12 @@ import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { discover, kitMentors, kitProfile, matchMentors, scoreMentor } from "./index";
-import { composeIntro, groundedReasons, introPayload, templateWhy } from "./intro";
+import { composeIntro, groundedReasons, introPayload, introText, templateWhy, type IntroDraft } from "./intro";
 import { askGuide, draftIntroWhy, extractProfile, interviewTurn } from "./claude";
 import { demoAccount, issueSession, readSession, verifyGoogleToken } from "./auth";
 import { explainTerm } from "./glossary";
 import { dynamicVariables, signedUrl, voiceReady } from "./voice";
-import { asidesText, mergeProfile, recordAside, recordTurn, scriptTurn, toSeeker, validId, type Intake, type Turn } from "./interview";
+import { asidesText, mergeProfile, recordAside, recordRequest, recordTurn, scriptTurn, toSeeker, validId, type Intake, type Turn } from "./interview";
 import { getSeeker, putSeeker, storeKind } from "./store";
 import { years } from "./text";
 import { jobFit } from "./workstyle";
@@ -47,9 +48,12 @@ const hasKey = !!(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TO
 class BadRequest extends Error {}
 class Unauthorized extends Error {}
 
+// Routes that act on the signed-in seeker's record: the seeker id comes from the session token.
+const SEEKER_ROUTES = ["/api/seeker", "/api/turn", "/api/voice/start", "/api/voice/turns", "/api/request"];
+
 function check(b: any, path: string) {
   if (path.startsWith("/api/auth/")) return; // the auth module checks its own input
-  if (["/api/seeker", "/api/turn", "/api/voice/start", "/api/voice/turns"].includes(path)) {
+  if (SEEKER_ROUTES.includes(path)) {
     if (!validId(b?.seekerId)) throw new BadRequest("seekerId is required");
   }
   if (path === "/api/seeker" || path === "/api/voice/start") return;
@@ -70,9 +74,11 @@ function check(b: any, path: string) {
       throw new BadRequest(`history must be a list of up to ${max} {role, text} turns`);
   } else {
     if (!b?.intake || typeof b.intake !== "object") throw new BadRequest("intake is required");
-    if ((path === "/api/mentors" || path === "/api/draft") && typeof b.destination !== "string") throw new BadRequest("destination is required");
-    if (path === "/api/draft" && (typeof b.mentorId !== "string" || !pool.some((m) => m.id === b.mentorId))) throw new BadRequest("mentorId is required");
-    if (path === "/api/mentors" || path === "/api/draft") {
+    const drafts = path === "/api/draft" || path === "/api/request";
+    if (path === "/api/request" && (typeof b.question !== "string" || !b.question.trim() || b.question.length > 500)) throw new BadRequest("question (1-500 chars) is required");
+    if ((path === "/api/mentors" || drafts) && typeof b.destination !== "string") throw new BadRequest("destination is required");
+    if (drafts && (typeof b.mentorId !== "string" || !pool.some((m) => m.id === b.mentorId))) throw new BadRequest("mentorId is required");
+    if (path === "/api/mentors" || drafts) {
       const i = b.intake;
       const strings = ["currentRole", "sector", "education", "city", "likes", "dislikes", "motivation", "worries", "constraints", "destinationHint", "question"];
       if (strings.some((k) => i[k] !== undefined && typeof i[k] !== "string")) throw new BadRequest("intake fields must be text");
@@ -98,6 +104,22 @@ function send(res: http.ServerResponse, status: number, data: unknown, type = "a
   res.end(type === "application/json" ? JSON.stringify(data) : (data as string));
 }
 
+async function draft({ intake, destination, bridge, mentorId, reasons }: any): Promise<IntroDraft> {
+  const seeker = toSeeker(intake);
+  const mentor = pool.find((m) => m.id === mentorId)!;
+  const match = scoreMentor(seeker, mentor, { destination, bridge });
+  if (!match) throw new BadRequest("this mentor does not match this destination");
+  const who = { role: intake.currentRole || seeker.origin.title || seeker.origin.area || "alguien que quiere cambiar", city: intake.city || undefined, destination };
+  const why = groundedReasons(mentor, reasons, match.reasons);
+  let text = templateWhy(match, destination, who.role);
+  let by: "claude" | "template" = "template";
+  if (hasKey) {
+    try { text = await draftIntroWhy(introPayload({ ...who, motivation: String(intake.motivation ?? "") }, mentor, match, why)); by = "claude"; }
+    catch (err) { console.warn(`[caminos] intro draft via Claude failed, using the template: ${(err as Error).message}`); }
+  }
+  return composeIntro(kitProfile(mentorId).firstName, who, text, String(intake.question ?? ""), by);
+}
+
 const routes: Record<string, (b: any) => Promise<unknown>> = {
   // Sign-in: Google (the ID token is checked with Google) or demo. Both return a session token.
   "/api/auth/google": async ({ credential }) => {
@@ -116,7 +138,7 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
   // Earlier sessions and the profile they built, so the page can greet a returning seeker.
   "/api/seeker": async ({ seekerId }: { seekerId: string }) => {
     const f = await getSeeker(seekerId);
-    return { voice: voiceReady(), profile: f.profile, sessions: f.sessions.map((s) => ({ id: s.id, startedAt: s.startedAt, turns: s.turns.length, done: s.done })) };
+    return { voice: voiceReady(), profile: f.profile, requests: f.requests ?? [], sessions: f.sessions.map((s) => ({ id: s.id, startedAt: s.startedAt, turns: s.turns.length, done: s.done })) };
   },
 
   // One interview turn. The session is saved after every turn, so nothing is lost if the tab closes.
@@ -254,20 +276,21 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
   },
 
   // Intro email to one mentor, as a draft in the chat. The seeker's question goes in verbatim.
-  "/api/draft": async ({ intake, destination, bridge, mentorId, reasons }) => {
-    const seeker = toSeeker(intake);
-    const mentor = pool.find((m) => m.id === mentorId)!;
-    const match = scoreMentor(seeker, mentor, { destination, bridge });
-    if (!match) throw new BadRequest("this mentor does not match this destination");
-    const who = { role: intake.currentRole || seeker.origin.title || seeker.origin.area || "alguien que quiere cambiar", city: intake.city || undefined, destination };
-    const why = groundedReasons(mentor, reasons, match.reasons);
-    let text = templateWhy(match, destination, who.role);
-    let by: "claude" | "template" = "template";
-    if (hasKey) {
-      try { text = await draftIntroWhy(introPayload({ ...who, motivation: String(intake.motivation ?? "") }, mentor, match, why)); by = "claude"; }
-      catch (err) { console.warn(`[caminos] intro draft via Claude failed, using the template: ${(err as Error).message}`); }
+  "/api/draft": async (b) => draft(b),
+
+  // The seeker confirms the draft: the request is saved on their record (one per mentor, capped).
+  // Nothing is sent in this MVP.
+  "/api/request": async (b) => {
+    const d = await draft({ ...b, intake: { ...b.intake, question: b.question } });
+    let f = await getSeeker(b.seekerId);
+    try {
+      f = recordRequest(f, { mentorId: b.mentorId, firstName: d.to, destination: b.destination, question: d.question, subject: d.subject, email: introText(d) });
+    } catch (err) {
+      if (err instanceof RangeError) throw new BadRequest(err.message);
+      throw err;
     }
-    return composeIntro(kitProfile(mentorId).firstName, who, text, String(intake.question ?? ""), by);
+    await putSeeker(f);
+    return { requests: f.requests };
   },
 };
 
@@ -302,9 +325,8 @@ http
       if (!req.url!.startsWith("/api/auth/")) {
         const seekerId = readSession(req.headers.authorization?.replace(/^Bearer /, ""));
         if (!seekerId) throw new Unauthorized("sign in first");
-        const seekerRoutes = ["/api/seeker", "/api/turn", "/api/voice/start", "/api/voice/turns"];
         // The side guide shares the interview's context only when the page asks for it (it sends a sessionId).
-        if (seekerRoutes.includes(req.url!) || (req.url === "/api/ask" && b.sessionId !== undefined)) b.seekerId = seekerId;
+        if (SEEKER_ROUTES.includes(req.url!) || (req.url === "/api/ask" && b.sessionId !== undefined)) b.seekerId = seekerId;
         else delete b.seekerId;
       }
       check(b, req.url!);

@@ -61,6 +61,9 @@ export function templateWhy(match: Match, destination: string, seekerRole: strin
 
 const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
+/** The whole email as one text, the seeker's question in the middle exactly as written. */
+export const introText = (d: IntroDraft) => [d.top, d.question, d.bottom].filter(Boolean).join("\n\n");
+
 export function composeIntro(to: string, seeker: IntroSeeker, why: { subject: string; why: string }, question: string, by: IntroDraft["by"]): IntroDraft {
   const who = `una persona que hoy es ${lower(seeker.role)}${seeker.city ? `, en ${seeker.city}` : ""}`;
   return {
