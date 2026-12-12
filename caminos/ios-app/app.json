@@ -1,0 +1,23 @@
+{
+  "expo": {
+    "name": "Caminos",
+    "slug": "caminos-ios",
+    "owner": "open-platforms",
+    "version": "1.0.0",
+    "platforms": [
+      "ios"
+    ],
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "icon": "./assets/icon.png",
+    "ios": {
+      "bundleIdentifier": "com.open.caminos",
+      "appleTeamId": "3P63264WYW",
+      "supportsTablet": false,
+      "infoPlist": {
+        "NSMicrophoneUsageDescription": "Caminos usa el micrófono para la entrevista por voz y las videollamadas con tu mentor.",
+        "NSCameraUsageDescription": "Caminos usa la cámara para que tu mentor pueda verte durante una videollamada."
+      }
+    }
+  }
+}
