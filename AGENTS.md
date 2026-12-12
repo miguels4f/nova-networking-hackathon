@@ -24,13 +24,13 @@ Shared instructions for every coding agent (Claude Code, Codex, Cursor) and ever
   3. Nothing published (public repo, deploy, social post) without the whole team agreeing.
 
 ## Stack
-- No app code yet. The Next.js starter (Fri 19:16) was removed on Fri 11 Dec so the team restarts from the product in `docs/IDEA.md`; it is still in git history (commit `b3dedbc`). Record the new stack in `docs/DECISIONS.md` and here.
+- The app is `caminos/`: TypeScript on `node:http` (no framework), one page in `caminos/web/index.html`, `tsx` to run, `vitest` to test. The Next.js starter (removed Fri 11 Dec) is still in git history (commit `b3dedbc`).
+- Sign-in: Google Identity Services (GIS) on the entry screen; the server checks the ID token with Google (`caminos/src/auth.ts`) and uses `g-<Google sub>` as the seeker id. Without `GOOGLE_CLIENT_ID` the entry screen runs a visible demo mode.
 - Claude API via `@anthropic-ai/sdk`: keep the client and model ids in one module (default `claude-opus-5-5`). Stream long outputs; always check `stop_reason`.
 
 ## Commands
-No app yet: add install, dev and build commands here with the new app.
 - `caminos/` (voice intake interview + career stories + mentor match, parts 1-2 of IDEA.md): `cd caminos && npm install && npm run build`; web demo `npm run dev` (http://localhost:5173); CLI `npm run demo -- R034 --destino "Tecnología"`.
-Environment (`.env.local`, never committed): `ANTHROPIC_API_KEY`. Nova has no API key: Nova Recruiter is reached through its MCP with OAuth (see below). Add any new key here when it appears (for example, the email provider for the mentor emails).
+Environment (`.env.local` at the repo root, never committed): `ANTHROPIC_API_KEY`; `GOOGLE_CLIENT_ID` (OAuth web client id, authorised JavaScript origin `http://localhost:5173`; empty = demo sign-in); optional `SESSION_SECRET` (keeps users signed in across server restarts). Nova has no API key: Nova Recruiter is reached through its MCP with OAuth (see below). Add any new key here when it appears (for example, the email provider for the mentor emails).
 
 ## Layout
 - `docs/` — `IDEA.md` (the product, the only spec), `img/` (the team's photos), `BRIEF.md` (challenge + rules), `DECISIONS.md` (what we chose and cut), `PLAN.md` (tasks, created by the `writing-plans` skill), `DEMO.md` (pitch script), `ANALYSIS.md` (what the dataset says), `CAREER_CHANGE.md` (the career-changer segment in the data), `EVAL.md` (numbers we show and how they were measured), `kickoff/` (transcript of the opening talks), `research/` (pre-event research on Nova, judging, prior art and LinkedIn data).
