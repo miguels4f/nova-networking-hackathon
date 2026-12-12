@@ -95,6 +95,33 @@ export const markSwapped = (f: SeekerFile, _mentorId: string): SeekerFile => f;
 /** One accepted pool request as the pool reports it to the seeker (outreach.ts seekerUpdatesView). */
 export type PoolUpdate = { requestId: string; slots: string[]; scheduledFor: string | null; meetingUrl: string | null };
 
+// ---- Demo mode (demo accounts only): walk the whole journey on stage without a real mentor ----
+// A demo account's request never reaches the pool or anyone's inbox (server.ts), so nobody can say yes.
+// These two steps stand in for the mentor and for the pool's booking; everything after is the real flow.
+
+/** Three times the "mentor" offers: tomorrow 10:00 and 18:00, the day after 13:00 (Madrid, UTC+1 in winter). */
+export function demoSlots(now = new Date()): string[] {
+  const day = (n: number, hourUtc: number) => {
+    const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + n, hourUtc));
+    return d.toISOString();
+  };
+  return [day(1, 9), day(1, 17), day(2, 12)];
+}
+/** The mentor's simulated yes: a waiting demo request becomes accepted with three offered times. */
+export function demoAccept(f: SeekerFile, mentorId: string, now = new Date()): SeekerFile {
+  const r = find(f, mentorId);
+  if (r.via !== "pool" || rawStatus(r) !== "sent" || (r.poolRequestId && !r.poolRequestId.startsWith("demo_"))) return f;
+  return update(f, mentorId, (x) => ({ ...x, status: "accepted", slots: demoSlots(now), poolRequestId: `demo_${mentorId}` }));
+}
+/** The seeker approves one of the simulated times (what the pool does for a real request). */
+export function demoSchedule(f: SeekerFile, requestId: string, when: string): { f: SeekerFile; ok: true; scheduledFor: string } | { ok: false; reason: "not_found" | "bad_slot" } {
+  const r = (f.requests ?? []).find((x) => x.poolRequestId === requestId);
+  if (!r || rawStatus(r) !== "accepted") return { ok: false, reason: "not_found" };
+  if (!(r.slots ?? []).includes(when)) return { ok: false, reason: "bad_slot" };
+  const next = update(f, r.mentorId, (x) => ({ ...x, status: "scheduled", slots: undefined, scheduledFor: when, slot: `${whenText(when)} (Madrid time)` }));
+  return { f: next, ok: true, scheduledFor: when };
+}
+
 /**
  * Copies the pool's state onto the seeker's pool requests: accepted with the mentor's slots, or scheduled with the approved
  * time and the meeting link. The pool only reports accepted requests, so a sent, declined or expired one stays "sent" here

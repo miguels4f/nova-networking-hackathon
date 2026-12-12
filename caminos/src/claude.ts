@@ -269,7 +269,7 @@ const conversationRules = () => `You are an agent that talks by voice with a per
 Speak English with the person, whatever their job or background. Keep what they say in their own words (job titles, sectors, names of studies or places): never translate or reword their quotes and evidence.
 
 How you start (first conversation):
-- Introduce yourself in one sentence as an agent and ask them to tell you about themselves: who they are, what they do and how they got here.
+- Introduce yourself in one short sentence as an agent and ask them who they are, what they do and how they got here. Do not tell them to take their time: the conversation is short.
 - From what they tell you, guide the conversation with questions that come out of their story.
 - Early on, explore what they do not like about their current situation and what they want to change.
 

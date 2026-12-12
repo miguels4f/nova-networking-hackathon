@@ -62,13 +62,13 @@ import { checkDraft, contactOf, demoAccount, issueSession, mentorToken, readMent
 import { approveSchedule, introDryRun, requestIntro, seekerUpdatesView } from "./outreach";
 import { groundedReasons, introText } from "./intro";
 import {
-  JourneyError, addPost, answerRequest, communityFeed, feedbackScriptTurn, joinCommunity, markMet, markSwapped, mentorSlots,
+  JourneyError, demoAccept, demoSchedule, addPost, answerRequest, communityFeed, feedbackScriptTurn, joinCommunity, markMet, markSwapped, mentorSlots,
   pendingSwaps, recordAnalysis, recordFeedback, recordTranscript, seekerView, syncFromPool, templateAnalysis,
 } from "./journey";
 import { explainTerm } from "./glossary";
 import { dynamicVariables, signedUrl, voiceReady } from "./voice";
 import {
-  MAX_ANSWERS, askForMissing, asidesText, missingFields, mergeProfile, rawStatus, settleAskedTwice, recordAside, recordRequest, recordTurn, scriptTurn, toSeeker, validId,
+  MAX_ANSWERS, wrapUp, askForMissing, asidesText, missingFields, mergeProfile, rawStatus, settleAskedTwice, recordAside, recordRequest, recordTurn, scriptTurn, toSeeker, validId,
   type Intake, type IntroRequest, type SeekerFile, type Turn,
 } from "./interview";
 import { communityMembers, getSeeker, putSeeker, storeKind } from "./store";
@@ -134,6 +134,7 @@ const demoMentorLink = (seekerId: string) => seekerId.startsWith("demo-") || pro
 const googleClientId = process.env.GOOGLE_CLIENT_ID ?? "";
 const hasKey = !!(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN);
 // With Google sign-in configured, demo accounts would let anyone mint a session and spend credits.
+const isDemo = (seekerId: string) => seekerId.startsWith("demo-");
 const demoAllowed = () => !googleClientId || process.env.ALLOW_DEMO === "1";
 
 /** What the seeker reads after sending a request: the same whatever happens next (caminos/README.md). */
@@ -153,7 +154,7 @@ const JOURNEY_ROUTES = [
 ];
 const MEETING_ROUTES = ["/api/meetings", "/api/meetings/prep", "/api/meetings/feedback"];
 const SEEKER_ROUTES = [
-  "/api/seeker", "/api/turn", "/api/voice/start", "/api/voice/turns", "/api/draft", "/api/request", "/api/updates", "/api/schedule", ...JOURNEY_ROUTES,
+  "/api/seeker", "/api/turn", "/api/voice/start", "/api/voice/turns", "/api/draft", "/api/request", "/api/updates", "/api/schedule", "/api/demo/accept", ...JOURNEY_ROUTES,
   ...MEETING_ROUTES,
 ];
 const turnsOk = (h: unknown, max: number) =>
@@ -207,6 +208,7 @@ function check(b: any, path: string) {
     if (typeof b.question !== "string" || !b.question.trim() || b.question.length > 500) throw new BadRequest("question (1-500 chars) is required");
     return;
   }
+  if (path === "/api/demo/accept") return checkMentorId(b);
   if (path === "/api/schedule") {
     if (typeof b.requestId !== "string" || !b.requestId || b.requestId.length > 191) throw new BadRequest("requestId is required");
     if (typeof b.when !== "string" || !b.when || b.when.length > 40) throw new BadRequest("when is required");
@@ -318,7 +320,8 @@ async function poolRequest({ seekerId, mentorId, subject, intro, why, ask, seeke
   }
   let poolRequestId: string | undefined;
   // Nothing to record in the pool (no database, or a kit mentor): a dry run, so the demo never dead-ends on the fallback.
-  if (!introDryRun({ mentorId, hasDatabase: !!process.env.DATABASE_URL, kitIds })) {
+  // A demo account is a rehearsal: its request never reaches the pool or an inbox, so it uses up no real mentor (demo mode).
+  if (!isDemo(seekerId) && !introDryRun({ mentorId, hasDatabase: !!process.env.DATABASE_URL, kitIds })) {
     const r = await requestIntro(await sharedDb(), { seekerId, mentorId, subject, intro, why, ask, seeker, cited });
     if (!r.ok) return r;
     poolRequestId = r.requestId;
@@ -422,6 +425,10 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
     const missing = missingFields(profile);
     if (r.done && missing.length && !end) {
       r = { ...r, done: false, reply: "Before I look for people for you, one more thing. " + askForMissing(profile) };
+      turns[turns.length - 1] = { role: "agent", text: r.reply };
+    } else if (!r.done && !missing.length && missingFields(prior).length && history.some((t) => t.role === "seeker")) {
+      // The profile became complete in this conversation: the agent wraps up instead of asking more (short demo interview).
+      r = { ...r, done: true, reply: wrapUp(r.reply) };
       turns[turns.length - 1] = { role: "agent", text: r.reply };
     }
     await putSeeker(recordTurn(f, sessionId, turns, profile, r.done, prior));
@@ -560,9 +567,23 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
 
   // The seeker approves one of the offered slots: each side gets its own email with the date and the link to the meeting page.
   "/api/schedule": async ({ seekerId, requestId, when }) => {
+    if (isDemo(seekerId) && requestId.startsWith("demo_")) {
+      const out = demoSchedule(await getSeeker(seekerId), requestId, when);
+      if (!out.ok) return out;
+      await putSeeker(out.f);
+      return { ok: true, scheduledFor: out.scheduledFor, meetingUrl: null };
+    }
     if (!process.env.DATABASE_URL) return { ok: false, reason: "unavailable" };
     const seekerContact = (await getSeeker(seekerId)).contact;
     return approveSchedule(await sharedDb(), { seekerId, requestId, when, seekerContact });
+  },
+
+  // Demo mode: the mentor's yes, simulated (demo accounts only; their requests never reach a real mentor).
+  "/api/demo/accept": async ({ seekerId, mentorId }) => {
+    if (!isDemo(seekerId)) throw new BadRequest("only demo accounts can simulate a mentor's answer");
+    const f = demoAccept(await getSeeker(seekerId), mentorId);
+    await putSeeker(f);
+    return journeyView(f);
   },
 
   // ---- the journey after the request (the seeker side) ----

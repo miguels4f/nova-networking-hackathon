@@ -126,3 +126,24 @@ describe("pool requests on the seeker's record", () => {
     expect(() => recordRequest(f, req("L1"))).not.toThrow(); // legacy cap counts legacy requests only
   });
 });
+
+describe("demo mode: the mentor's yes and the booking, simulated", () => {
+  const sent = (): SeekerFile => recordRequest({ id: "demo-12345678", profile: emptyIntake(), sessions: [] }, { ...req("P9"), via: "pool" });
+  it("a waiting demo request is accepted with three times, then the seeker books one and can have the chat", async () => {
+    const { demoAccept, demoSchedule } = await import("../src/journey");
+    const acc = demoAccept(sent(), "P9", new Date("2026-12-13T10:00:00Z"));
+    const v = seekerView(acc)[0];
+    expect(v).toMatchObject({ status: "accepted", requestId: "demo_P9" });
+    expect(v.slots).toEqual(["2026-12-14T09:00:00.000Z", "2026-12-14T17:00:00.000Z", "2026-12-15T12:00:00.000Z"]);
+    expect(demoSchedule(acc, "demo_P9", "2026-12-20T09:00:00.000Z")).toEqual({ ok: false, reason: "bad_slot" });
+    const out = demoSchedule(acc, "demo_P9", v.slots[1]);
+    if (!out.ok) throw new Error("not booked");
+    expect(seekerView(out.f)[0]).toMatchObject({ status: "scheduled", scheduledFor: "2026-12-14T17:00:00.000Z" });
+    expect(seekerView(markMet(out.f, "P9"))[0].status).toBe("met");
+  });
+  it("leaves a real pool request alone", async () => {
+    const { demoAccept } = await import("../src/journey");
+    const real = recordRequest({ id: "demo-12345678", profile: emptyIntake(), sessions: [] }, { ...req("P8"), via: "pool", poolRequestId: "r_1" });
+    expect(seekerView(demoAccept(real, "P8"))[0].status).toBe("sent");
+  });
+});

@@ -14,7 +14,43 @@ live demo, not the video, and on time.
 | 4:40-5:00 | Next steps and team | Slide 5 |
 
 Fallback video (1 min): (path)
-Happy-path inputs:
+Happy-path inputs: the persona and lines below (Miguel's own career, shared by him for the demo).
+
+## Live flow (0:45-3:15): an aeronautical engineer who wants to become a Forward Deployed Engineer
+
+Status 12 Dec, 21:00: Miguel's persona. Steps 1-5 and 8-9 were run on the live app; steps 6-7 were
+run on the earlier Routes tab (legacy link, "Open as …"). Since Pablo's change the tab emails real
+mentors, and the only mentor who can say yes on stage is the outside demo mentor (see the checklist),
+who matches the consultant persona, not this one. The team picks one persona; until then this
+section is the alternative.
+
+Run on the live app with these exact inputs on 12 Dec (demo account, real Claude, mentors from the
+pool): the interview closed after the 4th answer, Tecnología came first (20 people), the mentor list
+had 5 aero/engineering-to-AI paths, one ending in Forward Deployed Engineer, and the journey reached
+the community. Timings below are what the app took; the talking is on top.
+
+Setup: Chrome on https://caminos-production.up.railway.app, **Skip sign-in (demo)** or Google.
+Speak with the mic (natural voice); if the room is noisy or the voice fails, type the same lines.
+
+| # | Presenter says (voice or typed) | The app | Wait |
+|---|---|---|---|
+| 1 | "I'm an aeronautical engineer in Madrid. I studied aeronautical engineering, then did aerodynamic and structural analysis at Volkswagen Motorsport, two years at Airbus, and now two years at Indra." | The agent reflects and asks what made them want to change | ~3 s |
+| 2 | "It has become repetitive. I miss people: convincing, negotiating, and a new intellectual challenge every day. I want to move into AI, in a technical role close to clients, like a Forward Deployed Engineer." | Reflects, asks about worries or limits | ~3 s |
+| 3 | "My worry is that my profile looks too niche outside aerospace. I'll stay in Madrid, I can study in the evenings, and I'd like to keep a similar salary." | Asks for the question for a mentor | ~3 s |
+| 4 | "If I could ask someone who made that move: how did you land your first AI job with clients coming from engineering, and what did you learn first?" | Wraps up and shows the routes (Tecnología first) | ~5 s |
+| 5 | Tap **Tecnología** | Five people who started in engineering and now work in AI, with the reasons they fit ("started where you are, in aeronautics"; "based in Madrid") | ready (ranked in the background while you talk over the routes) |
+| 6 | Tap the **Forward Deployed Engineer** path (or the first one), keep the question, **Preview the intro**, **Request intro** | The intro the agent writes as an agent, then "Done. I'll write to…" and the **Open as …** link | ~3 s |
+| 7 | **Open as …** (new tab), pick a time, **Yes, book the chat**; back to the app, reload if needed | "Good news: your mentor said yes. Your chat is booked for …" | instant |
+| 8 | Say: "fast-forward to after the chat". Tap **I had the chat**, answer once: "It went great. She told me to start with Python and LLM APIs, build two small AI workflows for real problems, and use my engineering background as my selling point." Then **Done** | Conclusions card: match, advice, next steps, a draft post | ~15 s for the analysis: say what it does (reads the chat and the feedback, rates the mentor for the next seekers) |
+| 9 | **Join the Forward Deployed Engineer community** → **Join** | The app unlocks; Home shows the community with the first post | ~1 s |
+
+What not to do on stage: don't type the question to the agent as a question ("How did you…?"
+alone): say "If I could ask someone who made that move: …", or the agent answers it instead of
+saving it. Don't mention what you studied only as a job title: say "I studied …". Each line
+carries two or three of the nine things the agent needs, which is why it closes after four.
+
+Rules that keep it short (in the code): the agent closes as soon as it has the nine profile fields,
+and never after more than 8 answers; the feedback chat closes after three answers or on **Done**.
 
 ## Checklist
 - [ ] Warm cache for the rehearsed inputs
@@ -26,3 +62,5 @@ Happy-path inputs:
 - [ ] For the call screens of the React web (`/charla/...`): create the pool request first, `cd pool && npx tsx src/cli.ts request <demo seeker id> <mentor id>` (prints the mentor's accept link). Since 12 Dec 20:35 the community Routes tab (/comunidad/) sends real requests through the pool and emails the mentor (anyone on `EMAIL_ALLOWLIST`)
 - [ ] The outside demo mentor is on `EMAIL_ALLOWLIST` on Railway: never send them a rehearsal request. It emails them for real, and a mentor who has not confirmed their profile takes one open request at a time, so one unanswered rehearsal hides them from the list. Rehearse with any other mentor (their mail is a dry run)
 - [ ] The demo seeker says their job as a consultant ("I'm an industrial engineer working as a consultant at Indra, and I want to be the CEO of a startup"), signs in with Google (the intro card shows their name and photo) and picks the Tecnología route: the demo mentor's consulting stage is what matches (first in 45 of 45 wordings on the team database, 12 Dec)
+- [ ] Voice agent updated after the last prompt change (`railway run --service caminos -- npm --prefix caminos run voice:setup`)
+- [ ] Mentor names: pool mentors from Nova show as "your mentor" or a neutral label, never a real name; check the mentor list on the projector before the demo
