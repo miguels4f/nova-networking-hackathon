@@ -29,7 +29,7 @@ Shared instructions for every coding agent (Claude Code, Codex, Cursor) and ever
 
 ## Commands
 None yet: add install, dev and build commands here with the new app.
-Environment (`.env.local`, never committed): `ANTHROPIC_API_KEY`, later `NOVA_API_BASE_URL`, `NOVA_API_KEY`.
+Environment (`.env.local`, never committed): `ANTHROPIC_API_KEY`. Nova has no API key: Nova Recruiter is reached through its MCP with OAuth (see below). Add any new key here when it appears (for example, the email provider for the mentor emails).
 
 ## Layout
 - `docs/` — `IDEA.md` (the product, the only spec), `img/` (the team's photos), `BRIEF.md` (challenge + rules), `DECISIONS.md` (what we chose and cut), `PLAN.md` (tasks, created by the `writing-plans` skill), `DEMO.md` (pitch script), `ANALYSIS.md` (what the dataset says), `CAREER_CHANGE.md` (the career-changer segment in the data), `EVAL.md` (numbers we show and how they were measured), `kickoff/` (transcript of the opening talks), `research/` (pre-event research on Nova, judging, prior art and LinkedIn data).
@@ -40,8 +40,7 @@ Environment (`.env.local`, never committed): `ANTHROPIC_API_KEY`, later `NOVA_AP
 ## Team skills
 | Skill | When |
 |---|---|
-| `shape-the-problem` | Right after the brief (Fri 19:00): problem, options, cut list |
-| `writing-plans` | Turning the chosen option into small tasks |
+| `writing-plans` | Turning one part of `docs/IDEA.md` into small tasks (do not reopen the product: it is decided) |
 | `systematic-debugging` | Any bug: root cause before fixes |
 | `nova-data-rules` | Anything touching Nova's dataset/API, screenshots, recordings |
 | `hackathon-demo` | Sat evening / Sun morning: demo script, fallback video |

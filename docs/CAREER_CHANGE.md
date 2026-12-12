@@ -1,6 +1,6 @@
 # Career changers: who they are, what they need, what the data can do
 
-Fri 11 Dec, about 21:00. Segment chosen in `docs/DECISIONS.md`. Data: the organisers' kit (synthetic).
+Fri 11 Dec, about 21:00. The product now serves students and career changers (`docs/IDEA.md`); this file covers the career changers in the data. Data: the organisers' kit (synthetic).
 
 How it was measured:
 - **Segment:** counted in code. Definition: P10 includes "Cambiar de sector", or the P9 answer

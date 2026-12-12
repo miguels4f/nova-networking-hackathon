@@ -83,20 +83,9 @@ Most facts below come from web-search summaries and a few fetched pages. I did n
   - Comment threads on these pages raise spam, malicious agents, dispute resolution and the lack of a shared capability schema.
   - I could not verify an Anthropic internal agent-marketplace experiment that a secondary source mentioned, so I am not relying on it.
 
-## Six underserved angles for a weekend
-
-These are my analysis, not sourced findings.
-
-1. **Explainable "why this person, why now" cards.** Each match shows the evidence from the dataset and a stated reason. Boardy's irrelevant matches and LinkedIn's off-query results suggest relevance is a trust problem.
-2. **Two-sided consent and a "reason to say yes" for the other person.** Show what is in it for the receiver, and draft an intro the receiver would want to accept. Boardy's overstepping stories show the permission problem. This is cheap to demo with Claude.
-3. **Query clarification and a refine loop.** Claude asks one or two clarifying questions, then returns a result set with the filters it inferred. LinkedIn's natural-language search is a one-shot box.
-4. **Talent-pool navigation rather than person search.** Cluster the dataset into skill adjacencies and career paths ("who could become X in 6 months"). The API is a person finder, so this is a different shape of output.
-5. **Group and team assembly.** Search for a complementary set of people (a founder, a domain expert and a designer), not one match. Almost all prior art is 1:1.
-6. **Post-intro follow-through.** Prepare a meeting brief, suggest talking points, and nudge both sides after the meeting. Lunchclub-style meetings had no durable value after the first call, and event apps stop at the match.
-
-An honorable seventh, if you want an agent angle: a narrow, constrained agent-to-agent handshake with human sign-off on both sides, shown live with two Claude instances. The category is new and noisy, so only do it if the demo is tight.
-
 ## Five ideas judges have likely seen too often
+
+Our product is close to number 5 (Boardy, Series). `docs/IDEA.md`, «Por qué es distinto», says how it differs: trajectories from Nova and the seeker's own university alumni, people not yet on the platform, and a university that pays.
 
 1. **A generic chatbot that suggests people.** This is Happenstance, LinkedIn AI search and Boardy in one box.
 2. **Swipe-to-match professionals (Tinder for networking).** Bumble Bizz was withdrawn and Shapr is old.
