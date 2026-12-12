@@ -1,6 +1,6 @@
 import type { Match, Mentor, Reason, Seeker, Stage } from "./types";
 import { normalize, overlap, sameRole, years } from "./text";
-import { sameEducation, storyOf } from "./discover";
+import { MIN_CLOSE, sameEducation, storyOf } from "./discover";
 import { jobFit } from "./workstyle";
 
 // "Cómo elegimos al mentor" (docs/IDEA.md), the rules half:
@@ -59,6 +59,9 @@ export function scoreMentor(seeker: Seeker, m: Mentor, opts: MatchOptions): Matc
   if (story.originMatch === "role") {
     score += 3;
     reasons.push({ text: `Fue «${story.origin.title}», como tú`, field: `${at(story.origin)}.title`, value: story.origin.title });
+  } else if (story.originMatch === "family") {
+    score += 2.5;
+    reasons.push({ text: `Fue «${story.origin.title}»: también ${story.originFamily}, como tú`, field: `${at(story.origin)}.title`, value: story.origin.title });
   } else if (story.originMatch === "area") {
     score += 1.5;
     reasons.push({ text: `Empezó en ${story.origin.area}, como tú`, field: `${at(story.origin)}.area`, value: story.origin.area });
@@ -124,10 +127,13 @@ export function scoreMentor(seeker: Seeker, m: Mentor, opts: MatchOptions): Matc
 /** Mentors for the chosen destination, best first, by the rules alone. */
 export function matchByRules(seeker: Seeker, pool: Mentor[], opts: MatchOptions): Match[] {
   const exclude = new Set(seeker.excludeIds ?? []);
+  // Same rule as discover(): with enough people from the same (kind of) job, sector-only matches drop out.
+  const isClose = (o?: string) => o === "role" || o === "family";
+  const close = pool.filter((m) => !exclude.has(m.id) && isClose(storyOf(m, seeker.origin)?.originMatch)).length;
   return pool
     .filter((m) => !exclude.has(m.id))
     .map((m) => scoreMentor(seeker, m, opts))
-    .filter((x): x is Match => x !== null)
+    .filter((x): x is Match => x !== null && (close < MIN_CLOSE || isClose(x.story.originMatch) || x.story.originMatch === "education"))
     .sort((a, b) => b.score - a.score || a.story.monthsSinceArrival - b.story.monthsSinceArrival || a.mentorId.localeCompare(b.mentorId))
     .slice(0, opts.limit ?? 10);
 }

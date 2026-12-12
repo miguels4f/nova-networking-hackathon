@@ -1,6 +1,7 @@
 import type { Itinerary, Mentor, Origin, Seeker, Stage, Story } from "./types";
 import { NOW, dice, median, monthsBetween, overlap, sameRole, years } from "./text";
 import { jobFit } from "./workstyle";
+import { FAMILIES, sharedFamily } from "./families";
 
 // Part 2 of docs/IDEA.md, "Caminos": find people in the pool who started where the seeker is and
 // then moved, and group their stories into destinations the seeker can choose from.
@@ -15,18 +16,27 @@ export function currentStage(m: Mentor): Stage | null {
   return m.stages[m.stages.length - 1] ?? null;
 }
 
-/** How a stage matches the seeker's origin: same job title, same sector, or not at all. */
-function stageMatch(st: Stage, origin: Origin): "role" | "area" | null {
+type Level = "role" | "family" | "area";
+
+/**
+ * How a stage matches the seeker's origin: same job, same kind of job in the same sector (a bank
+ * manager and an insurance salesman both sell to clients), same sector only, or not at all.
+ */
+function stageMatch(st: Stage, origin: Origin): Level | null {
   if (origin.title && sameRole(st.title, origin.title)) return "role";
-  if (origin.area && st.area === origin.area) return "area";
-  return null;
+  if (!origin.area || st.area !== origin.area) return null;
+  if (origin.title && sharedFamily(origin.title, st.title)) return "family";
+  return "area";
 }
+
+/** Below this many close stories (same job or same kind of job), sector-only ones are shown too. */
+export const MIN_CLOSE = 3;
 
 export const sameEducation = (a: string, b: string) => dice(a, b) >= 0.5;
 
 /** Did this person start where the seeker is? Used for the base ("k of N"). */
-export function startedAtOrigin(m: Mentor, origin: Origin): boolean {
-  if (origin.title || origin.area) return m.stages.some((st) => stageMatch(st, origin) !== null);
+export function startedAtOrigin(m: Mentor, origin: Origin, levels: Level[] = ["role", "family", "area"]): boolean {
+  if (origin.title || origin.area) return m.stages.some((st) => levels.includes(stageMatch(st, origin) as Level));
   return !!origin.education && sameEducation(m.education, origin.education);
 }
 
@@ -43,7 +53,7 @@ export function storyOf(m: Mentor, origin: Origin): Story | null {
   let originMatch: Story["originMatch"] = "area";
   if (origin.title || origin.area) {
     // Prefer the last stage with the same role; otherwise the last stage in the same sector.
-    for (const level of ["role", "area"] as const) {
+    for (const level of ["role", "family", "area"] as const) {
       for (let i = m.stages.length - 1; i >= 0; i--) {
         if (stageMatch(m.stages[i], origin) === level) {
           originIndex = i;
@@ -78,6 +88,7 @@ export function storyOf(m: Mentor, origin: Origin): Story | null {
     origin: originStage,
     originIndex,
     originMatch,
+    ...(originMatch === "family" ? { originFamily: FAMILIES[sharedFamily(origin.title!, originStage.title)!].label } : {}),
     bridges: m.stages.slice(originIndex + 1, arrivalIndex),
     arrival,
     current,
@@ -117,8 +128,13 @@ const uniq = (xs: string[]) => [...new Set(xs.filter(Boolean))];
 /** All destinations reached by people who started where the seeker is, best first. */
 export function discover(seeker: Seeker, pool: Mentor[]): Itinerary[] {
   const people = pool.filter((m) => usable(m, seeker));
-  const base = people.filter((m) => startedAtOrigin(m, seeker.origin)).length;
-  const stories = people.map((m) => storyOf(m, seeker.origin)).filter((s): s is Story => s !== null);
+  const all = people.map((m) => storyOf(m, seeker.origin)).filter((s): s is Story => s !== null);
+  // Start from the same place: same job or same kind of job. Sector-only matches (a data scientist
+  // at the seeker's bank) only when there are too few of those; the page labels each one.
+  const close = all.filter((s) => s.originMatch === "role" || s.originMatch === "family");
+  const closeOnly = close.length >= MIN_CLOSE;
+  const stories = closeOnly ? close : all;
+  const base = people.filter((m) => startedAtOrigin(m, seeker.origin, closeOnly ? ["role", "family"] : undefined)).length;
 
   const byDest = new Map<string, Story[]>();
   for (const s of stories) byDest.set(s.destination, [...(byDest.get(s.destination) ?? []), s]);
@@ -170,5 +186,5 @@ function destinationFit(stories: Story[], seeker: Seeker): Itinerary["fit"] {
 // More people who did it is better evidence; a better fit with what they like weighs double.
 const rankScore = (it: Itinerary) => it.count + 2 * it.fit.score;
 
-const rankOrigin = (s: Story) => ({ role: 0, area: 1, education: 2 })[s.originMatch];
+const rankOrigin = (s: Story) => ({ role: 0, family: 1, area: 2, education: 3 })[s.originMatch];
 const roleShare = (it: Itinerary) => it.stories.filter((s) => s.originMatch === "role").length / it.count;

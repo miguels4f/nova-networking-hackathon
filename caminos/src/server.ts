@@ -141,6 +141,8 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
           const steps = stages.slice(st.originIndex, stages.indexOf(st.current) + 1).map((x) => x.title);
           return {
             firstName: kitProfile(st.mentorId).firstName, // invented name from the synthetic kit
+            // How their start matches the seeker's: shown as a badge next to the first step.
+            start: { role: "mismo puesto que tú", family: `también ${st.originFamily}`, area: "mismo sector, otro puesto", education: "mismos estudios" }[st.originMatch],
             steps: steps.filter((t, i) => i === 0 || t !== steps[i - 1]),
             yearsToMove: years(st.monthsToMove),
             yearsSinceArrival: years(st.monthsSinceArrival),

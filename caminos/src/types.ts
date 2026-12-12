@@ -46,7 +46,8 @@ export type Story = {
   mentorId: string;
   origin: Stage; // the stage that matches the seeker's origin
   originIndex: number; // index of that stage in mentor.stages
-  originMatch: "role" | "area" | "education";
+  originMatch: "role" | "family" | "area" | "education";
+  originFamily?: string; // when originMatch is "family": what the two jobs share ("trato comercial con clientes")
   bridges: Stage[]; // stages between the origin and the first stage in the destination
   arrival: Stage; // first stage in the destination sector
   current: Stage;

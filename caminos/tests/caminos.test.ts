@@ -47,8 +47,16 @@ describe("storyOf", () => {
     expect(storyOf(pool[4], seeker.origin)).toBeNull();
   });
 
-  it("matches by sector when the role differs", () => {
-    expect(storyOf(pool[2], seeker.origin)!.originMatch).toBe("area");
+  it("matches the same kind of job in the same sector when the title differs", () => {
+    const s = storyOf(pool[2], seeker.origin)!; // Cajero: also deals with bank clients
+    expect(s.originMatch).toBe("family");
+    expect(s.originFamily).toBe("trato comercial con clientes");
+  });
+
+  it("falls back to the sector when the job is of another kind", () => {
+    const g: Mentor = { id: "G", source: "kit", education: "Física", city: "Madrid",
+      stages: [st("Científico de datos", "Finanzas", "2015-01", "2020-01"), st("CTO", "Tecnología", "2020-02", null)] };
+    expect(storyOf(g, seeker.origin)!.originMatch).toBe("area");
   });
 
   it("uses the whole path when the origin is a degree only", () => {
@@ -66,6 +74,14 @@ describe("discover", () => {
     expect(its[0].count).toBe(4); // A, B, C, F (opted-out people still count in figures)
     expect(its[0].base).toBe(5); // A, B, C, D, F started in Finanzas
     expect(its[0].directJumps).toBe(3);
+  });
+
+  it("leaves out sector-only stories when there are enough from the same kind of job", () => {
+    const g: Mentor = { id: "G", source: "kit", education: "Física", city: "Madrid",
+      stages: [st("Científico de datos", "Finanzas", "2015-01", "2020-01"), st("CTO", "Tecnología", "2020-02", null)] };
+    const its = discover(seeker, [...pool, g]);
+    expect(its[0].stories.map((x) => x.mentorId)).not.toContain("G");
+    expect(its[0].base).toBe(5); // G did not start where the seeker is
   });
 });
 

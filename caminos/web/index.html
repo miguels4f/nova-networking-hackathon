@@ -28,6 +28,8 @@
   .paths li:last-child { border-bottom:0; }
   .paths .steps { margin-top:2px; } .paths .steps .now { font-weight:600; }
   .paths .fits { color:#1e6b34; font-size:12px; margin-left:6px; }
+  .paths .start { display:inline-block; font-size:12px; padding:1px 7px; border-radius:999px; background:#eef2ff; color:#3b5bdb; margin-right:4px; }
+  .paths .start.far { background:#f1f3f5; color:#868e96; }
   .card { background:#fff; border:1px solid var(--line); border-radius:14px; padding:14px; cursor:pointer; }
   .card.sel { border-color: var(--accent); box-shadow: 0 0 0 2px #3b5bdb33; }
   .card h3 { margin:0 0 4px; font-size:16px; } .k { font-size: 13px; color: var(--muted); }
@@ -192,7 +194,7 @@ async function showCaminos() {
         <li>
           <b>${esc(p.firstName)}</b> <span class="k">${p.yearsToMove < 1 ? "llegó en menos de un año" : `tardó ${p.yearsToMove} años en llegar`} · lleva ${p.yearsSinceArrival < 1 ? "menos de un año" : p.yearsSinceArrival + " años"} allí${p.companyKind ? " · hoy en " + esc(p.companyKind) : ""}</span>
           ${p.fit > 0 ? '<span class="fits">encaja contigo</span>' : ""}
-          <div class="steps">${p.steps.map((t, j) => j === p.steps.length - 1 ? `<span class="now">${esc(t)}</span>` : esc(t)).join(" → ")}</div>
+          <div class="steps"><span class="start${p.start.startsWith("mismo sector") ? " far" : ""}">${esc(p.start)}</span>${p.steps.map((t, j) => j === p.steps.length - 1 ? `<span class="now">${esc(t)}</span>` : esc(t)).join(" → ")}</div>
         </li>`).join("")}
       </ul>
       ${it.count > (it.paths || []).length ? `<div class="k">y ${it.count - it.paths.length} más</div>` : ""}
