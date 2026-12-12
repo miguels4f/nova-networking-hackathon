@@ -6,6 +6,7 @@ WORKDIR /app
 COPY caminos/package.json caminos/package-lock.json caminos/
 RUN cd caminos && npm ci
 COPY caminos caminos
+COPY community community
 COPY resources/kit_hackathon_networking.zip /tmp/kit.zip
 # Kit -> data/kit_hackathon_networking; interviews and the model cache are files for now
 # (lost on every redeploy; MySQL comes later).

@@ -1,5 +1,6 @@
 // Demo server: npm run dev -> http://localhost:5173
 // Serves web/index.html and the JSON routes below. No framework: node:http only.
+//   GET  /comunidad/            -> Javi's community prototype (community/, static, fictional data, no sign-in)
 //   GET  /api/config                                              -> { googleClientId } ("" = demo mode)
 //   POST /api/auth/google { credential }                          -> { token, account } (ID token checked with Google)
 //   POST /api/auth/demo   { demoId? }                             -> { token, account } (demo mode)
@@ -30,6 +31,10 @@ import { jobFit } from "./workstyle";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const envFile = path.resolve(here, "../../.env.local");
 if (fs.existsSync(envFile)) process.loadEnvFile(envFile);
+
+// Javi's community prototype is plain static files in ../community; /comunidad/ serves them.
+const communityDir = path.resolve(here, "../../community");
+const MIME: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".jpg": "image/jpeg", ".png": "image/png" };
 
 const PORT = Number(process.env.PORT ?? 5173);
 // Localhost unless told otherwise (HOST=0.0.0.0 in the Railway image).
@@ -271,6 +276,15 @@ http
     try {
       if (req.method === "GET" && (req.url === "/" || req.url === "/index.html")) {
         return send(res, 200, fs.readFileSync(path.resolve(here, "../web/index.html"), "utf8"), "text/html; charset=utf-8");
+      }
+      if (req.method === "GET" && req.url === "/comunidad") { res.writeHead(301, { location: "/comunidad/" }); return res.end(); }
+      if (req.method === "GET" && req.url!.startsWith("/comunidad/")) {
+        const rel = decodeURIComponent(req.url!.split("?")[0].slice("/comunidad".length)).replace(/^\/+/, "") || "index.html";
+        const file = path.resolve(communityDir, rel);
+        const type = MIME[path.extname(file)];
+        if (!file.startsWith(communityDir + path.sep) || !type || !fs.existsSync(file)) return send(res, 404, { error: "not found" });
+        res.writeHead(200, { "content-type": type });
+        return res.end(fs.readFileSync(file));
       }
       if (req.method === "GET" && req.url === "/vendor/elevenlabs-client.js") {
         const lib = path.resolve(here, "../node_modules/@elevenlabs/client/dist/lib.iife.js");
