@@ -3,6 +3,10 @@
     "nova-recruiter": {
       "type": "http",
       "url": "https://staging-parallax.preview.novatalent.com/recruiter/mcp"
+    },
+    "railway": {
+      "type": "http",
+      "url": "https://mcp.railway.com"
     }
   }
 }
