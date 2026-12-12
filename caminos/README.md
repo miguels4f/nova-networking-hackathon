@@ -175,8 +175,10 @@ environment (`.env.local` is never committed).
 - Caps: this module skips a mentor at `capPerMonth` or `optedOut`, but the app owns the counts
   (`requestsThisMonth`) and the per-seeker request limit. The kit has no caps.
 - A reason must quote a real field value, but its wording is not checked against that value.
-- Demo shortcuts in the journey: the seeker's chat shows the mentor's signed link (so one person can
-  play both sides; a real product sends it only by email), `/api/seeker` lists who was asked (a
+- Demo shortcuts in the journey: a demo account's chat shows the mentor's signed link (so one person
+  can play both sides; Google accounts only with `DEMO_MENTOR_LINK=1`; a real product sends it only by
+  email), so a demo account can also opt a mentor out for everyone; open requests unanswered for 14
+  days stop counting against a mentor's cap; `/api/seeker` lists who was asked (a
   decline can be inferred in the browser's dev tools, never in the UI), and joining a community is
   not checked on the server against a finished chat.
 

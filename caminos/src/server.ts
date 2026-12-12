@@ -60,6 +60,9 @@ const HOST = process.env.HOST ?? "127.0.0.1";
 const pool = kitMentors();
 // A mentor gets at most this many requests waiting for an answer at once, from all seekers together.
 const MENTOR_OPEN_CAP = 3;
+// The demo shows the mentor's signed link in the seeker's chat so one person can play both sides.
+// Only for demo accounts, or everyone with DEMO_MENTOR_LINK=1: otherwise a seeker could answer as the mentor.
+const demoMentorLink = (seekerId: string) => seekerId.startsWith("demo-") || process.env.DEMO_MENTOR_LINK === "1";
 /** The pool with each mentor's live load: an opted-out or full mentor is skipped by the matcher. */
 async function livePool() {
   const load = await mentorLoad();
@@ -451,7 +454,7 @@ async function mentorRequest(t: unknown): Promise<{ f: SeekerFile; r: NonNullabl
 function journeyView(f: SeekerFile) {
   return {
     // The mentor link would be in the email; in this demo the seeker's page can open it.
-    requests: seekerView(f).map((r) => ({ ...r, mentorLink: r.status === "sent" ? `/mentor?t=${encodeURIComponent(mentorToken(f.id, r.mentorId))}` : undefined })),
+    requests: seekerView(f).map((r) => ({ ...r, mentorLink: r.status === "sent" && demoMentorLink(f.id) ? `/mentor?t=${encodeURIComponent(mentorToken(f.id, r.mentorId))}` : undefined })),
     swaps: pendingSwaps(f).map((r) => ({ mentorId: r.mentorId, destination: r.destination, bridge: r.bridge ?? null })),
     asked: (f.requests ?? []).map((r) => r.mentorId),
     community: f.community ?? null,

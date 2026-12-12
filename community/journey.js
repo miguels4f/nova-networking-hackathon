@@ -138,7 +138,7 @@ function rjAnalysisCard(mentorId) {
     ${a.advice.length ? `<h3>Advice you got</h3><ul class="rtReasons">${a.advice.map((x) => `<li>${esc(x.text)}<small class="rtSrc">${x.quote && x.quote !== x.text ? `“${esc(x.quote)}” · ` : ''}${x.from === 'transcript' ? 'from the transcript' : 'from what you told me'}</small></li>`).join('')}</ul>` : ''}
     ${a.nextSteps.length ? `<h3>Your next steps</h3><ul class="rtReasons">${a.nextSteps.map((s) => `<li>${esc(s)}</li>`).join('')}</ul>` : ''}
     ${a.secondChat ? `<div class="hint">${icon('calendar-days')} <span>A reason for a second chat: ${esc(a.secondChat)}</span></div>` : ''}
-    ${rt.community ? action('page:Home', 'Go to your community', 'users', 'secondary') : action('rjJoin:' + mentorId, `Join the ${a.targetRole} community`, 'users')}
+    ${rt.community ? action('page:Home', 'Go to your community', 'users', 'secondary') : action('rjJoin:' + mentorId, `Join the ${esc(a.targetRole)} community`, 'users')}
   </div></div>`
 }
 

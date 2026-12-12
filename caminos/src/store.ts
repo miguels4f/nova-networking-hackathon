@@ -87,7 +87,8 @@ export async function mentorLoad(): Promise<Map<string, { open: number; optedOut
       if (typeof r?.mentorId !== "string") continue;
       const l = load.get(r.mentorId) ?? { open: 0, optedOut: false };
       const status = r.status ?? "sent";
-      if (status === "sent") l.open++;
+      const fresh = Date.now() - Date.parse(r.at ?? "") < 14 * 86_400_000; // unanswered for 2 weeks: no longer holds a place
+      if (status === "sent" && fresh) l.open++;
       if (status === "optout") l.optedOut = true;
       load.set(r.mentorId, l);
     }

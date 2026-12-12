@@ -72,7 +72,8 @@ export function recordTranscript(f: SeekerFile, mentorId: string, text: string):
 
 export function recordAnalysis(f: SeekerFile, mentorId: string, analysis: MeetingAnalysis): SeekerFile {
   met(f, mentorId);
-  return update(f, mentorId, (x) => ({ ...x, meeting: { ...x.meeting!, analysis } }));
+  const targetRole = analysis.targetRole.trim().replace(/\s+/g, " ").slice(0, 60) || "this job"; // becomes a community name
+  return update(f, mentorId, (x) => ({ ...x, meeting: { ...x.meeting!, analysis: { ...analysis, targetRole } } }));
 }
 
 /** Declined or opted-out requests the agent has not yet replaced with another suggestion. */
