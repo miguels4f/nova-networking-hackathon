@@ -28,6 +28,7 @@ export function accountFromClaims(c: GoogleClaims, clientId: string, nowSec = Da
 
 /** Asks Google to check an ID token (signature and expiry), then checks the claims. */
 export async function verifyGoogleToken(credential: string, clientId: string, fetchFn: typeof fetch = fetch): Promise<Account> {
+  if (!clientId) throw new Error("Google sign-in is not configured");
   if (typeof credential !== "string" || credential.length > 4096 || credential.split(".").length !== 3) throw new Error("bad token");
   const r = await fetchFn(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`);
   if (!r.ok) throw new Error("Google rejected the token");
