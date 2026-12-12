@@ -1,7 +1,8 @@
 // Demo server: npm run dev -> http://localhost:5173
 // Serves Javi's community app at /comunidad/ (the root redirects there), the React seeker web (web-app/dist) at its
 // own paths (/entrevista, /caminos, /charla/..., /perfil, /preguntar), the mentor pages and the JSON routes below. No framework: node:http only.
-//   GET  /comunidad/            -> Javi's community prototype (community/, static, fictional data, no sign-in)
+//   GET  /comunidad/            -> Javi's React community demo (community/dist/index.html, built from community/react)
+//   GET  /comunidad/index.html  -> the classic community app with the Routes agent (community/, static; ?demo=1 adds the presenter panel)
 //   GET  /api/config                                              -> { googleClientId, demo } ("" = demo mode)
 //   POST /api/auth/google { credential }                          -> { token, account } (ID token checked with Google)
 //   POST /api/auth/demo   { demoId? }                             -> { token, account } (demo mode)
@@ -56,7 +57,7 @@ import {
 } from "../../pool/src/index";
 import { buildDraft, draftSigParts, validateIntroRequest, type Draft, type DraftDeps } from "./draft";
 import { BadRequest, codeOf, loggable } from "./errors";
-import { analyzeMeeting, askGuide, draftIntroWhy, extractProfile, feedbackTurn, interviewTurn, writePrep } from "./claude";
+import { analyzeMeeting, askCommunity, askGuide, draftIntroWhy, matchCommunityQuestion, recommendMember, extractProfile, feedbackTurn, interviewTurn, writePrep } from "./claude";
 import { prepPayload, templatePrep } from "./prep";
 import { checkDraft, contactOf, demoAccount, issueSession, mentorToken, readMentorToken, readSession, sameContact, signDraft, verifyGoogleToken } from "./auth";
 import { approveSchedule, introDryRun, requestIntro, seekerUpdatesView } from "./outreach";
@@ -82,6 +83,8 @@ if (fs.existsSync(envFile)) process.loadEnvFile(envFile);
 
 // Javi's community prototype is plain static files in ../community; /comunidad/ serves them.
 const communityDir = path.resolve(here, "../../community");
+// Javi's React community demo, one self-contained file built by `npm run build` in community/.
+const communityReact = path.resolve(communityDir, "dist/index.html");
 const MIME: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".jpg": "image/jpeg", ".png": "image/png" };
 
 // The seeker web (React, web-app/): `npm run web:build` writes web-app/dist. Files from there; any other
@@ -155,7 +158,7 @@ const JOURNEY_ROUTES = [
 ];
 const MEETING_ROUTES = ["/api/meetings", "/api/meetings/prep", "/api/meetings/feedback"];
 const SEEKER_ROUTES = [
-  "/api/seeker", "/api/turn", "/api/voice/start", "/api/voice/turns", "/api/draft", "/api/request", "/api/updates", "/api/schedule", "/api/demo/accept", ...JOURNEY_ROUTES,
+  "/api/seeker", "/api/turn", "/api/voice/start", "/api/voice/turns", "/api/draft", "/api/request", "/api/updates", "/api/schedule", "/api/demo/accept", ...JOURNEY_ROUTES, "/api/community/recommend",
   ...MEETING_ROUTES,
 ];
 const turnsOk = (h: unknown, max: number) =>
@@ -223,7 +226,23 @@ function check(b: any, path: string) {
     if (path === "/api/community/post" && (typeof b.text !== "string" || typeof b.kind !== "string")) throw new BadRequest("kind and text are required");
     return;
   }
+  if (path === "/api/community/recommend") {
+    const { context, candidates } = b ?? {};
+    const valid = (v: unknown) => typeof v === "string" && v.length <= 600;
+    if (!context || typeof context.helping !== "boolean" || ![context.role, context.goal, context.question, context.community].every(valid) ||
+        !Array.isArray(candidates) || !candidates.length || candidates.length > 12 ||
+        !candidates.every((c: any) => Number.isInteger(c?.id) && c.id >= 0 && [c.role, c.topic, c.story].every(valid)))
+      throw new BadRequest("invalid recommendation context");
+    return;
+  }
+  if (path === "/api/community/match") {
+    if (typeof b?.question !== "string" || !b.question.trim() || b.question.length > 240 ||
+        !Array.isArray(b.titles) || !b.titles.length || b.titles.length > 20 ||
+        b.titles.some((t: unknown) => typeof t !== "string" || t.length > 240)) throw new BadRequest("invalid community questions");
+    return;
+  }
   if (path === "/api/ask") {
+    if (b.community !== undefined && (typeof b.community !== "string" || b.community.length > 5000)) throw new BadRequest("invalid community context");
     if (typeof b?.question !== "string" || !b.question.trim() || b.question.length > 500) throw new BadRequest("question (1-500 chars) is required");
     const h = b.history ?? [];
     if (!Array.isArray(h) || h.length > 20 || !h.every((t: any) => (t?.role === "user" || t?.role === "guide") && typeof t.text === "string" && t.text.length <= 3000))
@@ -468,7 +487,13 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
   // the routes on screen as context; without Claude, a small glossary.
   // Same agent as the interview: with a seekerId it reads the interview so far and earlier
   // side-panel questions from the seeker's file, and saves this exchange there for the interview.
-  "/api/ask": async ({ question, history = [], intake, routes = [], seekerId, sessionId }) => {
+  "/api/ask": async ({ question, history = [], intake, routes = [], seekerId, sessionId, community }) => {
+    // Javi's React community asks with its own (fictional, public) community as context; nothing is saved.
+    if (community !== undefined) {
+      if (!hasKey) return { mode: "offline" };
+      try { return { mode: "claude", answer: await askCommunity(question.trim(), history, community) }; }
+      catch (err) { console.warn(`[caminos] community guide failed: ${codeOf(err)}`); return { mode: "offline" }; }
+    }
     const f = seekerId ? await getSeeker(seekerId) : null;
     const p: Partial<Intake> = f && f.sessions.length ? f.profile : (intake ?? {});
     const talk = f?.sessions.find((x) => x.id === sessionId)?.turns ?? f?.sessions.at(-1)?.turns ?? [];
@@ -656,6 +681,32 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
     await putSeeker(f);
     return journeyView(await synced(f));
   },
+  // Javi's React community: which member to talk to next. Uses the seeker's interview profile when there is one.
+  "/api/community/recommend": async ({ seekerId, context, candidates }) => {
+    if (!hasKey) return { id: null };
+    const { role, goal, question, community, helping } = context;
+    let profile: Partial<Intake> = {};
+    if (!helping) {
+      try {
+        const { currentRole, destinationHint, question: q, likes, motivation, constraints } = (await getSeeker(seekerId)).profile;
+        profile = { currentRole, destinationHint, question: q, likes, motivation, constraints };
+      } catch { /* the demo's own role and goal are enough */ }
+    }
+    // A real intake takes precedence over the demo's default task; a newer community question narrows the options again.
+    const hasIntake = !!(profile.question || profile.destinationHint || profile.motivation);
+    const direct = candidates.filter((c: { direct?: boolean }) => c.direct === true);
+    const options = direct.length && (question || !hasIntake) ? direct : candidates;
+    if (options.length === 1) return { id: options[0].id };
+    const roster = options.map(({ id, role, topic, story }: any) => ({ id, role, topic, story }));
+    try {
+      return { id: await recommendMember({ role: profile.currentRole || role, goal: profile.destinationHint || goal, question: question || profile.question, community, helping, profile }, roster) };
+    } catch { return { id: null }; }
+  },
+  "/api/community/match": async ({ question, titles }) => {
+    if (!hasKey) return { index: null };
+    try { return { index: await matchCommunityQuestion(question, titles) }; }
+    catch { return { index: null }; }
+  },
   "/api/community": async ({ seekerId }) => {
     const f = await getSeeker(seekerId);
     if (!f.community) return { feed: null };
@@ -823,6 +874,10 @@ http
       if (req.method === "GET" && req.url === "/comunidad") { res.writeHead(301, { location: "/comunidad/" }); return res.end(); }
       if (req.method === "GET" && req.url!.startsWith("/comunidad/")) {
         let rel: string;
+        // /comunidad/ (any query, e.g. ?demo=1) is Javi's React demo once built; the classic app stays at /comunidad/index.html.
+        if (req.url!.split("?")[0] === "/comunidad/" && fs.existsSync(communityReact)) {
+          return send(res, 200, fs.readFileSync(communityReact, "utf8"), "text/html; charset=utf-8");
+        }
         try { rel = decodeURIComponent(req.url!.split("?")[0].slice("/comunidad".length)).replace(/^\/+/, "") || "index.html"; }
         catch { return send(res, 404, { error: "not found" }); }
         const file = path.resolve(communityDir, rel);

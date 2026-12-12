@@ -1,0 +1,85 @@
+/* After-call follow-up (followup.js): recap, private notes, updates and second-call states. */
+.fuLabel,
+.fuRecap small,
+.fuPrivate small {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 14px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
+  color: var(--grey);
+}
+.fuCall .quote {
+  margin-top: 6px;
+}
+.fuRecap,
+.fuPrivate,
+.fuNote,
+.fuUpdate {
+  border-radius: 16px;
+  margin-top: 14px;
+}
+.fuRecap {
+  padding: 2px 15px 4px;
+  background: #fffaf1;
+  border: 1px solid #f5dc9b;
+}
+.fuPrivate {
+  padding: 2px 15px 4px;
+  background: #f6f7f9;
+  border: 1px dashed #c9ced8;
+}
+.fuPrivate p {
+  margin: 8px 0 10px;
+}
+.fuNote {
+  padding: 14px 15px 4px;
+  background: var(--tint);
+}
+.fuUpdate {
+  padding-top: 4px;
+}
+.fuUpdate + .fuUpdate {
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  padding-top: 14px;
+}
+.fuUpdate.stuck > .row small {
+  color: var(--wine);
+  font-weight: 600;
+}
+.fuPaused {
+  background: #fff5e0;
+  color: #743b00;
+}
+.fuSlot .primary,
+.fuSlot .secondary {
+  margin-top: 12px;
+}
+.fuSlot .link {
+  margin-top: 6px;
+}
+.fuSlot.booked {
+  background: #e9f7ef;
+}
+.fuSlot.booked > .row svg,
+.badge.booked {
+  color: #0f6b3a;
+}
+.badge.booked {
+  background: #dcf3e5;
+}
+.badge.held,
+.badge.requested {
+  background: var(--tint);
+  color: var(--blue);
+}
+.fuSlotRow .identity {
+  flex: 1;
+}
+.fuSlotRow .badge {
+  align-self: center;
+}
