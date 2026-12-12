@@ -18,24 +18,42 @@ export type Ctx = {
   flash?: { kind: "ok" | "error"; text: string };
 };
 
+// Style A "Limpio" (decision 670): the same tokens as caminos/web-app/src/styles.css; white page, thin lines
+// instead of boxes, serif titles, one blue accent, spacing 4-32. The opt-out is a quiet grey button (red is
+// only for risk) and stays visible.
 const CSS = `
-:root{color-scheme:light}
+:root{color-scheme:light;--bg:#fff;--surface:#fff;--surface-2:#f3f4f7;--ink:#141b2d;--muted:#5a6273;--line:#e8eaef;--line-strong:#cdd2db;
+--accent:#003594;--on-accent:#fff;--accent-ink:#003594;--accent-soft:#eef3fc;--brand:#ffb81c;--on-brand:#141b2d;
+--ok-bg:#e6f4ea;--ok-ink:#1e6b34;--risk-bg:#fdecea;--risk-ink:#a4123f;--on-risk:#fff;--call-bg:#000;
+--font-body:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;--font-head:Georgia,"New York","Times New Roman",serif;
+--fs-xs:12px;--fs-s:14px;--fs-m:16px;--fs-l:20px;--fs-xl:28px;--s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:24px;--s6:32px;
+--r-btn:10px;--tap:44px;--focus:0 0 0 3px #00359455}
 *{box-sizing:border-box}
-body{margin:0;font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;color:#1c2330;background:#f5f6f8}
-main{max-width:40rem;margin:0 auto;padding:1.5rem 1rem 3rem}
-header.brand{font-weight:700;letter-spacing:.02em;color:#2b5fd9;margin-bottom:1rem}
-h1{font-size:1.6rem;margin:.2rem 0 .8rem}h2{font-size:1.15rem;margin:1.4rem 0 .5rem}
-section,fieldset{background:#fff;border:1px solid #dde1e8;border-radius:10px;padding:1rem 1.1rem;margin:0 0 1rem}
-legend{font-weight:600;padding:0 .3rem}
-label{display:block;margin:.3rem 0}label.inline{display:inline-block;margin-right:1rem}
-input[type=text],input[type=tel],textarea{width:100%;font:inherit;padding:.5rem;border:1px solid #b8bfcc;border-radius:6px}
-button{font:inherit;padding:.55rem 1rem;border-radius:6px;border:1px solid #2b5fd9;background:#2b5fd9;color:#fff;cursor:pointer}
-button.secondary{background:#fff;color:#2b5fd9}button.stop{background:#fff;color:#a32020;border-color:#a32020}
-a.button{display:inline-block;margin:.2rem .4rem .2rem 0;padding:.55rem 1rem;border-radius:6px;border:1px solid #2b5fd9;background:#2b5fd9;color:#fff;text-decoration:none}a.button.secondary{background:#fff;color:#2b5fd9}
-.flash{padding:.6rem .8rem;border-radius:6px;margin:0 0 1rem}.flash.ok{background:#e5f4e8;border:1px solid #9fcfaa}.flash.error{background:#fdeaea;border:1px solid #e3a3a3}
-.hint{color:#5b6475;font-size:.92rem}ul.plain{padding-left:1.1rem;margin:.3rem 0}
-#log p{margin:.35rem 0;padding:.4rem .6rem;border-radius:6px}#log p.agent{background:#eef3ff}#log p.mentor{background:#f1f1f1}
-footer{margin-top:2rem;border-top:1px solid #dde1e8;padding-top:1rem;font-size:.9rem;color:#5b6475}
+body{margin:0;font:var(--fs-m)/1.5 var(--font-body);color:var(--ink);background:var(--bg)}
+main{max-width:40rem;margin:0 auto;padding:var(--s5) var(--s4) var(--s6)}
+:focus-visible{outline:none;box-shadow:var(--focus)}
+header.brand{display:flex;align-items:center;gap:var(--s2);font:400 var(--fs-l)/1 var(--font-head);color:var(--ink);margin-bottom:var(--s5)}
+header.brand i{width:32px;height:32px;border-radius:50%;background:var(--brand);color:var(--on-brand);display:grid;place-items:center;font:normal 18px/1 var(--font-head)}
+h1{font:400 var(--fs-xl)/1.15 var(--font-head);letter-spacing:-.01em;margin:0 0 var(--s4)}h2{font:400 var(--fs-l)/1.2 var(--font-head);margin:var(--s5) 0 var(--s2)}
+section,fieldset{border:0;border-top:1px solid var(--line);padding:var(--s4) 0;margin:0}
+section>p:first-child,fieldset>p:first-of-type{margin-top:0}
+legend{font-weight:600;padding:var(--s4) 0 0;float:left;width:100%}legend+*{clear:both}
+label{display:block;margin:var(--s2) 0}label.inline{display:inline-block;margin-right:var(--s4)}
+input[type=text],input[type=tel],textarea{width:100%;font:inherit;min-height:var(--tap);padding:0 var(--s4);border:1px solid var(--line-strong);border-radius:var(--r-btn);background:var(--surface)}
+button,a.button{font:inherit;font-weight:600;min-height:var(--tap);padding:0 var(--s4);margin:0 var(--s2) var(--s2) 0;border-radius:var(--r-btn);border:1px solid var(--accent);background:var(--accent);color:var(--on-accent);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
+button.secondary,a.button.secondary{background:var(--surface);color:var(--accent-ink);border-color:var(--line-strong)}
+button:hover,a.button:hover{filter:brightness(1.1)}button.secondary:hover,a.button.secondary:hover{filter:none;background:var(--accent-soft)}
+button.stop{background:transparent;border:0;padding:0;min-height:var(--tap);color:var(--muted);font-weight:400;text-decoration:underline}
+button.stop:hover{filter:none;color:var(--ink)}
+a{color:var(--accent-ink)}
+.flash{padding:var(--s3) var(--s4);border-radius:var(--r-btn);margin:0 0 var(--s4)}.flash.ok{background:var(--ok-bg);color:var(--ok-ink)}.flash.error{background:var(--risk-bg);color:var(--risk-ink)}
+.hint{color:var(--muted);font-size:var(--fs-s)}ul.plain{padding-left:var(--s5);margin:var(--s1) 0}
+.rate{display:flex;gap:var(--s2);margin:var(--s2) 0}.rate label{flex:1;position:relative;margin:0}
+.rate input{position:absolute;opacity:0;pointer-events:none}
+.rate span{display:flex;align-items:center;justify-content:center;min-height:var(--tap);border:1px solid var(--line-strong);border-radius:var(--r-btn);font-weight:600;cursor:pointer}
+.rate input:checked+span{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}.rate input:focus-visible+span{box-shadow:var(--focus)}
+#log p{margin:var(--s2) 0;padding:var(--s2) var(--s3);border-radius:var(--r-btn)}#log p.agent{background:var(--accent-soft)}#log p.mentor{background:var(--surface-2)}
+footer{margin-top:var(--s6);border-top:1px solid var(--line);padding-top:var(--s4);font-size:var(--fs-s);color:var(--muted)}
 [hidden]{display:none!important}
 `;
 
@@ -52,7 +70,7 @@ function layout(ctx: Ctx, title: string, body: string, opts: { script?: boolean;
   return `<!doctype html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex"><title>${esc(title)}</title><style nonce="${esc(ctx.nonce)}">${CSS}</style></head>
-<body><main><header class="brand">Routes</header>
+<body><main><header class="brand"><i aria-hidden="true">R</i>Routes</header>
 ${ctx.flash ? `<div class="flash ${ctx.flash.kind}" role="status">${esc(ctx.flash.text)}</div>` : ""}
 ${body}
 ${footer}
@@ -259,10 +277,10 @@ export function pageAccepted(ctx: Ctx, v: AcceptedView): string {
 export function pageFeedback(ctx: Ctx, back: string, given: boolean): string {
   const body = given
     ? `<h1>Gracias</h1><section><p>Gracias por contarnos qué tal fue la charla.</p></section>`
-    : `<h1>¿Qué tal fue la charla?</h1><form method="post" action="${esc(ctx.base)}/feedback"><fieldset><legend>Tres preguntas</legend>
-<p>¿Cómo fue? (1 = mal, 5 = muy bien)</p><p>${[1, 2, 3, 4, 5].map((n) => `<label class="inline"><input type="radio" name="rating" value="${n}" required> ${n}</label>`).join("")}</p>
+    : `<h1>¿Qué tal fue la charla?</h1><form method="post" action="${esc(ctx.base)}/feedback"><fieldset>
+<p>¿Cómo fue? (1 = mal, 5 = muy bien)</p><div class="rate">${[1, 2, 3, 4, 5].map((n) => `<label><input type="radio" name="rating" value="${n}" required><span>${n}</span></label>`).join("")}</div>
 <label>¿Qué te llevas? (una línea, opcional)<input type="text" name="learned" maxlength="200"></label>
-<p>¿Os veríais otra vez?</p><p><label class="inline"><input type="radio" name="secondTalk" value="yes" required> Sí</label><label class="inline"><input type="radio" name="secondTalk" value="no"> No</label></p>
+<p>¿Os veríais otra vez?</p><div class="rate"><label><input type="radio" name="secondTalk" value="yes" required><span>Sí</span></label><label><input type="radio" name="secondTalk" value="no"><span>No</span></label></div>
 <p><button type="submit">Enviar</button></p></fieldset></form>`;
   return layout(ctx, "Routes: después de la charla", `${body}<p><a class="button secondary" href="${esc(back)}">Volver a la charla</a></p>`);
 }
