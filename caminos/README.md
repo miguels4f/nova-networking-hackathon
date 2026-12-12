@@ -117,6 +117,8 @@ sign-in is asked only in that tab (same session as `/`); the other tabs stay a f
 mentor, at most 5, nothing is sent). Saved requests show in My requests and in Messages. The tab
 exists only when served by caminos: the standalone `Comillas.html` / `Demo.html` exports leave it out.
 It has text and the browser's microphone; the ElevenLabs natural voice is only on `/`.
+`GET /api/config` returns `{ googleClientId, demo }`: `demo` is true without `GOOGLE_CLIENT_ID` or with
+`ALLOW_DEMO=1`; both pages offer demo sign-in (also as the fallback when Google fails to load) only then.
 
 ## The mentor pool contract (for Drakit0's pool)
 

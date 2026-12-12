@@ -9,6 +9,8 @@ const routesAvailable =
   /^https?:$/.test(location.protocol) &&
   location.pathname.startsWith('/comunidad')
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition
+// randomUUID is missing outside secure contexts (http://<LAN IP> on a phone): never let it break the app.
+const rtUuid = () => crypto.randomUUID?.() ?? Math.random().toString(36).slice(2) + Date.now().toString(36)
 const rtStore = {
   get: (k) => {
     try {
@@ -37,7 +39,7 @@ const rt = {
   config: null,
   gisFailed: false,
   note: '',
-  sessionId: crypto.randomUUID(),
+  sessionId: rtUuid(),
   history: [], // interview turns {role: agent|seeker, text}
   guide: [], // questions after the interview {role: user|guide, text}
   log: [], // what the chat shows: bubbles and rich blocks
@@ -261,7 +263,7 @@ function rtSignOut(note = '') {
   rtStopListening()
   if (window.google?.accounts?.id) google.accounts.id.disableAutoSelect()
   rtStore.set('caminos.auth', null)
-  Object.assign(rt, { auth: null, phase: 'signin', loaded: false, note, log: [], history: [], guide: [], routes: [], requests: [], started: false, busy: false, ending: false, text: '', sessionId: crypto.randomUUID() })
+  Object.assign(rt, { auth: null, phase: 'signin', loaded: false, note, log: [], history: [], guide: [], routes: [], requests: [], started: false, busy: false, ending: false, text: '', sessionId: rtUuid() })
   paintRoutes()
 }
 async function rtEnter() {
@@ -467,12 +469,15 @@ function routesSubmit(form, data) {
 async function rtConfirm(id) {
   const entry = rt.mentors[id]
   const d = rt.drafts[id]
-  if (!entry || !d?.subject) return
+  if (!entry || !d?.subject || rt.confirming) return
+  rt.confirming = true
   try {
     const r = await rtPost('/api/request', { intake: rt.intake, destination: entry.dest.destination, bridge: entry.dest.bridge?.title, mentorId: id, reasons: entry.m.reasons, question: d.question })
     rt.requests = r.requests
   } catch (e) {
     return notify('Could not save the request: ' + e.message)
+  } finally {
+    rt.confirming = false
   }
   sheet.close()
   notify('Intro saved to My requests · Demo')
@@ -507,7 +512,7 @@ function routesAction(act, id) {
       return true
     case 'rAgain':
       rtStopListening()
-      Object.assign(rt, { sessionId: crypto.randomUUID(), history: [], guide: [], log: [], routes: [], terms: [], phase: 'interview', started: false, ending: false, text: '' })
+      Object.assign(rt, { sessionId: rtUuid(), history: [], guide: [], log: [], routes: [], terms: [], phase: 'interview', started: false, ending: false, text: '' })
       rtEnter()
       return true
     case 'rRoute':
