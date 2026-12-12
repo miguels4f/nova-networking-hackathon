@@ -58,6 +58,15 @@ export const SECTORS = [
 ] as const;
 export type Sector = (typeof SECTORS)[number];
 
+/** Seniority per stage: the kit's respuestas.seniority scale, lowest first. */
+export const SENIORITY = ["Junior", "Intermedio", "Senior", "Mánager", "Director/a", "C-level"] as const;
+export type Seniority = (typeof SENIORITY)[number];
+
+const plain = (t: string) => t.normalize("NFD").replace(/\p{M}/gu, "").trim().toLowerCase();
+
+/** A seniority from the scale, whatever the case or accents ("manager" -> "Mánager"); undefined if it is not one. */
+export const asSeniority = (v: unknown): Seniority | undefined => (typeof v === "string" ? SENIORITY.find((s) => plain(s) === plain(v)) : undefined);
+
 /** Onboarding question 1: help types (kit P22 minus "Mentoría en mi campo", which all 200 ticked). */
 export const HELP_TYPES = [
   "Preparar entrevistas",
@@ -95,6 +104,7 @@ export type ImportStage = {
   title: string;
   area?: string; // a kit area when the source has one; otherwise normalize.ts fills it
   sector?: string;
+  seniority?: string; // one of SENIORITY when the source says it; otherwise normalize.ts infers it from the title
   company?: string;
   companyKind?: string;
   city?: string;
@@ -150,7 +160,6 @@ export type Mapping = {
       | "key"
       | "name"
       | "email"
-      | "phone"
       | "city"
       | "degree"
       | "university"
@@ -160,6 +169,7 @@ export type Mapping = {
       | "currentCompanyKind"
       | "currentArea"
       | "currentFrom"
+      | "currentSeniority"
       | "topic"
       | "stagesJson"
       | "linkKit",
@@ -206,6 +216,7 @@ export type StageRow = {
   role_family: string | null;
   area: string | null;
   sector: string | null;
+  seniority: string | null;
   company: string | null;
   company_kind: string | null;
   city: string | null;
@@ -215,6 +226,8 @@ export type StageRow = {
 };
 
 export type Channel = "web_text" | "web_voice" | "phone";
+/** A channel the agent can call a mentor on (a booked completion call). */
+export type CallChannel = "web_voice" | "phone";
 export type RequestStatus = "sent" | "accepted" | "declined" | "expired";
 export type OptOutOrigin = "stop_link" | "request" | "complaint" | "manual";
 

@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { POOL_DIR } from "../db";
 import { toYm } from "./dates";
-import type { ImportRow, ImportStage, Mapping } from "../types";
+import { asSeniority, type ImportRow, type ImportStage, type Mapping } from "../types";
 
 // Community exports: any CSV or JSON array, described by a mapping file in pool/mappings/. Excel:
 // save as CSV first.
@@ -132,7 +132,7 @@ function recordToRow(mapping: Mapping, rec: Record_, cell: (col: keyof Mapping["
     linkTo: link ? { source: "kit", sourceKey: link } : undefined,
     name: cell("name") || undefined,
     emails: split(cell("email")),
-    phones: split(cell("phone")),
+    // No phones from lists (DECISIONS.md): the only phone is the one a mentor gives when booking.
     city: cell("city") || c.city || undefined,
     languages: c.languages,
     education: degree
@@ -146,6 +146,7 @@ function recordToRow(mapping: Mapping, rec: Record_, cell: (col: keyof Mapping["
           companyKind: cell("currentCompanyKind") || undefined,
           area: cell("currentArea") || undefined,
           from: toYm(cell("currentFrom")),
+          seniority: asSeniority(cell("currentSeniority")),
           current: true,
           to: null,
         }

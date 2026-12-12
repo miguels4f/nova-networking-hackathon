@@ -8,7 +8,6 @@
     "key": "id",
     "name": "nombre",
     "email": "email",
-    "phone": "telefono",
     "city": "ciudad",
     "degree": "titulacion",
     "currentTitle": "puesto_actual",

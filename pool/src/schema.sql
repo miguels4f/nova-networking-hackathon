@@ -56,6 +56,7 @@ CREATE TABLE IF NOT EXISTS stage (
   role_family TEXT,                     -- canonical role (normalize.ts)
   area TEXT,                            -- one of the kit's 15 areas: caminos compares this
   sector TEXT,                          -- finer tag from SECTORS (normalize.ts)
+  seniority TEXT,                       -- one of SENIORITY; source value (kit: current job only) or inferred from the title
   company TEXT,                         -- company name if the source has it; never sent to Claude
   company_kind TEXT,                    -- what the company is
   city TEXT,
@@ -101,7 +102,9 @@ CREATE TABLE IF NOT EXISTS enrichment (
   missing TEXT NOT NULL,                -- JSON array of the fields missing when it started
   transcript TEXT NOT NULL DEFAULT '[]',-- JSON array of {role: 'agent'|'mentor', text}
   started_at TEXT NOT NULL,
-  finished_at TEXT
+  finished_at TEXT,
+  scheduled_for TEXT,                   -- booked call time, ISO 8601 with offset; NULL = not a booked call (booking.ts)
+  booked_at TEXT                        -- when the mentor booked it
 );
 
 -- Opt-out list. Keyed hash so it survives deleting the person and matches across sources.
@@ -129,7 +132,8 @@ CREATE TABLE IF NOT EXISTS event (
   id INTEGER PRIMARY KEY,
   type TEXT NOT NULL,                   -- imported, skipped_opted_out, normalised, enrichment_started,
                                         -- enriched, confirmed, opted_out, request_sent, accepted,
-                                        -- declined, expired, meeting_held, role_switch
+                                        -- declined, expired, meeting_held, role_switch, call_booked,
+                                        -- call_rebooked, call_cancelled (booking.ts)
   person_id TEXT,
   community_id TEXT,
   data TEXT,                            -- JSON, never names or contacts

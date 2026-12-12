@@ -14,6 +14,7 @@ export * from "./completeness";
 export * from "./mentors";
 export * from "./onboarding";
 export * from "./enrich";
+export * from "./booking";
 export * from "./requests";
 export * from "./report";
 export * from "./mock";

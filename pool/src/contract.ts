@@ -29,6 +29,6 @@ export type Mentor = {
   optedOut?: boolean; // asked not to receive more requests
 };
 
-/** What the pool exports: a Mentor whose stages also carry the finer sector tag. */
-export type PoolStage = Stage & { sector?: string };
+/** What the pool exports: a Mentor whose stages also carry the finer sector tag and the seniority. */
+export type PoolStage = Stage & { sector?: string; seniority?: string };
 export type PoolMentor = Omit<Mentor, "stages"> & { stages: PoolStage[] };

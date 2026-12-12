@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { REPO_ROOT } from "../db";
-import { KIT_UNIVERSAL_HELP, type ImportRow, type ImportStage } from "../types";
+import { KIT_UNIVERSAL_HELP, asSeniority, type ImportRow, type ImportStage } from "../types";
 
 // Adapter: the organisers' kit (200 synthetic survey respondents) -> ImportRow[]. The kit is
 // git-ignored: unzip resources/kit_hackathon_networking.zip into data/ (see data/README.md).
@@ -38,6 +38,19 @@ function kitStage(st: Rec): ImportStage {
   };
 }
 
+/**
+ * The kit gives seniority only for the current role (respuestas.seniority): it goes on the
+ * latest-starting current stage (25 people hold two jobs at once), past stages stay unknown.
+ */
+function withSeniority(stages: ImportStage[], seniority: string | undefined): ImportStage[] {
+  if (!seniority) return stages;
+  let latest = -1;
+  stages.forEach((st, i) => {
+    if (st.current && (latest < 0 || (st.from ?? "") >= (stages[latest].from ?? ""))) latest = i;
+  });
+  return stages.map((st, i) => (i === latest ? { ...st, seniority } : st));
+}
+
 const list = (v: unknown) =>
   s(v)
     .split(";")
@@ -63,7 +76,10 @@ export function kitRows(dir: string = KIT_DIR): ImportRow[] {
       .map((d) => d.trim())
       .filter(Boolean)
       .map((degree) => ({ degree })),
-    stages: (byPerson.get(s(a.id)) ?? []).sort((x, y) => Number(x.orden) - Number(y.orden)).map(kitStage),
+    stages: withSeniority(
+      (byPerson.get(s(a.id)) ?? []).sort((x, y) => Number(x.orden) - Number(y.orden)).map(kitStage),
+      asSeniority(a.seniority),
+    ),
     mentor: {
       helpTypes: list(a.p22_puede_ayudar).filter((h) => h !== KIT_UNIVERSAL_HELP),
       topic: s(a.p22_tema_mentoria) || undefined,

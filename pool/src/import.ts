@@ -3,7 +3,7 @@ import { all, get, logEvent, now, parseJsonArray, run, tx, type Db } from "./db"
 import { scrubCompany } from "./guard";
 import { isSuppressed, normEmail, personOptedOut } from "./suppression";
 import { toYm } from "./sources/dates";
-import { AREAS, type CommunityDef, type ImportCounts, type ImportRow, type ImportStage } from "./types";
+import { AREAS, asSeniority, type CommunityDef, type ImportCounts, type ImportRow, type ImportStage } from "./types";
 
 // Import: ImportRow[] -> the store. One transaction per call. Records merge only on a hard key
 // (same source key, an explicit link, the same normalised email or phone), never on name.
@@ -16,6 +16,19 @@ export function normPhone(phone: string): string | null {
   if (digits.length < 7 || digits.length > 15) return null;
   if (s.startsWith("+")) return `+${digits}`;
   return digits.length === 9 ? `+34${digits}` : `+${digits}`;
+}
+
+/**
+ * The stricter reading for a number a mentor gives us to call: '+' or '00' then 8 to 15 digits, or
+ * exactly 9 Spanish digits starting with 6, 7, 8 or 9 (read as +34). Only spaces, dots, dashes and
+ * brackets are separators: any other character (an extension, letters) rejects the number instead
+ * of being folded into it. Null if it is not a phone we can call.
+ */
+export function normCallPhone(phone: string): string | null {
+  const s = phone.trim().replace(/[\s().-]/g, "");
+  if (/^(\+|00)\d{8,15}$/.test(s)) return `+${s.replace(/^(\+|00)/, "")}`;
+  if (/^[6-9]\d{8}$/.test(s)) return `+34${s}`;
+  return null;
 }
 
 const isEmail = (s: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s);
@@ -208,8 +221,7 @@ function writeEducation(db: Db, personId: string, row: ImportRow): void {
   }
 }
 
-type StagePrev = Pick<StageRowLite, "ord" | "title" | "area" | "sector" | "role_family">;
-type StageRowLite = { ord: number; title: string; area: string | null; sector: string | null; role_family: string | null };
+type StagePrev = { ord: number; title: string; area: string | null; sector: string | null; seniority: string | null; role_family: string | null };
 
 /** The stages a row carries: its full trajectory, or just the current job. */
 function rowStages(row: ImportRow): ImportStage[] {
@@ -218,12 +230,12 @@ function rowStages(row: ImportRow): ImportStage[] {
   return [];
 }
 
-/** Replace this source's stages; area, sector and role survive when ord and title are unchanged. */
+/** Replace this source's stages; area, sector, seniority and role survive when ord and title are unchanged. */
 function writeStages(db: Db, personId: string, row: ImportRow): void {
   const stages = rowStages(row).filter((s) => s.title?.trim());
   if (!stages.length) return;
   const prev = new Map(
-    all<StagePrev>(db, "SELECT ord, title, area, sector, role_family FROM stage WHERE person_id = ? AND source = ?", personId, row.source).map((r) => [r.ord, r]),
+    all<StagePrev>(db, "SELECT ord, title, area, sector, seniority, role_family FROM stage WHERE person_id = ? AND source = ?", personId, row.source).map((r) => [r.ord, r]),
   );
   run(db, "DELETE FROM stage WHERE person_id = ? AND source = ?", personId, row.source);
   stages.forEach((s, i) => {
@@ -236,8 +248,8 @@ function writeStages(db: Db, personId: string, row: ImportRow): void {
     const area = isArea(s.area) ? s.area : same && isArea(old?.area) ? old.area : (s.area ?? null);
     run(
       db,
-      `INSERT INTO stage (person_id, source, ord, title, role_family, area, sector, company, company_kind, city, from_ym, to_ym, is_current)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO stage (person_id, source, ord, title, role_family, area, sector, seniority, company, company_kind, city, from_ym, to_ym, is_current)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       personId,
       row.source,
       ord,
@@ -245,6 +257,7 @@ function writeStages(db: Db, personId: string, row: ImportRow): void {
       same ? (old?.role_family ?? null) : null,
       area,
       s.sector ?? (same ? (old?.sector ?? null) : null),
+      asSeniority(s.seniority) ?? (same ? (old?.seniority ?? null) : null),
       s.company || null,
       s.companyKind || null,
       s.city || null,

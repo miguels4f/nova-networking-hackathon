@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { DATA_DIR, all, get, logEvent, now, run, tx, type Db } from "./db";
+import { DATA_DIR, all, clock, get, logEvent, now, run, tx, type Db } from "./db";
 import type { OptOutOrigin } from "./types";
 
 // Opt-out is global: an HMAC of the normalised email, so the list survives deleting the person and
@@ -43,6 +43,15 @@ export function personOptedOut(db: Db, personId: string): boolean {
   return personEmails(db, personId).some((e) => isSuppressed(db, e));
 }
 
+/** A mentor who opts out is not called: their open booked calls (enrichment with a booked time) are abandoned. */
+function cancelBookedCalls(db: Db, personId: string): void {
+  const open = all<{ id: number }>(db, "SELECT id FROM enrichment WHERE person_id = ? AND status = 'open' AND scheduled_for IS NOT NULL", personId);
+  for (const { id } of open) {
+    run(db, "UPDATE enrichment SET status = 'abandoned', finished_at = ? WHERE id = ?", clock().toISOString(), id);
+    logEvent(db, "call_cancelled", { personId, data: { enrichmentId: id, reason: "opted_out" } });
+  }
+}
+
 /** Add to the opt-out list. By email, or by person (all their emails). Returns the hashes added. */
 export function optOut(db: Db, who: { email?: string; personId?: string }, origin: OptOutOrigin): number {
   return tx(db, () => {
@@ -67,6 +76,7 @@ export function optOut(db: Db, who: { email?: string; personId?: string }, origi
       );
     }
     logEvent(db, "opted_out", { personId, data: { origin } });
+    if (personId) cancelBookedCalls(db, personId);
     return hashes.length;
   });
 }

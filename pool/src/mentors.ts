@@ -62,6 +62,7 @@ function exportStages(db: Db, personId: string, personCity: string): PoolStage[]
       title: s.title,
       area: s.area ?? "",
       ...(s.sector ? { sector: s.sector } : {}),
+      ...(s.seniority ? { seniority: s.seniority } : {}),
       companyKind: s.company_kind ?? "",
       city: s.city ?? personCity,
       from: s.from_ym ?? "",

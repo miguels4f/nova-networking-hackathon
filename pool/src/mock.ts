@@ -16,7 +16,7 @@ const INDUSTRIAL = "Grado en Ingeniería en Tecnologías Industriales";
 
 const ALUMNI_HEADER = ["id_alumni", "kit_id", "nombre", "email", "ciudad", "titulacion", "promocion", "puesto_actual", "tipo_empresa", "area_actual", "desde", "trayectoria"];
 const COLEGIO_HEADER = ["num_colegiado", "nombre", "email", "especialidad", "alta"];
-const TEAM_HEADER = ["id", "nombre", "email", "telefono", "ciudad", "titulacion", "puesto_actual", "tipo_empresa", "area_actual", "desde", "trayectoria"];
+const TEAM_HEADER = ["id", "nombre", "email", "ciudad", "titulacion", "puesto_actual", "tipo_empresa", "area_actual", "desde", "trayectoria"];
 
 /** Small seeded PRNG (mulberry32): the same seed always writes the same files. */
 function prng(seed: number) {

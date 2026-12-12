@@ -138,14 +138,14 @@ describe("level C enrichment with Claude (mocked)", () => {
   it("a card without the answers leaves level B", async () => {
     const { db, id } = levelC();
     hasKey.mockReturnValue(true);
-    const e = startEnrichment(db, id, "phone");
+    const e = startEnrichment(db, id, "web_text");
     confirmEnrichment(db, e, { ...card, stages: card.stages.slice(1), helpTypes: [], topic: "", callsPerMonth: null, audience: [] });
     expect(completeness(db, id)).toMatchObject({ level: "B", matchable: true });
   });
 
   it("drops values outside the allowed choices and months that are not YYYY-MM", () => {
     const { db, id } = levelC();
-    const e = startEnrichment(db, id, "web_voice");
+    const e = startEnrichment(db, id, "web_text");
     confirmEnrichment(db, e, { ...card, stages: [{ ...card.stages[1], from: "marzo 2022" }], helpTypes: ["Cantar"], topic: "", callsPerMonth: 4, audience: ["nobody"] });
     expect(completeness(db, id).missing).toEqual(expect.arrayContaining(["job_dates", "help", "calls_per_month", "audience"]));
   });

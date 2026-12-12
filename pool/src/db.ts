@@ -18,14 +18,43 @@ export function openDb(file: string = process.env.POOL_DB ?? path.join(DATA_DIR,
   if (file !== ":memory:") fs.mkdirSync(path.dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
   db.exec(fs.readFileSync(path.join(here, "schema.sql"), "utf8"));
+  migrate(db);
   return db;
+}
+
+/** Add a column to a table that already exists in an older store (CREATE TABLE IF NOT EXISTS skips it). */
+function addColumn(db: Db, table: string, column: string, type: string): void {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all() as unknown as { name: string }[];
+  if (!cols.some((c) => c.name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+}
+
+/** Columns and indexes added after the first release. Never drops anything. Indexes live here, not in schema.sql, because an old store has no column yet when schema.sql runs. */
+function migrate(db: Db): void {
+  addColumn(db, "stage", "seniority", "TEXT");
+  addColumn(db, "enrichment", "scheduled_for", "TEXT");
+  addColumn(db, "enrichment", "booked_at", "TEXT");
+  db.exec("CREATE INDEX IF NOT EXISTS stage_seniority ON stage(seniority)");
+  db.exec("CREATE INDEX IF NOT EXISTS enrichment_due ON enrichment(status, scheduled_for)");
 }
 
 /** Today as YYYY-MM-DD. POOL_NOW pins it (tests, demos). */
 export function now(): string {
   const pinned = process.env.POOL_NOW;
   if (pinned && /^\d{4}-\d{2}-\d{2}$/.test(pinned)) return pinned;
-  return new Date().toISOString().slice(0, 10);
+  return clock().toISOString().slice(0, 10);
+}
+
+/**
+ * The current instant. POOL_NOW pins it: a full ISO time with offset ("2026-12-14T08:55:00+01:00") or
+ * a date (midnight UTC of that day). Used for booked calls, which need the time of day.
+ */
+export function clock(): Date {
+  const pinned = process.env.POOL_NOW;
+  if (pinned) {
+    const t = /^\d{4}-\d{2}-\d{2}$/.test(pinned) ? Date.parse(`${pinned}T00:00:00Z`) : Date.parse(pinned);
+    if (!Number.isNaN(t)) return new Date(t);
+  }
+  return new Date();
 }
 
 /** The date n days before today, YYYY-MM-DD. */

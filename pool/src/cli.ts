@@ -5,6 +5,7 @@ import { hasKey } from "./claude";
 import { importRows } from "./import";
 import { generateMock } from "./mock";
 import { normalizeStore } from "./normalize";
+import { callCounts, dueCalls } from "./booking";
 import { poolMentors } from "./mentors";
 import { poolStatus } from "./report";
 import { kitExists, kitRows } from "./sources/kit";
@@ -13,7 +14,7 @@ import { availableMappings, readMapping } from "./sources/table";
 import { optOut } from "./suppression";
 import type { CommunityDef } from "./types";
 
-// pool CLI: mock | ingest | status | mentors [n] | optout <email>. It prints counts and ids only:
+// pool CLI: mock | ingest | status | calls | mentors [n] | optout <email>. It prints counts and ids only:
 // never a name, an email or a phone number.
 
 /** .env.local at the repo root or in pool/ (git-ignored); variables already set win. */
@@ -31,6 +32,8 @@ function printStatus(db: Db): void {
   console.log(line("by level", s.byLevel));
   console.log(line("missing", s.missing));
   console.log(`matchable: ${s.matchable}, contactable: ${s.contactable}, opted out: ${s.optedOut}`);
+  const calls = callCounts(db);
+  console.log(`calls booked: ${calls.booked}, due now: ${calls.due}`);
   console.log(line("communities (members)", Object.fromEntries(s.communities.map((c) => [c.id, `${c.members} (matchable ${c.matchable})`]))));
 }
 
@@ -66,6 +69,13 @@ function printMentors(db: Db, n: number): void {
   }
 }
 
+/** Booked completion calls the dialer should start now: counts and ids only, never a phone. */
+function printCalls(db: Db): void {
+  const due = dueCalls(db);
+  console.log(`calls due now: ${due.length}`);
+  for (const c of due) console.log(`enrichment ${c.enrichmentId} person ${c.personId} ${c.channel} booked for ${c.scheduledFor}`);
+}
+
 async function main(): Promise<void> {
   loadEnv();
   const [cmd, arg] = process.argv.slice(2);
@@ -77,10 +87,11 @@ async function main(): Promise<void> {
   const db = openDb();
   if (cmd === "ingest") await ingest(db);
   else if (cmd === "status") printStatus(db);
+  else if (cmd === "calls") printCalls(db);
   else if (cmd === "mentors") printMentors(db, Number(arg) || 10);
   else if (cmd === "optout" && arg) console.log(`opted out: ${optOut(db, { email: arg }, "manual")} hash(es) added`);
   else {
-    console.log("usage: cli.ts mock | ingest | status | mentors [n] | optout <email>");
+    console.log("usage: cli.ts mock | ingest | status | calls | mentors [n] | optout <email>");
     process.exitCode = 1;
   }
 }

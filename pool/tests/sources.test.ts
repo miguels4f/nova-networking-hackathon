@@ -82,7 +82,8 @@ describe("nova (provisional shape)", () => {
     const rows = novaRows(dir);
     expect(rows).toHaveLength(2);
     const [a, b] = rows;
-    expect(a).toMatchObject({ source: "nova", sourceKey: "n1", legalBasis: "legitimate_interest", city: "Madrid", emails: [], phones: [] });
+    expect(a).toMatchObject({ source: "nova", sourceKey: "n1", legalBasis: "legitimate_interest", city: "Madrid", emails: [] });
+    expect(a.phones).toBeUndefined(); // no phones from lists, Nova included
     expect(a.stages!.map((s) => [s.title, s.from, s.to])).toEqual([["Consultant", "2019-09", "2023-03"], ["Forward Deployed Engineer", "2023-04", null]]);
     expect(a.stages![0].companyKind).toBe("Consulting");
     expect(a.education).toEqual([{ degree: "BSc, Aerospace", university: "Uni", endYear: 2019 }]);

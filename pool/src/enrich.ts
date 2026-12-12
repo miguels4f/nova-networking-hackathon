@@ -1,11 +1,11 @@
 import { chatTurn, askJson, hasKey, type ChatMessage } from "./claude";
 import { redactContact, scrubCompany } from "./guard";
-import { all, get, logEvent, now, parseJsonArray, run, tx, type Db } from "./db";
+import { all, clock, get, logEvent, now, parseJsonArray, run, tx, type Db } from "./db";
 import { chooseStages, completeness } from "./completeness";
 import { importRows, linkToPerson } from "./import";
 import { educationEntries } from "./mentors";
 import { personOptedOut } from "./suppression";
-import { AUDIENCES, CALLS_PER_MONTH, HELP_TYPES, type Channel, type DraftCard, type ImportStage, type MissingField } from "./types";
+import { AUDIENCES, CALLS_PER_MONTH, HELP_TYPES, type CallChannel, type Channel, type DraftCard, type ImportStage, type MissingField } from "./types";
 
 // Level C: a short conversation with the agent (text or voice), asking ONLY for what is missing
 // (the mentor-facing matching gaps and the three onboarding answers). Then Claude turns the
@@ -17,7 +17,7 @@ import { AUDIENCES, CALLS_PER_MONTH, HELP_TYPES, type Channel, type DraftCard, t
 const ASKED: MissingField[] = ["education", "current_job", "job_dates", "city", "help", "calls_per_month", "audience"];
 
 type Turn = { role: "agent" | "mentor"; text: string };
-type EnrichmentRow = { id: number; person_id: string; status: string; missing: string; transcript: string };
+type EnrichmentRow = { id: number; person_id: string; channel: Channel; status: string; missing: string; transcript: string; scheduled_for: string | null };
 
 const ITEM_TEXT: Record<string, string> = {
   education: "estudios (titulación)",
@@ -60,18 +60,51 @@ Cuando tengas todo lo que faltaba, cierra con un resumen breve de lo que has ent
 
 const END = "[FIN]";
 
-function load(db: Db, id: number): EnrichmentRow {
-  const e = get<EnrichmentRow>(db, "SELECT id, person_id, status, missing, transcript FROM enrichment WHERE id = ?", id);
+/** A booked call may start at most this long before its time. */
+export const CALL_EARLY_MS = 10 * 60_000;
+
+/** ... and at most this long after it: a call is never made hours or days late. */
+export const CALL_LATE_MS = 30 * 60_000;
+
+/** The rule: no call without a booked time. Throws 'not_booked', 'too_early' or 'too_late'. */
+export function checkCallTime(scheduledFor: string | null, at: Date): void {
+  const t = scheduledFor ? Date.parse(scheduledFor) : NaN;
+  if (Number.isNaN(t)) throw new Error("not_booked");
+  if (t - at.getTime() > CALL_EARLY_MS) throw new Error("too_early");
+  if (at.getTime() - t > CALL_LATE_MS) throw new Error("too_late");
+}
+
+/** The channels that are a call: they need a booked time. */
+export const isCallChannel = (c: Channel): c is CallChannel => c === "phone" || c === "web_voice";
+
+export function loadEnrichment(db: Db, id: number): EnrichmentRow {
+  const e = get<EnrichmentRow>(db, "SELECT id, person_id, channel, status, missing, transcript, scheduled_for FROM enrichment WHERE id = ?", id);
   if (!e) throw new Error(`Unknown enrichment ${id}`);
   return e;
 }
 
-export function startEnrichment(db: Db, personId: string, channel: Channel): number {
-  if (personOptedOut(db, personId)) throw new Error("This person has opted out");
+/** Insert an open enrichment with what is missing now; `booking` makes it a booked call (booking.ts). No event. */
+export function createEnrichment(db: Db, personId: string, channel: Channel, booking?: { scheduledFor: string; bookedAt: string }): { id: number; missing: MissingField[] } {
   const missing = completeness(db, personId).missing.filter((m) => ASKED.includes(m));
+  run(
+    db,
+    "INSERT INTO enrichment (person_id, channel, status, missing, started_at, scheduled_for, booked_at) VALUES (?, ?, 'open', ?, ?, ?, ?)",
+    personId,
+    channel,
+    JSON.stringify(missing),
+    now(),
+    booking?.scheduledFor ?? null,
+    booking?.bookedAt ?? null,
+  );
+  return { id: get<{ id: number }>(db, "SELECT last_insert_rowid() AS id")!.id, missing };
+}
+
+/** The browser text flow: starts at once. A call (phone, web_voice) needs a booked time and goes through booking.ts instead. */
+export function startEnrichment(db: Db, personId: string, channel: Exclude<Channel, CallChannel>): number {
+  if (isCallChannel(channel)) throw new Error("not_booked");
+  if (personOptedOut(db, personId)) throw new Error("This person has opted out");
   return tx(db, () => {
-    run(db, "INSERT INTO enrichment (person_id, channel, status, missing, started_at) VALUES (?, ?, 'open', ?, ?)", personId, channel, JSON.stringify(missing), now());
-    const id = get<{ id: number }>(db, "SELECT last_insert_rowid() AS id")!.id;
+    const { id, missing } = createEnrichment(db, personId, channel);
     logEvent(db, "enrichment_started", { personId, data: { enrichmentId: id, missing, channel } });
     return id;
   });
@@ -109,11 +142,16 @@ function fixedReply(missing: string[], agentTurns: number): { message: string; d
   return { message: agentTurns === 0 ? `${FIXED_INTRO} ${q}` : q, done: false };
 }
 
-/** Add the mentor's text (if any) and return the agent's next message. */
-export async function enrichTurn(db: Db, enrichmentId: number, mentorText?: string): Promise<{ message: string; done: boolean }> {
-  const e = load(db, enrichmentId);
+/**
+ * Add the mentor's text (if any) and return the agent's next message. A call (phone or
+ * web_voice, or any enrichment with a booked time) cannot start without a booked time, before it or
+ * long after it: with an empty transcript this throws 'not_booked', 'too_early' or 'too_late'. `at` is for tests.
+ */
+export async function enrichTurn(db: Db, enrichmentId: number, mentorText?: string, at: Date = clock()): Promise<{ message: string; done: boolean }> {
+  const e = loadEnrichment(db, enrichmentId);
   if (e.status !== "open") throw new Error("This conversation is closed");
   const turns = JSON.parse(e.transcript) as Turn[];
+  if ((e.scheduled_for || isCallChannel(e.channel)) && !turns.length) checkCallTime(e.scheduled_for, at);
   if (!mentorText?.trim() && turns.length && turns[turns.length - 1].role === "agent") {
     return { message: turns[turns.length - 1].text, done: turns[turns.length - 1].text === FIXED_CLOSING };
   }
@@ -197,7 +235,7 @@ function cleanCard(c: DraftCard): DraftCard {
 /** The conversation as a draft card for the mentor to confirm. Needs a key. */
 export async function finishEnrichment(db: Db, enrichmentId: number): Promise<DraftCard> {
   if (!hasKey()) throw new Error("Turning the conversation into a card needs ANTHROPIC_API_KEY");
-  const e = load(db, enrichmentId);
+  const e = loadEnrichment(db, enrichmentId);
   const turns = (JSON.parse(e.transcript) as Turn[]).map((t) => ({ role: t.role, text: t.role === "mentor" ? redactContact(t.text) : t.text }));
   const card = await askJson<DraftCard>("talk", EXTRACT_SYSTEM, { known: known(db, e.person_id), missing: parseJsonArray(e.missing), transcript: turns }, cardSchema);
   return cleanCard(card);
@@ -216,7 +254,7 @@ function knownTags(db: Db, personId: string, title: string): { area?: string; se
 
 /** The mentor confirmed (or edited) the card: it becomes their own answers, with consent. */
 export function confirmEnrichment(db: Db, enrichmentId: number, card: DraftCard): void {
-  const e = load(db, enrichmentId);
+  const e = loadEnrichment(db, enrichmentId);
   if (e.status !== "open") throw new Error("This conversation is closed");
   if (personOptedOut(db, e.person_id)) throw new Error("This person has opted out");
   const c = cleanCard(card);

@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { DATA_DIR } from "../db";
 import { toYm } from "./dates";
-import type { CommunityDef, ImportEducation, ImportRow, ImportStage } from "../types";
+import { asSeniority, type CommunityDef, type ImportEducation, type ImportRow, type ImportStage } from "../types";
 
 // PROVISIONAL: the real shape of Nova Recruiter's MCP results is unknown (the MCP needs OAuth, so
 // the app does not call it live; results are saved as JSON in data/nova/). This reader is
@@ -67,6 +67,7 @@ function novaStage(e: Obj): ImportStage | null {
     company: pick(e, ["company", "company_name", "companyName"]) || undefined,
     companyKind: pick(e, ["industry", "company_industry", "company_description"]) || undefined,
     from,
+    seniority: asSeniority(pick(e, ["seniority", "level"])),
     to: current ? null : (toYm(endRaw, "end") ?? undefined),
     current,
   };
@@ -102,7 +103,7 @@ function novaCity(o: Obj): string | undefined {
   return undefined;
 }
 
-/** Emails and phones only when present: a revealed contact. */
+/** Emails only when present (a revealed contact). Phones are never imported from lists (DECISIONS.md). */
 function contacts(o: Obj, single: string[], many: string[], inner: string): string[] {
   const out: string[] = [];
   for (const k of [...single, ...many]) {
@@ -126,6 +127,10 @@ export function novaRow(o: Obj): ImportRow | null {
         .filter((s): s is ImportStage => !!s),
     ),
   );
+  // A profile-level seniority describes the current job.
+  const profileLevel = asSeniority(pick(o, ["seniority", "level"]));
+  const currentStage = stages.filter((s) => s.current).pop();
+  if (profileLevel && currentStage && !currentStage.seniority) currentStage.seniority = profileLevel;
   const education = toArray(firstValue(o, ["education", "educations"]))
     .filter(isObj)
     .map(novaEducation)
@@ -136,7 +141,6 @@ export function novaRow(o: Obj): ImportRow | null {
     legalBasis: "legitimate_interest",
     name: name || undefined,
     emails: contacts(o, ["email"], ["emails"], "email"),
-    phones: contacts(o, ["phone", "phone_number"], ["phones"], "number"),
     city: novaCity(o),
     education: education.length ? education : undefined,
     stages: stages.length ? stages : undefined,

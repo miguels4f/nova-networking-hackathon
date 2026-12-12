@@ -20,7 +20,7 @@ const mapping: Mapping = {
   file: "data/x.csv",
   legalBasis: "synthetic",
   membershipKind: "alumnus",
-  columns: { key: "id", name: "nombre", email: "email", phone: "telefono", city: "ciudad", degree: "titulo", year: "ano", currentTitle: "puesto", currentCompanyKind: "tipo", currentFrom: "desde", linkKit: "kit", stagesJson: "tray" },
+  columns: { key: "id", name: "nombre", email: "email", city: "ciudad", degree: "titulo", year: "ano", currentTitle: "puesto", currentCompanyKind: "tipo", currentFrom: "desde", linkKit: "kit", stagesJson: "tray" },
   constants: { university: "Universidad Ejemplo", languages: ["es"] },
 };
 
@@ -53,7 +53,7 @@ describe("mappingRows", () => {
     expect(counts).toEqual({ imported: 1, merged: 0, skippedOptedOut: 0, conflicts: 0, pendingLink: 1 }); // B links to a kit person who is not there yet
     const ana = get<{ id: string; city: string }>(db, "SELECT id, city FROM person WHERE name = 'Ana B.'")!;
     expect(all(db, "SELECT value FROM contact WHERE person_id = ? AND kind = 'email' ORDER BY value", ana.id)).toHaveLength(2);
-    expect(all<{ value: string }>(db, "SELECT value FROM contact WHERE kind = 'phone'")[0].value).toBe("+34600111222");
+    expect(all(db, "SELECT value FROM contact WHERE kind = 'phone'")).toHaveLength(0); // the telefono column is ignored: no phones from lists
     expect(get(db, "SELECT year FROM membership WHERE person_id = ?", ana.id)).toMatchObject({ year: 2015 });
     expect(get<{ n: number }>(db, "SELECT COUNT(*) AS n FROM stage WHERE person_id = ? AND is_current = 1", ana.id)!.n).toBe(1);
   });
