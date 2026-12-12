@@ -92,6 +92,8 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
     return { token: issueSession(account.seekerId), account };
   },
   "/api/auth/demo": async ({ demoId }) => {
+    // With Google sign-in configured, demo accounts would let anyone mint a session and spend credits.
+    if (googleClientId && process.env.ALLOW_DEMO !== "1") throw new Unauthorized("demo sign-in is off");
     const account = demoAccount(demoId);
     return { token: issueSession(account.seekerId), account };
   },
@@ -172,7 +174,8 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
     if (hasKey) {
       try {
         const answer = await askGuide(question.trim(), history, context);
-        if (f) await putSeeker(recordAside(f, sessionId, question.trim(), answer));
+        // Re-read: an interview turn may have been saved while Claude was answering.
+        if (f) await putSeeker(recordAside(await getSeeker(f.id), sessionId, question.trim(), answer));
         return { answer, mode: "claude" };
       } catch (err) {
         console.warn(`[caminos] guide via Claude failed, using the glossary: ${(err as Error).message}`);
@@ -266,7 +269,7 @@ http
       if (err instanceof Unauthorized) return send(res, 401, { error: (err as Error).message });
       if (err instanceof BadRequest || err instanceof SyntaxError) return send(res, 400, { error: (err as Error).message });
       console.error(err);
-      return send(res, 500, { error: (err as Error).message });
+      return send(res, 500, { error: "server error" });
     }
   })
   .listen(PORT, HOST, () => console.log(`caminos on http://${HOST}:${PORT} (store: ${storeKind()}; ${hasKey ? "Claude on" : "no API key: fixed script, rules order"}; voz natural ${voiceReady() ? "on" : "off"}; ${googleClientId ? "Google sign-in on" : "no GOOGLE_CLIENT_ID: demo sign-in"})`));
