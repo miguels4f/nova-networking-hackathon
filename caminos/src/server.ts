@@ -12,7 +12,11 @@ import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { discover, kitMentors, kitProfile, matchMentors } from "./index";
-import { askGuide, extractProfile, interviewTurn } from "./claude";
+import { remoteCommunity, remoteProfile } from "./communityRemote";
+import { demoAccount, issueSession, readSession } from "./auth";
+import { addPost, joinCommunity, communityFeed, communityKey, JourneyError } from "./journey";
+import { getSeeker, putSeeker, communityMembers } from "./store";
+import { recommendMember, askCommunity, matchCommunityQuestion, askGuide, extractProfile, interviewTurn } from "./claude";
 import { explainTerm } from "./glossary";
 import { dynamicVariables, signedUrl, voiceReady } from "./voice";
 import { loadSeeker, mergeProfile, recordTurn, saveSeeker, scriptTurn, toSeeker, validId, type Intake, type Turn } from "./interview";
@@ -35,11 +39,33 @@ function check(b: any, path: string) {
     if (!validId(b?.seekerId)) throw new BadRequest("seekerId is required");
   }
   if (path === "/api/seeker" || path === "/api/voice/start") return;
+  if (path === "/api/auth/demo" || path === "/api/community") return;
+  if (path === "/api/community/join" || path === "/api/community/post") {
+    if (path.endsWith("/join") ? typeof b?.name !== "string" : typeof b?.text !== "string") throw new BadRequest("Invalid community request");
+    return;
+  }
+  if (path === "/api/community/recommend") {
+    const {context,candidates}=b;
+    const valid=(v:unknown)=>typeof v==="string" && v.length<=600;
+    if (!context || typeof context.helping!=="boolean" ||
+        ![context.role,context.goal,context.question,context.community].every(valid) ||
+        !Array.isArray(candidates) || !candidates.length || candidates.length>12 ||
+        !candidates.every(c=>Number.isInteger(c?.id) && c.id>=0 && [c.role,c.topic,c.story].every(valid)))
+      throw new BadRequest("Invalid recommendation context");
+    return;
+  }
+  if (path === "/api/community/match") {
+    if (typeof b?.question !== "string" || !b.question.trim() || b.question.length > 240 ||
+        !Array.isArray(b.titles) || !b.titles.length || b.titles.length > 20 ||
+        b.titles.some((s: unknown) => typeof s !== "string" || s.length > 240)) throw new BadRequest("Invalid community questions");
+    return;
+  }
   if (path === "/api/ask") {
     if (typeof b?.question !== "string" || !b.question.trim() || b.question.length > 500) throw new BadRequest("question (1-500 chars) is required");
     const h = b.history ?? [];
     if (!Array.isArray(h) || h.length > 20 || !h.every((t: any) => (t?.role === "user" || t?.role === "guide") && typeof t.text === "string" && t.text.length <= 3000))
       throw new BadRequest("history must be up to 20 {role, text} turns");
+    if (b.community !== undefined && (typeof b.community !== "string" || b.community.length > 5000)) throw new BadRequest("Invalid community context");
     if (b.routes !== undefined && (!Array.isArray(b.routes) || JSON.stringify(b.routes).length > 20000)) throw new BadRequest("routes too large");
     return;
   }
@@ -70,6 +96,54 @@ function send(res: http.ServerResponse, status: number, data: unknown, type = "a
 }
 
 const routes: Record<string, (b: any) => Promise<unknown>> = {
+  "/api/auth/demo": async ({demoId}) => {
+    const account = demoAccount(demoId);
+    return {account, token:issueSession(account.seekerId)};
+  },
+  "/api/community/join": async ({seekerId,name,displayName}) => {
+    const f = await getSeeker(seekerId);
+    if (f.community && communityKey(f.community.name) !== communityKey(name)) throw new JourneyError("Already in another community");
+    if (!f.community) await putSeeker(joinCommunity(f,name,typeof displayName==="string"?displayName:""));
+    return {ok:true};
+  },
+  "/api/community/post": async ({seekerId,kind,text}) => {
+    await putSeeker(addPost(await getSeeker(seekerId),kind,text));
+    return {ok:true};
+  },
+  "/api/community": async ({seekerId}) => {
+    const f = await getSeeker(seekerId);
+    if (!f.community) return {feed:null};
+    const name = f.community.name;
+    return {feed:communityFeed(await communityMembers(name),name,seekerId)};
+  },
+  "/api/community/recommend": async ({seekerId,context,candidates}) => {
+    if (!hasKey) return {id:null};
+    const {role,goal,question,community,helping}=context;
+    let profile:Partial<Intake> = {};
+    if (!helping) {
+      try {
+        const saved = process.env.ROUTES_RAILWAY==="1"
+          ? await remoteProfile(seekerId) : (await getSeeker(seekerId)).profile;
+        const {currentRole,destinationHint,question:initialQuestion,likes,motivation,constraints}=saved;
+        profile={currentRole,destinationHint,question:initialQuestion,likes,motivation,constraints};
+      } catch { /* The demo can use its existing local role and goal. */ }
+    }
+    // A real intake takes precedence over the demo's default task. A newer
+    // community question can narrow the options again.
+    const hasIntake = !!(profile.question || profile.destinationHint || profile.motivation);
+    const direct = candidates.filter((c:{direct?:boolean})=>c.direct===true);
+    const options = direct.length && (question || !hasIntake) ? direct : candidates;
+    if (options.length===1) return {id:options[0].id};
+    const roster=options.map(({id,role,topic,story}:any)=>({id,role,topic,story}));
+    try {
+      return {id:await recommendMember({role:profile.currentRole || role,goal:profile.destinationHint || goal,question:question || profile.question,community,helping,profile},roster)};
+    } catch { return {id:null}; }
+  },
+  "/api/community/match": async ({question, titles}) => {
+    if (!hasKey) return {index: null};
+    try { return {index: await matchCommunityQuestion(question, titles)}; }
+    catch { return {index: null}; }
+  },
   // Earlier sessions and the profile they built, so the page can greet a returning seeker.
   "/api/seeker": async ({ seekerId }: { seekerId: string }) => {
     const f = loadSeeker(seekerId);
@@ -131,7 +205,15 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
 
   // Side guide: questions about careers ("¿qué es un BDR?"). Claude with the seeker's profile and
   // the routes on screen as context; without Claude, a small glossary.
-  "/api/ask": async ({ question, history = [], intake, routes = [] }) => {
+  "/api/ask": async ({ question, history = [], intake, routes = [], community }) => {
+    if (community !== undefined) {
+      if (!hasKey) return {mode:"offline"};
+      try { return {mode:"claude",answer:await askCommunity(question.trim(),history,community)}; }
+      catch (err) {
+        console.warn("Community guide unavailable", (err as {status?:number}).status ?? "connection");
+        return {mode:"offline"};
+      }
+    }
     const p: Partial<Intake> = intake ?? {};
     const context = [
       `Su puesto hoy: ${p.currentRole || "no lo sabemos"}. Le gusta: ${p.likes || "-"}. No le gusta: ${p.dislikes || "-"}.`,
@@ -205,6 +287,13 @@ http
       if (req.method === "GET" && (req.url === "/" || req.url === "/index.html")) {
         return send(res, 200, fs.readFileSync(path.resolve(here, "../web/index.html"), "utf8"), "text/html; charset=utf-8");
       }
+      if (req.method === "GET" && req.url?.split("?")[0].match(/^\/(community|comunidad)\/?$/)) {
+        const community = path.resolve(here, "../../community/dist/index.html");
+        if (!fs.existsSync(community)) {
+          return send(res, 503, "Community needs a build. Run npm ci && npm run build in community/.", "text/plain; charset=utf-8");
+        }
+        return send(res, 200, fs.readFileSync(community, "utf8"), "text/html; charset=utf-8");
+      }
       if (req.method === "GET" && req.url === "/vendor/elevenlabs-client.js") {
         const lib = path.resolve(here, "../node_modules/@elevenlabs/client/dist/lib.iife.js");
         return send(res, 200, fs.readFileSync(lib, "utf8"), "text/javascript; charset=utf-8");
@@ -212,12 +301,22 @@ http
       const route = req.method === "POST" && routes[req.url ?? ""];
       if (!route) return send(res, 404, { error: "not found" });
       const b = await body(req);
+      if (!b || typeof b !== "object" || Array.isArray(b)) throw new BadRequest("Expected object");
+      if (req.url === "/api/auth/demo" && process.env.GOOGLE_CLIENT_ID && process.env.ALLOW_DEMO !== "1") return send(res,401,{error:"Demo disabled"});
+      if (req.headers.origin && req.headers.origin !== "http://" + req.headers.host) return send(res,403,{error:"Wrong origin"});
+      if (req.url!.startsWith("/api/community") || (req.url === "/api/ask" && b.community !== undefined)) {
+        const id = readSession(req.headers.authorization?.replace(/^Bearer /,""));
+        if (!id) return send(res,401,{error:"Sign in required"});
+        b.seekerId = id;
+      }
       check(b, req.url!);
+      if (process.env.ROUTES_RAILWAY === "1" && ["/api/community","/api/community/join","/api/community/post"].includes(req.url!))
+        return send(res,200,await remoteCommunity(req.url!,b));
       return send(res, 200, await route(b));
     } catch (err) {
-      if (err instanceof BadRequest || err instanceof SyntaxError) return send(res, 400, { error: (err as Error).message });
-      console.error(err);
-      return send(res, 500, { error: (err as Error).message });
+      if (err instanceof JourneyError || err instanceof BadRequest || err instanceof SyntaxError) return send(res, 400, { error: (err as Error).message });
+      console.error("Request failed", (err as NodeJS.ErrnoException).code);
+      return send(res, 500, { error: "Request failed" });
     }
   })
   // Localhost only: on the venue wifi anyone could otherwise spend our Claude credits.

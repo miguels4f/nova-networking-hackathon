@@ -1,0 +1,331 @@
+/* Post-call debrief (debrief.js). Uses the theme tokens so Comillas, UC3M and Career all fit. */
+.dbCard {
+  position: relative;
+  display: block;
+  border-radius: 22px;
+  padding: 18px 17px 14px;
+  border: 1px solid #d5e1fc;
+  background: linear-gradient(130deg, #f3f7ff, #e6efff);
+  box-shadow: 0 3px 8px #183a7906;
+  overflow: hidden;
+}
+.dbWarm {
+  border-color: #f5dc9b;
+  background:
+    radial-gradient(ellipse at 100% 0%, #ffe8ac, transparent 60%),
+    linear-gradient(150deg, #fffaf1, #fff4d8);
+  box-shadow: 0 6px 18px #82540e0d;
+}
+.career .dbWarm {
+  border-color: #f6d5bd;
+  background:
+    radial-gradient(ellipse at 100% 0%, #ffe2c8, transparent 60%),
+    linear-gradient(150deg, #fffbf6, #ffeedf);
+}
+.career .dbPlanCard {
+  background: linear-gradient(130deg, #f0faf6, #def3ed);
+  border-color: #c8e7dd;
+}
+.dbLive {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 14px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--wine);
+  letter-spacing: -0.005em;
+}
+.dbPulse {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--wine);
+  box-shadow: 0 0 0 0 #a4123f55;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .dbPulse {
+    animation: dbPulse 1.8s ease-out 3;
+  }
+  @keyframes dbPulse {
+    to {
+      box-shadow: 0 0 0 9px transparent;
+    }
+  }
+}
+.dbCard .dbLead {
+  font: normal 25px/1.14 var(--serif);
+  letter-spacing: -0.03em;
+  margin: 16px 0 0;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.dbCard > p {
+  margin: 8px 0 0;
+}
+.dbCard > .dbLive {
+  margin: 0 0 14px;
+}
+.dbCard .primary {
+  margin-top: 16px;
+}
+.dbCardFoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 4px;
+}
+.dbCardFoot small {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+.dbCardFoot .link {
+  padding: 0 4px;
+  color: var(--ink);
+}
+.dbPlanCard .row {
+  gap: 10px;
+}
+.dbPlanCard .identity {
+  flex: 1;
+}
+.dbPlanCard .badge {
+  align-self: flex-start;
+  margin-top: 2px;
+}
+.dbPlanCard .quote {
+  max-width: 100%;
+  margin: 15px 0 16px;
+  font-size: 23px;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.dbCardActions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.dbCardActions .link {
+  padding: 0 4px;
+}
+.dbResume {
+  display: block;
+  text-align: left;
+  border-color: #f5dc9b;
+  background: #fffaf0;
+}
+.career .dbResume {
+  border-color: #f6d5bd;
+  background: #fffaf5;
+}
+.dbResume .row svg:last-child {
+  margin-left: auto;
+}
+.dbResume .note {
+  margin-top: 10px;
+  font-size: 14px;
+}
+
+/* Sheet steps */
+.dbSteps {
+  display: flex;
+  gap: 6px;
+  margin: 4px 0 18px;
+}
+.dbSteps span {
+  flex: 1;
+  height: 4px;
+  border-radius: 4px;
+  background: var(--line);
+}
+.dbSteps .on {
+  background: var(--blue);
+}
+.dbWho {
+  margin-bottom: 4px;
+}
+#dbReflect h3 {
+  margin-top: 18px;
+}
+.dbChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin: 4px 0 2px;
+}
+.dbChip {
+  min-height: 36px;
+  padding: 0 13px;
+  border-radius: 18px;
+  border: 1px solid #dfe5ef;
+  background: white;
+  font-size: 14px;
+  font-weight: 550;
+  color: var(--blue);
+}
+.dbHidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  margin: 0;
+}
+#dbTakeaway {
+  min-height: 96px;
+}
+.dbExample {
+  margin: 0;
+}
+.dbRate {
+  border: 0;
+  padding: 0;
+  margin: 14px 0 0;
+  min-width: 0;
+}
+.dbRate legend {
+  font-weight: 600;
+  padding: 0;
+  margin-bottom: 9px;
+}
+.dbRate legend small {
+  font-weight: 500;
+  font-size: 13px;
+  margin-left: 4px;
+}
+.dbRate div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.dbRate label {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  margin: 0;
+  min-height: 40px;
+  padding: 0 14px;
+  border-radius: 20px;
+  border: 1px solid #dfe5ef;
+  font-weight: 550;
+  font-size: 14px;
+  cursor: pointer;
+}
+.dbRate input {
+  position: absolute;
+  opacity: 0;
+  inset: 0;
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+.dbRate label:has(:checked) {
+  background: var(--tint);
+  border-color: var(--blue);
+  color: var(--blue);
+}
+.dbRate label:has(:focus-visible) {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+.dbPrivate {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  font-size: 13px;
+  line-height: 1.45;
+  margin: 18px 0 0;
+}
+.dbPrivate svg {
+  margin-top: 2px;
+  color: var(--blue);
+}
+.dbTaskField {
+  min-height: 84px;
+  font: 19px/1.3 var(--serif);
+  color: var(--ink);
+}
+.dbNote {
+  display: block;
+  font-size: 13px;
+  margin-top: 6px;
+}
+.dbWhen {
+  margin-top: 18px;
+}
+.dbLater {
+  margin: 4px auto 0;
+  color: var(--grey);
+  font-weight: 550;
+}
+form .dbLater {
+  display: flex;
+}
+.dbSummary {
+  margin-top: 12px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  overflow: hidden;
+}
+.dbItem {
+  padding: 14px 16px;
+}
+.dbItem + .dbItem {
+  border-top: 1px solid var(--line);
+}
+.dbItem:first-child {
+  background: var(--tint);
+}
+.dbLabel {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--grey);
+  min-height: 28px;
+}
+.dbEditLink {
+  margin-left: auto;
+  min-height: 32px;
+  font-size: 13px;
+}
+.dbItem .copy {
+  margin: 4px 0 0;
+  font-size: 18px;
+}
+.dbItem p {
+  margin: 4px 0 0;
+}
+.dbItem .badge {
+  display: inline-block;
+  margin-top: 10px;
+}
+@media (max-width: 375px) {
+  .dbCard .dbLead {
+    font-size: 22px;
+  }
+  .dbPlanCard .quote {
+    font-size: 21px;
+  }
+}
+@media (max-width: 349px) {
+  .dbPlanCard .badge {
+    display: none;
+  }
+}
+
+.dbRate:not(:has(input:checked)) .dbClearRating {
+  display: none;
+}
+.reflectionBackdrop {min-height:100%;background:linear-gradient(155deg,var(--tint),white)}

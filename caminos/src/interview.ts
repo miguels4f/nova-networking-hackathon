@@ -40,7 +40,13 @@ export type Session = {
 };
 
 /** Everything we keep about one seeker: their sessions and the profile they add up to. */
-export type SeekerFile = { id: string; profile: Intake; sessions: Session[] };
+export type Post = { id: string; at: string; kind: "tip" | "progress"; text: string };
+export type SeekerFile = {
+  id: string; profile: Intake; sessions: Session[];
+  displayName?: string;
+  community?: { name: string; joinedAt: string };
+  posts?: Post[];
+};
 
 export const emptyIntake = (): Intake => ({
   currentRole: "", sector: "", education: "", city: "", likes: "", dislikes: "", motivation: "", worries: "",

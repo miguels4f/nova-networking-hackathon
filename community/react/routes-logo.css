@@ -1,0 +1,48 @@
+.routesLogo {
+  display:block;
+  position:relative;
+  flex:none;
+  width:40px;
+  aspect-ratio:1068 / 560;
+  overflow:hidden;
+  mix-blend-mode:multiply;
+  pointer-events:none;
+}
+.routesLogo img {
+  position:absolute;
+  width:143.82%;
+  max-width:none;
+  height:auto;
+  left:-21.9%;
+  top:-41.25%;
+}
+#app nav {position:relative;z-index:1}
+/* Let the scrolling content show through on either side of the raised tab. */
+#app.joined:not(.onPath,.routing,.chatting) main {
+  scroll-padding-bottom:40px;
+  padding-bottom:36px;
+}
+#app.joined.routing #routesSend,
+#app.joined.chatting #sendMessage,
+#app.joined.chatting .paused {padding-bottom:42px}
+#app nav .routesTab {isolation:isolate;font-size:13px;font-weight:650}
+.routesTab::before {
+  content:"";
+  position:absolute;
+  z-index:-1;
+  top:-39px;
+  width:96px;
+  height:48px;
+  clip-path:inset(-12px -12px 15px);
+  border-radius:50px 50px 0 0;
+  background:white;
+  border:1px solid var(--line);
+  border-bottom:0;
+  box-shadow:0 -6px 12px -8px #142b5440;
+}
+.routesTab .routesLogo {position:absolute;width:68px;bottom:30px}
+.routesTab .routesLabel {margin-top:26px}
+#app nav .routesTab[aria-current] {color:#006dcd}
+.routesTab[aria-current]::before {border-color:#86cfff}
+.routesTab:active .routesLogo {transform:scale(.94)}
+#app .rtTop .routesLogo {width:48px}
