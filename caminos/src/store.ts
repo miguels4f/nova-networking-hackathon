@@ -78,7 +78,8 @@ export async function communityMembers(name: string): Promise<SeekerFile[]> {
 }
 
 /** Per mentor, across all seekers: requests still waiting for an answer, and whether the mentor asked
- *  for no more requests ("Don't send me more requests" on the mentor page). */
+ *  for no more requests ("Don't send me more requests" on the mentor page). Demo accounts (`demo-` ids)
+ *  do not count: their mentor answers are played by the presenter, so rehearsals never use up a mentor. */
 export async function mentorLoad(): Promise<Map<string, { open: number; optedOut: boolean }>> {
   const load = new Map<string, { open: number; optedOut: boolean }>();
   const add = (requests: unknown) => {
@@ -96,12 +97,12 @@ export async function mentorLoad(): Promise<Map<string, { open: number; optedOut
   const p = db();
   if (!p) {
     const dir = process.env.INTERVIEW_DIR ?? path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../data/interviews");
-    if (fs.existsSync(dir)) for (const x of fs.readdirSync(dir).filter((x) => x.endsWith(".json"))) add(loadSeeker(x.slice(0, -5)).requests);
+    if (fs.existsSync(dir)) for (const x of fs.readdirSync(dir).filter((x) => x.endsWith(".json") && !x.startsWith("demo-"))) add(loadSeeker(x.slice(0, -5)).requests);
     return load;
   }
   await ready;
   const [rows] = await p.query<mysql.RowDataPacket[]>(
-    "SELECT JSON_EXTRACT(data, '$.requests') AS requests FROM seekers WHERE JSON_EXTRACT(data, '$.requests') IS NOT NULL LIMIT 5000",
+    "SELECT JSON_EXTRACT(data, '$.requests') AS requests FROM seekers WHERE id NOT LIKE 'demo-%' AND JSON_EXTRACT(data, '$.requests') IS NOT NULL LIMIT 5000",
   );
   for (const r of rows) add(typeof r.requests === "string" ? JSON.parse(r.requests) : r.requests);
   return load;

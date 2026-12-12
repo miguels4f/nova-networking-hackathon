@@ -102,10 +102,14 @@ describe("mentor load across seekers", () => {
     process.env.INTERVIEW_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "caminos-load-"));
     delete process.env.DATABASE_URL;
     try {
-      saveSeeker(base());
-      saveSeeker(answerRequest(recordRequest({ id: "demo-87654321", profile: emptyIntake(), sessions: [] }, req("R001")), "R001", "optout"));
+      saveSeeker({ ...base(), id: "g-12345678" });
+      saveSeeker(answerRequest(recordRequest({ id: "g-87654321", profile: emptyIntake(), sessions: [] }, req("R001")), "R001", "optout"));
+      // Demo accounts are rehearsals: their requests and opt-outs never use up a mentor.
+      saveSeeker(recordRequest({ id: "demo-11112222", profile: emptyIntake(), sessions: [] }, req("R001")));
+      saveSeeker(answerRequest(recordRequest({ id: "demo-33334444", profile: emptyIntake(), sessions: [] }, req("R002")), "R002", "optout"));
       const load = await mentorLoad();
       expect(load.get("R001")).toEqual({ open: 1, optedOut: true });
+      expect(load.get("R002")).toBeUndefined();
     } finally {
       if (before.dir === undefined) delete process.env.INTERVIEW_DIR;
       else process.env.INTERVIEW_DIR = before.dir;
