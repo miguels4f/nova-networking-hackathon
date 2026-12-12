@@ -15,6 +15,7 @@ import { extractProfile, interviewTurn } from "./claude";
 import { dynamicVariables, signedUrl, voiceReady } from "./voice";
 import { loadSeeker, mergeProfile, recordTurn, saveSeeker, scriptTurn, toSeeker, validId, type Intake, type Turn } from "./interview";
 import { years } from "./text";
+import { jobFit } from "./workstyle";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const envFile = path.resolve(here, "../../.env.local");
@@ -119,7 +120,8 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
   },
 
   "/api/caminos": async ({ intake }: { intake: Intake }) => {
-    const its = discover(toSeeker(intake), pool);
+    const seeker = toSeeker(intake);
+    const its = discover(seeker, pool);
     return its.slice(0, 6).map((it) => ({
       destination: it.destination,
       count: it.count,
@@ -131,6 +133,23 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
       currentTitles: it.currentTitles.slice(0, 4),
       companyKinds: it.companyKinds,
       fit: it.fit,
+      // One line per person: same start as the seeker, their own steps and where they are today.
+      paths: it.stories
+        .map((st) => {
+          // Every job from the shared starting point to today, in order (repeats collapsed).
+          const stages = pool.find((m) => m.id === st.mentorId)!.stages;
+          const steps = stages.slice(st.originIndex, stages.indexOf(st.current) + 1).map((x) => x.title);
+          return {
+            firstName: kitProfile(st.mentorId).firstName, // invented name from the synthetic kit
+            steps: steps.filter((t, i) => i === 0 || t !== steps[i - 1]),
+            yearsToMove: years(st.monthsToMove),
+            yearsSinceArrival: years(st.monthsSinceArrival),
+            companyKind: st.current.companyKind,
+            fit: jobFit(seeker.workStyle, st.current.title, st.current.companyKind, st.destination).score,
+          };
+        })
+        .sort((a, b) => b.fit - a.fit || a.yearsSinceArrival - b.yearsSinceArrival)
+        .slice(0, 6),
     }));
   },
 

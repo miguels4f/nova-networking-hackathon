@@ -22,7 +22,12 @@
   aside { font-size: 14px; } aside h2, section h2 { font-size: 15px; margin: 0 0 8px; }
   .profile div { padding: 6px 0; border-bottom: 1px solid var(--line); } .profile b { display:block; color:var(--muted); font-weight:500; font-size:12px; }
   section { grid-column: 1 / -1; }
-  .cards { display:grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+  .cards { display:grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 12px; }
+  .paths { list-style:none; padding:0; margin:10px 0 0; border-top:1px solid var(--line); }
+  .paths li { padding:7px 0; border-bottom:1px solid var(--line); font-size:14px; }
+  .paths li:last-child { border-bottom:0; }
+  .paths .steps { margin-top:2px; } .paths .steps .now { font-weight:600; }
+  .paths .fits { color:#1e6b34; font-size:12px; margin-left:6px; }
   .card { background:#fff; border:1px solid var(--line); border-radius:14px; padding:14px; cursor:pointer; }
   .card.sel { border-color: var(--accent); box-shadow: 0 0 0 2px #3b5bdb33; }
   .card h3 { margin:0 0 4px; font-size:16px; } .k { font-size: 13px; color: var(--muted); }
@@ -181,11 +186,17 @@ async function showCaminos() {
   $("cards").innerHTML = its.length ? its.map((it, i) => `
     <div class="card" data-i="${i}">
       <h3>${esc(it.destination)}</h3>
-      <div><b>${it.count} de ${it.base}</b> <span class="k">salieron de donde estás tú y hoy están aquí</span></div>
-      <div class="k">${it.bridge ? `Puesto puente: ${esc(it.bridge.title)} (${it.bridge.count})` : `${it.directJumps} de ${it.count} saltaron directamente`}
-        · ${it.medianYearsToMove} años de transición (mediana) · ${it.recentCount} en los últimos 3 años</div>
-      <div class="k">Hoy: ${esc(it.currentTitles.join(" · "))}</div>
+      <div><b>${it.count} de ${it.base}</b> <span class="k">personas que empezaron donde estás tú acabaron aquí, cada una por su camino</span></div>
       ${it.fit && it.fit.why.length ? `<div class="fit">Encaja contigo: ${esc(it.fit.why.join(" · "))}</div>` : ""}
+      <ul class="paths">${(it.paths || []).map((p) => `
+        <li>
+          <b>${esc(p.firstName)}</b> <span class="k">${p.yearsToMove < 1 ? "llegó en menos de un año" : `tardó ${p.yearsToMove} años en llegar`} · lleva ${p.yearsSinceArrival < 1 ? "menos de un año" : p.yearsSinceArrival + " años"} allí${p.companyKind ? " · hoy en " + esc(p.companyKind) : ""}</span>
+          ${p.fit > 0 ? '<span class="fits">encaja contigo</span>' : ""}
+          <div class="steps">${p.steps.map((t, j) => j === p.steps.length - 1 ? `<span class="now">${esc(t)}</span>` : esc(t)).join(" → ")}</div>
+        </li>`).join("")}
+      </ul>
+      ${it.count > (it.paths || []).length ? `<div class="k">y ${it.count - it.paths.length} más</div>` : ""}
+      <div class="k" style="margin-top:6px">Mediana: ${it.medianYearsToMove} años de transición · ${it.directJumps} de ${it.count} sin pasos intermedios · ${it.recentCount} en los últimos 3 años. Pulsa para ver con quién hablar.</div>
     </div>`).join("") : '<p class="note">Nadie del pool salió todavía de donde estás tú.</p>';
   document.querySelectorAll(".card").forEach((c) => c.onclick = () => {
     document.querySelectorAll(".card").forEach((x) => x.classList.remove("sel"));
