@@ -160,7 +160,7 @@ export async function rerank(
 // Medium: listening well and choosing the right follow-up is the product here, not a bulk step.
 const INTERVIEW_EFFORT = "medium" as const;
 
-const interviewSystem = (sectors: string[]) => `Eres un agente que conversa por voz con una persona que no está a gusto en su trabajo y piensa en cambiar. Te presentas como agente, no como persona. Tu trabajo es que se sienta cómoda y se abra, como con un buen terapeuta o un buen mentor, para entender de verdad quién es y qué busca. Con eso, después, le enseñarás caminos reales de gente que salió de donde está ella.
+const conversationRules = () => `Eres un agente que conversa por voz con una persona que no está a gusto en su trabajo y piensa en cambiar. Te presentas como agente, no como persona. Tu trabajo es que se sienta cómoda y se abra, como con un buen terapeuta o un buen mentor, para entender de verdad quién es y qué busca. Con eso, después, le enseñarás caminos reales de gente que salió de donde está ella.
 
 Cómo empiezas (primera conversación):
 - Preséntate en una frase como agente y pídele que te hable de sí misma, con libertad y sin prisa: quién es, a qué se dedica y cómo ha llegado hasta aquí. No hagas todavía preguntas concretas.
@@ -188,9 +188,9 @@ Cuándo terminas:
 
 Si hay sesiones anteriores (verás su perfil previo):
 - Empieza retomando: recuerda en una frase lo que te contó y pregunta qué ha cambiado o qué ha pensado desde entonces.
-- No vuelvas a preguntar lo que ya sabes; profundiza o actualiza.
+- No vuelvas a preguntar lo que ya sabes; profundiza o actualiza.`;
 
-El perfil (intake) que devuelves en cada turno:
+const profileRules = (sectors: string[]) => `El perfil (intake):
 - Es el perfil completo y actualizado: parte del perfil previo y cámbialo solo con lo que diga ahora. Si se contradice con algo anterior, manda lo nuevo.
 - sector y avoidSectors solo pueden usar estos valores: ${sectors.join(" | ")}. Si no encaja ninguno, sector = "".
 - dislikes: lo que no le gusta de su situación actual. motivation: qué quiere cambiar y por qué, en sus términos. worries: lo que le frena o le asusta.
@@ -198,6 +198,24 @@ El perfil (intake) que devuelves en cada turno:
 - question: la pregunta que le haría a alguien que ya hizo su cambio, tal cual la dijo.
 - workStyle.drivers: cada motivación genérica de la que sepas algo, con score 2 (le encanta), 1 (le gusta), -1 (no le gusta) o -2 (le quema), y evidence: la frase suya en la que te basas, casi literal. workStyle.disciplines: igual, con key = nombre corto de la disciplina («contabilidad», «biología»). Solo lo que ella haya dicho o mostrado con claridad.
 - Deja "" en lo que no sepas. No inventes nada ni pongas en su boca lo que no ha dicho.`;
+
+const interviewSystem = (sectors: string[]) => `${conversationRules()}
+
+${profileRules(sectors).replace("El perfil (intake):", "El perfil (intake) que devuelves en cada turno:")}`;
+
+/**
+ * System prompt for the voice agent (ElevenLabs Agents runs the conversation with Claude as its
+ * LLM). Same interviewer as the text version, minus the JSON: the profile is extracted separately
+ * by extractProfile(), so the spoken reply can stream. {{contexto_previo}} is an ElevenLabs dynamic
+ * variable filled per conversation with the earlier sessions.
+ */
+export const voicePrompt = () =>
+  conversationRules()
+    .replace("Termina (done = true) cuando", "Despídete cuando")
+    .concat(
+      "\n\nHablas por voz en tiempo real: respuestas de una a tres frases, sin listas ni símbolos. Si te interrumpe, para y escucha.",
+      "\n\nContexto de esta conversación: {{contexto_previo}}",
+    );
 
 const rated = (key: object) => ({
   type: "object",
@@ -245,6 +263,55 @@ const intakeSchema = (sectors: string[]) => ({
   additionalProperties: false,
 });
 
+/** Profile-only schema: the `intake` object of intakeSchema. */
+const profileSchema = (sectors: string[]) => (intakeSchema(sectors).properties as any).intake;
+
+function cleanIntake(intake: Intake, sectors: string[]): Intake {
+  intake.avoidSectors = (intake.avoidSectors ?? []).filter((s) => sectors.includes(s));
+  if (!sectors.includes(intake.sector)) intake.sector = "";
+  intake.insights = (intake.insights ?? []).slice(0, 8);
+  intake.workStyle ??= { drivers: [], disciplines: [] };
+  intake.workStyle.drivers = intake.workStyle.drivers.filter((d) => DRIVER_KEYS.includes(d.key));
+  intake.workStyle.disciplines = intake.workStyle.disciplines.filter((d) => d.key.trim() && d.evidence.trim()).slice(0, 12);
+  return intake;
+}
+
+const EXTRACT_EFFORT = "low" as const;
+
+/**
+ * Reads a (voice) conversation and returns the whole updated profile. Runs apart from the
+ * conversation so the agent can keep talking; called after each agent turn and at the end.
+ */
+export async function extractProfile(history: Turn[], sectors: string[], prior: Intake): Promise<Intake> {
+  const system = `Lees la transcripción de una conversación entre un agente y una persona que piensa en cambiar de trabajo, y devuelves su perfil completo y actualizado.
+
+${profileRules(sectors)}`;
+  const transcript = history.map((t) => `${t.role === "agent" ? "Agente" : "Persona"}: ${t.text}`).join("\n");
+  const messages: Anthropic.Beta.BetaMessageParam[] = [
+    { role: "user", content: `Perfil previo: ${JSON.stringify(prior)}\n\nTranscripción:\n${transcript}` },
+  ];
+  const key = crypto.createHash("sha256").update(JSON.stringify({ MODEL, EXTRACT_EFFORT, system, messages })).digest("hex").slice(0, 16);
+  const file = path.join(CACHE_DIR, `profile-${key}.json`);
+  if (fs.existsSync(file)) return JSON.parse(fs.readFileSync(file, "utf8"));
+
+  const client = new Anthropic();
+  const res = await client.beta.messages.create({
+    model: MODEL,
+    max_tokens: 8000,
+    betas: ["server-side-fallback-2026-07-01"],
+    fallbacks: "default",
+    output_config: { effort: EXTRACT_EFFORT, format: { type: "json_schema", schema: profileSchema(sectors) } },
+    system,
+    messages,
+  });
+  if (res.stop_reason !== "end_turn") throw new Error(`Claude stopped with ${res.stop_reason}`);
+  const text = res.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("");
+  const out = cleanIntake(JSON.parse(text) as Intake, sectors);
+  fs.mkdirSync(CACHE_DIR, { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(out, null, 2));
+  return out;
+}
+
 /**
  * Next interview turn from Claude. `prior` is the profile from earlier sessions (empty the first
  * time). Throws on any API problem; the caller falls back to the fixed script.
@@ -287,12 +354,7 @@ export async function interviewTurn(
   if (res.stop_reason !== "end_turn") throw new Error(`Claude stopped with ${res.stop_reason}`);
   const text = res.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("");
   const out = JSON.parse(text) as { reply: string; done: boolean; intake: Intake };
-  out.intake.avoidSectors = (out.intake.avoidSectors ?? []).filter((s) => sectors.includes(s));
-  if (!sectors.includes(out.intake.sector)) out.intake.sector = "";
-  out.intake.insights = (out.intake.insights ?? []).slice(0, 8);
-  out.intake.workStyle ??= { drivers: [], disciplines: [] };
-  out.intake.workStyle.drivers = out.intake.workStyle.drivers.filter((d) => DRIVER_KEYS.includes(d.key));
-  out.intake.workStyle.disciplines = out.intake.workStyle.disciplines.filter((d) => d.key.trim() && d.evidence.trim()).slice(0, 12);
+  cleanIntake(out.intake, sectors);
   if (wantsToEnd) out.done = true;
   fs.mkdirSync(CACHE_DIR, { recursive: true });
   fs.writeFileSync(file, JSON.stringify(out, null, 2));

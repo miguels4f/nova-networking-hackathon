@@ -30,7 +30,7 @@ Shared instructions for every coding agent (Claude Code, Codex, Cursor) and ever
 ## Commands
 No app yet: add install, dev and build commands here with the new app.
 - `caminos/` (voice intake interview + career stories + mentor match, parts 1-2 of IDEA.md): `cd caminos && npm install && npm run build`; web demo `npm run dev` (http://localhost:5173); CLI `npm run demo -- R034 --destino "Tecnología"`.
-Environment (`.env.local`, never committed): `ANTHROPIC_API_KEY`. Nova has no API key: Nova Recruiter is reached through its MCP with OAuth (see below). Add any new key here when it appears (for example, the email provider for the mentor emails).
+Environment (`.env.local`, never committed): `ANTHROPIC_API_KEY`. Nova has no API key: Nova Recruiter is reached through its MCP with OAuth (see below). Natural voice in `caminos/` (optional): `ELEVENLABS_API_KEY`, then `npm run voice:setup` writes `ELEVENLABS_AGENT_ID`; optional `ELEVENLABS_VOICE_ID`, `ELEVENLABS_LLM`. Add any new key here when it appears (for example, the email provider for the mentor emails).
 
 ## Layout
 - `docs/` — `IDEA.md` (the product, the only spec), `img/` (the team's photos), `BRIEF.md` (challenge + rules), `DECISIONS.md` (what we chose and cut), `PLAN.md` (tasks, created by the `writing-plans` skill), `DEMO.md` (pitch script), `ANALYSIS.md` (what the dataset says), `CAREER_CHANGE.md` (the career-changer segment in the data), `EVAL.md` (numbers we show and how they were measured), `kickoff/` (transcript of the opening talks), `research/` (pre-event research on Nova, judging, prior art and LinkedIn data).

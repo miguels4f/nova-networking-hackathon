@@ -55,6 +55,31 @@ the seeker by voice (the browser's Web Speech API, es-ES; Chrome, Edge or Safari
 - `toSeeker(intake)` feeds `discover()` (destination in mind and likes first, avoided sectors
   dropped) and the match (their question).
 
+### Natural voice (ElevenLabs Agents + Claude)
+
+With ElevenLabs keys the page shows «🎙️ Hablar con el agente»: a real spoken conversation, with
+turn-taking and interruptions, instead of the browser's push-to-talk.
+
+- **Who does what.** ElevenLabs runs the call: speech recognition, turn-taking, interruptions and
+  the Spanish voice (`eleven_flash_v2_5`). Its brain is Claude (`ELEVENLABS_LLM`, default
+  `claude-opus-5-5`, reasoning effort low), driven by our interviewer prompt (`voicePrompt()` in
+  `src/claude.ts`: the same rules as the text interview, without the JSON). That Claude call is
+  billed by ElevenLabs, not by our Anthropic key.
+- **Talking and note-taking are separate.** The page receives the transcript and, after each agent
+  turn, posts it to `/api/voice/turns`. Our server then extracts the whole profile with Claude
+  (`extractProfile`, effort low, our key) and saves the session as usual, so the voice never waits
+  for the profile. When the agent is interrupted, the transcript keeps only what it actually said.
+- **Memory across sessions.** `/api/voice/start` returns a signed URL (the API key stays on the
+  server) and two dynamic variables: `primer_mensaje` (a returning seeker is greeted with what
+  they said last time) and `contexto_previo` (their earlier profile, injected into the prompt).
+- **Set-up (once):** put `ELEVENLABS_API_KEY` in `.env.local`, optionally `ELEVENLABS_VOICE_ID` (a
+  Spanish voice from their library), then run `npm run voice:setup`. It creates the agent and writes
+  `ELEVENLABS_AGENT_ID` to `.env.local`; run it again after changing the prompt.
+- Without those keys nothing changes: the browser-voice interview above is the fallback.
+- Checked: unit tests and the page flow with a mocked ElevenLabs client (transcript, interruption
+  correction, end of call → profile → caminos). **Not checked here**: a live ElevenLabs call (their
+  API is not reachable from the build machine) and the agent-creation payload against their API.
+
 Note: Chrome's speech recognition sends audio to Google's servers. Fine for a demo with our own
 voices; say so if a judge asks.
 

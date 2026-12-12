@@ -43,6 +43,7 @@
     <p class="note" id="sessions"></p>
     <div class="chat" id="chat"></div>
     <div class="controls">
+      <button class="primary" id="voice" hidden title="Conversación por voz con ElevenLabs y Claude">🎙️ Hablar con el agente</button>
       <button class="primary" id="start">Empezar</button>
       <button class="mic" id="mic" disabled title="Hablar">🎤 Hablar</button>
       <input type="text" id="text" placeholder="O escribe tu respuesta" disabled />
@@ -209,17 +210,91 @@ async function showMentors() {
     </div>`).join("") || '<p class="note">No hay mentores disponibles para este camino.</p>';
 }
 
+// Natural voice: ElevenLabs Agents runs the call (listening, turn-taking, interruptions, voice);
+// Claude is its brain. We get the transcript here and our server extracts the profile apart.
+let conv = null, syncing = null, syncAgain = false, endPending = false, voiceLive = false, finishing = false;
+function loadVoiceLib() {
+  if (window.ElevenLabsClient) return Promise.resolve();
+  return new Promise((ok, ko) => {
+    const sc = document.createElement("script"); sc.src = "/vendor/elevenlabs-client.js";
+    sc.onload = ok; sc.onerror = () => ko(new Error("no se pudo cargar el cliente de voz")); document.head.appendChild(sc);
+  });
+}
+// One extraction at a time; if a turn arrives meanwhile, run once more with the latest transcript.
+async function syncVoice(end = false) {
+  endPending ||= end;
+  if (syncing) { syncAgain = true; return syncing; }
+  syncing = (async () => {
+    do {
+      syncAgain = false;
+      try {
+        const r = await post("/api/voice/turns", { seekerId, sessionId, history, end: endPending });
+        intake = r.intake; showProfile(intake);
+      } catch (e) { fail(e); }
+    } while (syncAgain);
+  })();
+  await syncing; syncing = null;
+}
+async function startVoice() {
+  $("voice").hidden = true; $("start").hidden = true; setBusy(true);
+  voiceLive = true; finishing = false; endPending = false;
+  $("mode").textContent = "Conectando… (el navegador te pedirá el micrófono)";
+  try {
+    await navigator.mediaDevices.getUserMedia({ audio: true });
+    await loadVoiceLib();
+    const s = await post("/api/voice/start", { seekerId });
+    if (!s.ready) throw new Error("la voz natural no está configurada");
+    conv = await ElevenLabsClient.Conversation.startSession({
+      signedUrl: s.signedUrl,
+      dynamicVariables: s.dynamicVariables,
+      onMessage: ({ role, message }) => {
+        const who = role === "agent" ? "agent" : "seeker";
+        history.push({ role: who, text: message }); add(who, message);
+        if (who === "agent" && history.some((t) => t.role === "seeker")) syncVoice();
+      },
+      // When interrupted, the agent only said part of its line: keep what was actually spoken.
+      onAgentResponseCorrection: ({ original_agent_response, corrected_agent_response }) => {
+        for (let i = history.length - 1; i >= 0; i--) {
+          if (history[i].role === "agent" && history[i].text === original_agent_response) {
+            history[i].text = corrected_agent_response;
+            const msgs = $("chat").querySelectorAll(".msg.agent");
+            const el = [...msgs].reverse().find((m) => m.textContent === original_agent_response);
+            if (el) el.textContent = corrected_agent_response;
+            break;
+          }
+        }
+      },
+      onModeChange: ({ mode }) => { $("mode").textContent = mode === "speaking" ? "El agente habla (puedes interrumpirle)" : "Te escucho…"; },
+      onDisconnect: () => finishVoice(),
+      onError: (m) => fail(new Error(String(m))),
+    });
+    if (voiceLive) $("end").hidden = false; else conv = null; // it may have dropped while connecting
+  } catch (e) { voiceLive = false; fail(e); $("voice").hidden = false; $("start").hidden = false; setBusy(false); }
+}
+async function finishVoice() {
+  if (!voiceLive || finishing) return;
+  finishing = true; voiceLive = false; conv = null; $("end").hidden = true;
+  $("mode").textContent = "Conversación terminada. Preparando tus caminos…";
+  await syncVoice(true);
+  setBusy(true, true); $("again").hidden = false;
+  if (history.some((t) => t.role === "seeker")) showCaminos();
+  else $("mode").textContent = "La llamada se cortó antes de empezar. Pulsa «Nueva conversación» para volver a intentarlo.";
+}
+$("voice").onclick = startVoice;
+
 $("start").onclick = () => { $("start").hidden = true; turn(); };
-$("end").onclick = () => { endNow = true; $("end").hidden = true; turn(); };
+$("end").onclick = () => { if (conv) return conv.endSession(); endNow = true; $("end").hidden = true; turn(); };
 $("again").onclick = () => {
   sessionId = crypto.randomUUID(); history = []; endNow = false; chosen = null;
   $("chat").innerHTML = ""; $("again").hidden = true; $("caminos").hidden = true; $("mentores").hidden = true;
-  loadSeeker().then(turn);
+  loadSeeker().then(() => { if (voiceOn) { $("voice").hidden = false; setBusy(false); } else turn(); });
 };
+let voiceOn = false;
 async function loadSeeker() {
   try {
     const f = await post("/api/seeker", { seekerId });
     const n = f.sessions.filter((s) => s.turns > 1).length;
+    voiceOn = !!f.voice; $("voice").hidden = !voiceOn || history.length > 0;
     if (n) { showProfile(f.profile); intake = f.profile; $("start").textContent = "Seguir hablando"; }
     $("sessions").textContent = n ? `Has hablado ${n} ${n === 1 ? "vez" : "veces"} con el agente. Se acuerda de lo que le contaste.` : "";
   } catch (e) { fail(e); }

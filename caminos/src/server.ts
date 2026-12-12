@@ -4,12 +4,15 @@
 //   POST /api/turn     { seekerId, sessionId, history, end? }    -> next line + revised profile (saved)
 //   POST /api/caminos  { intake: Intake }                         -> destinations (itineraries)
 //   POST /api/mentors  { intake, destination, bridge?, claude? }  -> mentors with grounded reasons
+//   POST /api/voice/start { seekerId }                           -> signed URL for an ElevenLabs voice call
+//   POST /api/voice/turns { seekerId, sessionId, history, end? } -> transcript saved + profile extracted
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { discover, kitMentors, kitProfile, matchMentors } from "./index";
-import { interviewTurn } from "./claude";
+import { extractProfile, interviewTurn } from "./claude";
+import { dynamicVariables, signedUrl, voiceReady } from "./voice";
 import { loadSeeker, mergeProfile, recordTurn, saveSeeker, scriptTurn, toSeeker, validId, type Intake, type Turn } from "./interview";
 import { years } from "./text";
 
@@ -25,15 +28,16 @@ const hasKey = !!(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TO
 class BadRequest extends Error {}
 
 function check(b: any, path: string) {
-  if (path === "/api/seeker" || path === "/api/turn") {
+  if (["/api/seeker", "/api/turn", "/api/voice/start", "/api/voice/turns"].includes(path)) {
     if (!validId(b?.seekerId)) throw new BadRequest("seekerId is required");
   }
-  if (path === "/api/seeker") return;
-  if (path === "/api/turn") {
+  if (path === "/api/seeker" || path === "/api/voice/start") return;
+  if (path === "/api/turn" || path === "/api/voice/turns") {
     if (!validId(b?.sessionId)) throw new BadRequest("sessionId is required");
     const h = b?.history;
-    if (!Array.isArray(h) || h.length > 120 || !h.every((t: any) => (t?.role === "agent" || t?.role === "seeker") && typeof t.text === "string" && t.text.length <= 2000))
-      throw new BadRequest("history must be a list of up to 120 {role, text} turns");
+    const max = path === "/api/turn" ? 120 : 300; // spoken turns are shorter and more frequent
+    if (!Array.isArray(h) || h.length > max || !h.every((t: any) => (t?.role === "agent" || t?.role === "seeker") && typeof t.text === "string" && t.text.length <= 2000))
+      throw new BadRequest(`history must be a list of up to ${max} {role, text} turns`);
   } else {
     if (!b?.intake || typeof b.intake !== "object") throw new BadRequest("intake is required");
     if (path === "/api/mentors" && typeof b.destination !== "string") throw new BadRequest("destination is required");
@@ -58,7 +62,7 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
   // Earlier sessions and the profile they built, so the page can greet a returning seeker.
   "/api/seeker": async ({ seekerId }: { seekerId: string }) => {
     const f = loadSeeker(seekerId);
-    return { profile: f.profile, sessions: f.sessions.map((s) => ({ id: s.id, startedAt: s.startedAt, turns: s.turns.length, done: s.done })) };
+    return { voice: voiceReady(), profile: f.profile, sessions: f.sessions.map((s) => ({ id: s.id, startedAt: s.startedAt, turns: s.turns.length, done: s.done })) };
   },
 
   // One interview turn. The session is saved after every turn, so nothing is lost if the tab closes.
@@ -85,6 +89,33 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
     saveSeeker(recordTurn(f, sessionId, turns, profile, r.done, prior));
     r = { ...r, intake: profile };
     return { ...r, mode, session: earlier.length + 1 };
+  },
+
+  // Natural voice (ElevenLabs Agents + Claude). Without ELEVENLABS_* keys the page keeps the
+  // browser-voice interview above.
+  "/api/voice/start": async ({ seekerId }: { seekerId: string }) => {
+    if (!voiceReady()) return { ready: false };
+    return { ready: true, signedUrl: await signedUrl(), dynamicVariables: dynamicVariables(loadSeeker(seekerId)) };
+  },
+
+  // The voice conversation runs in ElevenLabs; the page sends us the transcript after each agent
+  // turn and we extract the profile apart, so the talking never waits for it.
+  "/api/voice/turns": async ({ seekerId, sessionId, history, end }: { seekerId: string; sessionId: string; history: Turn[]; end?: boolean }) => {
+    const f = loadSeeker(seekerId);
+    const prior = f.sessions.find((s) => s.id === sessionId)?.priorProfile ?? f.profile;
+    let profile = prior;
+    let mode = "sin perfil (falta la key de Claude)";
+    if (hasKey && history.some((t) => t.role === "seeker")) {
+      try {
+        profile = mergeProfile(prior, await extractProfile(history, sectors, prior));
+        mode = "claude";
+      } catch (err) {
+        console.warn(`[caminos] profile extraction failed: ${(err as Error).message}`);
+        mode = "error al extraer el perfil";
+      }
+    }
+    saveSeeker(recordTurn(f, sessionId, history, profile, !!end, prior));
+    return { intake: profile, mode };
   },
 
   "/api/caminos": async ({ intake }: { intake: Intake }) => {
@@ -122,6 +153,10 @@ http
       if (req.method === "GET" && (req.url === "/" || req.url === "/index.html")) {
         return send(res, 200, fs.readFileSync(path.resolve(here, "../web/index.html"), "utf8"), "text/html; charset=utf-8");
       }
+      if (req.method === "GET" && req.url === "/vendor/elevenlabs-client.js") {
+        const lib = path.resolve(here, "../node_modules/@elevenlabs/client/dist/lib.iife.js");
+        return send(res, 200, fs.readFileSync(lib, "utf8"), "text/javascript; charset=utf-8");
+      }
       const route = req.method === "POST" && routes[req.url ?? ""];
       if (!route) return send(res, 404, { error: "not found" });
       const b = await body(req);
@@ -134,4 +169,4 @@ http
     }
   })
   // Localhost only: on the venue wifi anyone could otherwise spend our Claude credits.
-  .listen(PORT, "127.0.0.1", () => console.log(`caminos demo on http://localhost:${PORT} (${hasKey ? "Claude on" : "no API key: fixed script, rules order"})`));
+  .listen(PORT, "127.0.0.1", () => console.log(`caminos demo on http://localhost:${PORT} (${hasKey ? "Claude on" : "no API key: fixed script, rules order"}; voz natural ${voiceReady() ? "on" : "off"})`));

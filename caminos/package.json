@@ -8,10 +8,12 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "build": "tsc --noEmit && vitest run",
-    "dev": "tsx src/server.ts"
+    "dev": "tsx src/server.ts",
+    "voice:setup": "tsx src/voice-setup.ts"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.20.0"
+    "@anthropic-ai/sdk": "^1.20.0",
+    "@elevenlabs/client": "^1.42.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
