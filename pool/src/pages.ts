@@ -145,24 +145,49 @@ const checks = (name: string, values: readonly string[], label: (v: string) => s
 const calls = (current: number | null, required: boolean) =>
   CALL_CHOICES.map((n) => `<label class="inline"><input type="radio" name="callsPerMonth" value="${n}"${current === n ? " checked" : ""}${required ? " required" : ""}> ${esc(CALLS_LABEL(n))}</label>`).join("");
 
-export function pageB(ctx: Ctx, known: Known, prefill: Prefill): string {
+/** `review`: the same form for a mentor who is already complete (the refresh mail's "Review your profile"); it posts to /profile. */
+export function pageB(ctx: Ctx, known: Known, prefill: Prefill, opts: { review?: boolean } = {}): string {
+  const review = !!opts.review;
   return layout(
     ctx,
-    "Routes: confirm your mentor profile",
-    `${hello(ctx)}
-<p>Routes connects people who want to change careers with people who already did, and asks you for a chat only when it fits. To start, confirm what we know about you and answer three questions. It takes two minutes.</p>
+    review ? "Routes: review your profile" : "Routes: confirm your mentor profile",
+    `${review ? `<h1>Review your profile</h1>` : hello(ctx)}
+<p>${review ? "This is what we hold about you and what you told us. Change what is no longer true and save. It takes two minutes." : "Routes connects people who want to change careers with people who already did, and asks you for a chat only when it fits. To start, confirm what we know about you and answer three questions. It takes two minutes."}</p>
 ${knownBlock(known)}
-<form method="post" action="${esc(ctx.base)}/confirm">
+<form method="post" action="${esc(ctx.base)}/${review ? "profile" : "confirm"}">
 <fieldset><legend>1. What can you help with?</legend>
 ${checks("helpTypes", HELP_TYPES, helpLabel, prefill.helpTypes)}
 <label>A topic in one line (optional if you tick something above)<input type="text" name="topic" maxlength="300" value="${esc(prefill.topic)}"></label>
 </fieldset>
 <fieldset><legend>2. How many chats a month do you accept?</legend>${calls(prefill.callsPerMonth, true)}</fieldset>
 <fieldset><legend>3. Whom do you prefer to help?</legend>${checks("audience", AUDIENCES, (v) => AUDIENCE_LABEL[v as keyof typeof AUDIENCE_LABEL], prefill.audience)}</fieldset>
-<button type="submit">Confirm</button>
+<button type="submit">${review ? "Save" : "Confirm"}</button>
 </form>`,
   );
 }
+
+/** "Is your path still current?": one button that POSTs to the same URL (a GET never changes anything). `profileUrl`: the review page. */
+export const pageFresh = (ctx: Ctx, profileUrl: string): string =>
+  layout(
+    ctx,
+    "Routes: is your path still current?",
+    `<h1>Is your path still current?</h1><section><p>We ask every few months so the people who write to you meet your real path. If nothing has changed, one click is enough.</p>
+<form method="post" action="${esc(ctx.base)}/fresh"><p><button type="submit">Yes, it's still current</button></p></form>
+<p>Something changed? <a href="${esc(profileUrl)}">Review your profile</a>.</p></section>`,
+  );
+
+export const pageFreshDone = (ctx: Ctx, profileUrl: string): string =>
+  layout(ctx, "Routes: thank you", `<h1>Thanks!</h1><section><p>Your profile stays as it is.</p><p><a href="${esc(profileUrl)}">Review your profile</a></p></section>`);
+
+/** What a GET on a cancel link shows: one button that POSTs to the same URL. `action`: that URL. No names or contacts. */
+export const pageCancelConfirm = (ctx: Ctx, when: string, action: string): string =>
+  layout(
+    ctx,
+    "Routes: cancel your chat?",
+    `<h1>Cancel your chat on ${esc(whenLabel(when))}?</h1><section><p>Madrid time. We will let the other person know.</p>
+<form method="post" action="${esc(action)}"><p><button type="submit">Cancel the chat</button></p></form></section>`,
+    { footer: false },
+  );
 
 export function pageReady(ctx: Ctx, current: number | null): string {
   return layout(

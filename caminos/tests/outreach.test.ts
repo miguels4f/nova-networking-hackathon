@@ -148,23 +148,32 @@ describe("introDryRun", () => {
 describe("seekerUpdatesView", () => {
   it("passes through only what seekerUpdates returns, with the first name and the link once scheduled", async () => {
     const updates = [
-      { requestId: "r_1", mentorId: "m1", slots: ["2026-12-13T10:00:00.000Z", "2026-12-13T11:00:00.000Z"], scheduledFor: null },
-      { requestId: "r_2", mentorId: "m2", slots: [], scheduledFor: "2026-12-13T15:00:00.000Z" },
+      { requestId: "r_1", mentorId: "m1", slots: ["2026-12-13T10:00:00.000Z", "2026-12-13T11:00:00.000Z"], scheduledFor: null, cancelledBy: null },
+      { requestId: "r_2", mentorId: "m2", slots: [], scheduledFor: "2026-12-13T15:00:00.000Z", cancelledBy: null },
     ];
     const { deps } = fakes({ seekerUpdates: vi.fn(async () => updates), mentorContact: vi.fn(async (_db: Db, id: string) => contact({ firstName: id === "m1" ? "Lucía" : null })) } as Partial<OutreachDeps>);
     const view = await seekerUpdatesView(db, "g-1", deps);
     expect(view).toEqual([
-      { requestId: "r_1", mentorFirstName: "Lucía", slots: updates[0].slots, proposal: updates[0].slots[0], scheduledFor: null, meetingUrl: null },
-      { requestId: "r_2", mentorFirstName: null, slots: [], proposal: null, scheduledFor: updates[1].scheduledFor, meetingUrl: "https://app.test/reunion/tok-r_2" },
+      { requestId: "r_1", mentorFirstName: "Lucía", slots: updates[0].slots, proposal: updates[0].slots[0], scheduledFor: null, meetingUrl: null, cancelledBy: null },
+      { requestId: "r_2", mentorFirstName: null, slots: [], proposal: null, scheduledFor: updates[1].scheduledFor, meetingUrl: "https://app.test/reunion/tok-r_2", cancelledBy: null },
     ]);
     expect(deps.meetingLink).toHaveBeenCalledTimes(1);
-    for (const v of view) expect(Object.keys(v).sort()).toEqual(["meetingUrl", "mentorFirstName", "proposal", "requestId", "scheduledFor", "slots"]);
+    for (const v of view) expect(Object.keys(v).sort()).toEqual(["cancelledBy", "meetingUrl", "mentorFirstName", "proposal", "requestId", "scheduledFor", "slots"]);
+  });
+
+  it("keeps a cancelled call in the list with who cancelled it, and no time, slots or meeting link", async () => {
+    const updates = [{ requestId: "r_1", mentorId: "m1", slots: ["2026-12-13T10:00:00.000Z"], scheduledFor: "2026-12-13T15:00:00.000Z", cancelledBy: "mentor" as const }];
+    const { deps } = fakes({ seekerUpdates: vi.fn(async () => updates) } as Partial<OutreachDeps>);
+    expect(await seekerUpdatesView(db, "g-1", deps)).toEqual([
+      { requestId: "r_1", mentorFirstName: "Lucía", slots: [], proposal: null, scheduledFor: null, meetingUrl: null, cancelledBy: "mentor" },
+    ]);
+    expect(deps.meetingLink).not.toHaveBeenCalled();
   });
 
   it("returns nothing when there is nothing accepted, and never a Nova profile's name", async () => {
     const empty = fakes();
     expect(await seekerUpdatesView(db, "g-1", empty.deps)).toEqual([]);
-    const nova = fakes({ seekerUpdates: vi.fn(async () => [{ requestId: "r_1", mentorId: "m1", slots: ["2026-12-13T10:00:00.000Z"], scheduledFor: null }]), mentorContact: vi.fn(async () => contact({ novaSource: true })) } as Partial<OutreachDeps>);
+    const nova = fakes({ seekerUpdates: vi.fn(async () => [{ requestId: "r_1", mentorId: "m1", slots: ["2026-12-13T10:00:00.000Z"], scheduledFor: null, cancelledBy: null }]), mentorContact: vi.fn(async () => contact({ novaSource: true })) } as Partial<OutreachDeps>);
     expect((await seekerUpdatesView(db, "g-1", nova.deps))[0].mentorFirstName).toBeNull();
   });
 });

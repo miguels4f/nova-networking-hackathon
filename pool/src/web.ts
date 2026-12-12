@@ -5,12 +5,13 @@ import { bookCompletionCall, cancelCall, proposeSlots, startCall } from "./booki
 import { chooseStages, completeness } from "./completeness";
 import { clock, get, getSecret, type Db } from "./db";
 import { CALL_EARLY_MS, CALL_LATE_MS, checkCallTime, confirmEnrichment, enrichTurn, finishEnrichment } from "./enrich";
-import { makeToken, readMeetingToken, readToken } from "./links";
+import { makeToken, readCancelToken, readMeetingToken, readToken } from "./links";
 import { bPage, confirmB } from "./onboarding";
 import { dataSources, personFirstName } from "./outreach";
 import { educationEntries } from "./mentors";
 import * as pages from "./pages";
 import { feedbackOpen, getMeeting, meetingLinks, readFeedback, recordFeedback } from "./meetings";
+import { cancelMeeting, cancellableMeeting, markRefreshed, notifyMeetingCancelled } from "./reminders";
 import { SlotError, acceptRequest, declineRequest } from "./requests";
 import { optOut, personOptedOut } from "./suppression";
 import { CALLS_PER_MONTH, type DraftCard } from "./types";
@@ -33,11 +34,18 @@ import { CALLS_PER_MONTH, type DraftCard } from "./types";
 //   GET  /mentor/r/<token>/llamada       the live call inside Routes (Jitsi embedded), from «Join the call» (decision 672)
 //   GET  /mentor/r/<token>/feedback      the after-call feedback page (M3), from the "We have talked" button
 //   POST /mentor/r/<token>/feedback      { rating, learned, secondTalk } -> the mentor's feedback after the call (recordFeedback)
+//   GET  /mentor/x/<x token>             "Cancel your chat on <time>?" with one button (changes nothing; either side's link)
+//   POST /mentor/x/<x token>             cancel the booked call (cancelMeeting), tell the other person (the callback of setOnMeetingCancelled)
+//   GET  /mentor/<token>/fresh           "Is your path still current?" with one button (changes nothing)
+//   POST /mentor/<token>/fresh           the profile stays as it is (markRefreshed)
+//   GET  /mentor/<token>/profile         "Review your profile": the B form prefilled, for any level but C (C goes to its usual page)
+//   POST /mentor/<token>/profile         save it as the B confirm does, then markRefreshed
 //   GET  /mentor/<token>/optout and /mentor/r/<token>/optout   a confirmation page (changes nothing)
 //   POST /mentor/r/<token>/optout        opt out from a request email
 // handleMeeting serves GET /reunion/<v token>: the page of one meeting (a placeholder until the meeting room exists).
 
 const PREFIX = "/mentor/";
+const CANCELLED = "This chat was cancelled.";
 const MEETING_PREFIX = "/reunion/";
 const MAX_BODY = 64 * 1024;
 
@@ -205,6 +213,25 @@ const CALL_ERRORS: Record<string, [number, string]> = {
   opted_out: [403, "You asked us not to write to you again."],
 };
 
+/** Has this mentor signed up (a confirmed profile)? Only then does "is your path still current?" mean anything. */
+const refreshable = async (db: Db, personId: string): Promise<boolean> =>
+  !!(await get(db, "SELECT 1 AS x FROM pool_mentor_profile WHERE person_id = ? AND confirmed_at IS NOT NULL", personId));
+
+/** The profile and "still current?" pages are for signed-up mentors with their matching data complete; level C goes to its usual page. */
+const canReview = async (db: Db, personId: string): Promise<boolean> => (await refreshable(db, personId)) && (await completeness(db, personId)).level !== "C";
+
+/** GET /mentor/<token>/profile and /fresh. Nothing here changes anything. */
+async function personReview(res: Res, db: Db, token: string, personId: string, which: "profile" | "fresh", flashCode: string | null): Promise<void> {
+  const nonce = newNonce();
+  const ctx: pages.Ctx = { nonce, base: `${PREFIX}${token}`, sources: await dataSources(db, personId), firstName: await personFirstName(db, personId), flash: flashCode ? FLASH[flashCode] : undefined };
+  if (await personOptedOut(db, personId)) return html(res, 200, pages.pageOptedOut(ctx), nonce);
+  // A person with missing matching data (level C) is sent to their usual page, and so is someone who never signed up.
+  if (!(await canReview(db, personId))) return redirect(res, `${PREFIX}${token}`);
+  if (which === "fresh") return html(res, 200, pages.pageFresh(ctx, `${PREFIX}${token}/profile`), nonce);
+  const page = await bPage(db, personId);
+  return html(res, 200, pages.pageB(ctx, page.known, page.prefill, { review: true }), nonce);
+}
+
 async function personPost(req: Req, res: Res, db: Db, token: string, personId: string, action: string): Promise<void> {
   const to = (code: string) => redirect(res, `${PREFIX}${token}${code ? `?m=${code}` : ""}`);
 
@@ -218,20 +245,28 @@ async function personPost(req: Req, res: Res, db: Db, token: string, personId: s
     return to("");
   }
 
-  if (action === "confirm" || action === "calls") {
+  if (action === "fresh") {
+    if (!(await canReview(db, personId))) return to("");
+    await markRefreshed(db, personId);
+    const nonce = newNonce();
+    return html(res, 200, pages.pageFreshDone({ nonce, base: `${PREFIX}${token}`, sources: [], firstName: null }, `${PREFIX}${token}/profile`), nonce);
+  }
+
+  if (action === "confirm" || action === "calls" || action === "profile") {
     const level = (await completeness(db, personId)).level;
     if (level === "C") return to("unavailable");
     const body = await readBody(req);
     const prev = (await bPage(db, personId)).prefill;
     const answers =
-      action === "confirm"
+      action === "confirm" || action === "profile"
         ? { helpTypes: list(body.helpTypes), topic: str(body.topic, 300), callsPerMonth: Number(str(body.callsPerMonth, 2) || NaN), audience: list(body.audience) }
         : { helpTypes: prev.helpTypes, topic: prev.topic, callsPerMonth: Number(str(body.callsPerMonth, 2) || NaN), audience: prev.audience };
     try {
       await confirmB(db, personId, answers);
     } catch {
-      return to("invalid");
+      return action === "profile" ? redirect(res, `${PREFIX}${token}/profile?m=invalid`) : to("invalid");
     }
+    if (action === "profile") await markRefreshed(db, personId);
     forgetMentors();
     return to("saved");
   }
@@ -336,7 +371,7 @@ async function callApi(req: Req, res: Res, db: Db, personId: string, action: str
 
 async function requestRoute(req: Req, res: Res, db: Db, url: URL, secret: string, segs: string[]): Promise<void> {
   const t = readToken(secret, segs[1] ?? "");
-  const row = t?.kind === "r" ? await get<{ mentor_id: string; status: string }>(db, "SELECT mentor_id, status FROM pool_request WHERE id = ?", t.id) : undefined;
+  const row = t?.kind === "r" ? await get<{ mentor_id: string; status: string; cancelled_at: string | null }>(db, "SELECT mentor_id, status, cancelled_at FROM pool_request WHERE id = ?", t.id) : undefined;
   if (!t || !row) throw new HttpError(404, "not found");
   const base = `${PREFIX}r/${segs[1]}`;
   const nonce = newNonce();
@@ -354,11 +389,13 @@ async function requestRoute(req: Req, res: Res, db: Db, url: URL, secret: string
   const answered = row.status === "accepted" || row.status === "declined";
   const outcome = (): "accepted" | "declined" | "expired" => (answered ? (row.status as "accepted" | "declined") : "expired");
   const toPage = (code: string) => redirect(res, `${base}?a=accept${code ? `&m=${code}` : ""}`);
+  const cancelledPage = () => html(res, 200, pages.pageMessage(ctx, "Your chat", CANCELLED), nonce);
   const toFeedback = (code: string) => redirect(res, `${base}/feedback${code ? `?m=${code}` : ""}`);
 
   // M3, the mentor's feedback after the call, is its own page: GET shows the form (or the thanks), POST saves it.
   if (segs.length === 3 && segs[2] === "feedback") {
     if (await personOptedOut(db, row.mentor_id)) return html(res, 200, pages.pageOptedOut(ctx), nonce);
+    if (row.cancelled_at) return cancelledPage();
     const m = row.status === "accepted" ? await getMeeting(db, t.id) : null;
     if (!m) return toPage(row.status === "accepted" ? "" : "unavailable");
     if (req.method === "GET") {
@@ -382,6 +419,7 @@ async function requestRoute(req: Req, res: Res, db: Db, url: URL, secret: string
   // The live call inside Routes (decision 672): Jitsi embedded, only for a call the seeker has scheduled.
   if (segs.length === 3 && segs[2] === "llamada" && req.method === "GET") {
     if (await personOptedOut(db, row.mentor_id)) return html(res, 200, pages.pageOptedOut(ctx), nonce);
+    if (row.cancelled_at) return cancelledPage();
     const m = row.status === "accepted" ? await getMeeting(db, t.id) : null;
     if (!m) return toPage(row.status === "accepted" ? "" : "unavailable");
     return html(res, 200, pages.pageLiveCall(ctx, m.room, m.scheduledFor, `${base}?a=accept`), nonce, pages.liveCallCsp(nonce));
@@ -391,6 +429,7 @@ async function requestRoute(req: Req, res: Res, db: Db, url: URL, secret: string
   // ("when this person picks one of your times, you will both get an email").
   const showAccepted = async (already: boolean): Promise<void> => {
     if (await personOptedOut(db, row.mentor_id)) return html(res, 200, pages.pageOptedOut(ctx), nonce);
+    if (row.cancelled_at) return cancelledPage();
     const m = await getMeeting(db, t.id);
     if (!m) return html(res, 200, pages.pageRequest(ctx, "accepted", already, profile), nonce);
     return html(res, 200, pages.pageBooked(ctx, {
@@ -447,11 +486,37 @@ async function requestRoute(req: Req, res: Res, db: Db, url: URL, secret: string
 
 // ---------------------------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------------------------
+// Cancelling a booked call (the link in the mails of both people)
+
+const NO_CANCEL = "This chat can no longer be cancelled.";
+
+async function cancelRoute(req: Req, res: Res, db: Db, segs: string[]): Promise<void> {
+  const t = segs.length === 2 ? await readCancelToken(db, segs[1]) : null;
+  if (!t) throw new HttpError(404, "not found");
+  if (req.method !== "GET" && req.method !== "POST") throw new HttpError(405, "method not allowed");
+  const nonce = newNonce();
+  const ctx: pages.Ctx = { nonce, base: "", sources: [], firstName: null };
+  const gone = () => html(res, 200, pages.pageMessage(ctx, "Chat", NO_CANCEL), nonce);
+  // A GET only asks: mail scanners open every link, so cancelling is the POST of the button on this page.
+  if (req.method === "GET") {
+    const open = await cancellableMeeting(db, t.requestId);
+    return open ? html(res, 200, pages.pageCancelConfirm(ctx, open.scheduledFor, `${PREFIX}x/${segs[1]}`), nonce) : gone();
+  }
+  const done = await cancelMeeting(db, t.requestId, t.side);
+  if (!done.cancelled || !done.scheduledFor) return gone();
+  await notifyMeetingCancelled({ requestId: t.requestId, mentorId: done.mentorId, seekerId: done.seekerId, scheduledFor: done.scheduledFor, by: t.side });
+  return html(res, 200, pages.pageMessage(ctx, "Chat cancelled", "Done. We've let the other person know."), nonce);
+}
+
+// ---------------------------------------------------------------------------------------------
+
 async function route(req: Req, res: Res, db: Db, url: URL): Promise<void> {
   const segs = url.pathname.slice(PREFIX.length).split("/");
   if (segs[segs.length - 1] === "") segs.pop();
   const secret = await getSecret(db);
   if (segs[0] === "r") return requestRoute(req, res, db, url, secret, segs);
+  if (segs[0] === "x") return cancelRoute(req, res, db, segs);
 
   const t = readToken(secret, segs[0] ?? "");
   const personId = t?.kind === "m" ? t.id : undefined;
@@ -465,6 +530,10 @@ async function route(req: Req, res: Res, db: Db, url: URL): Promise<void> {
   if (segs.length === 2 && segs[1] === "optout" && req.method === "GET") {
     const nonce = newNonce();
     return html(res, 200, pages.pageOptOutConfirm({ nonce, base: `${PREFIX}${segs[0]}`, sources: [], firstName: null }), nonce);
+  }
+  if (segs.length === 2 && (segs[1] === "profile" || segs[1] === "fresh") && req.method === "GET") {
+    const m = url.searchParams.get("m");
+    return personReview(res, db, segs[0], personId, segs[1], m && Object.hasOwn(FLASH, m) ? m : null);
   }
   if (req.method !== "POST") throw new HttpError(405, "method not allowed");
   return personPost(req, res, db, segs[0], personId, segs.slice(1).join("/"));
@@ -529,13 +598,14 @@ export async function handleMeeting(req: Req, res: Res, db?: Db): Promise<boolea
     if (req.method !== "GET") throw new HttpError(405, "method not allowed");
     const requestId = await readMeetingToken(conn, segs[0]);
     // Only an accepted request has a meeting: a declined or pending one answers like a missing one.
-    const row = requestId ? await get<{ scheduled_for: string | null }>(conn, "SELECT scheduled_for FROM pool_request WHERE id = ? AND status = 'accepted'", requestId) : undefined;
+    const row = requestId ? await get<{ scheduled_for: string | null; cancelled_at: string | null }>(conn, "SELECT scheduled_for, cancelled_at FROM pool_request WHERE id = ? AND status = 'accepted'", requestId) : undefined;
     if (!row) throw new HttpError(404, "not found");
     const nonce = newNonce();
     const ctx: pages.Ctx = { nonce, base: "", sources: [], firstName: null };
     const page = `${MEETING_PREFIX}${segs[0]}`;
-    const m = await getMeeting(conn, requestId!);
-    if (!m) html(res, 200, pages.pageMessage(ctx, "Your chat", "There is no time yet. When one is chosen, you will both get an email."), nonce);
+    const m = row.cancelled_at ? null : await getMeeting(conn, requestId!);
+    if (row.cancelled_at) html(res, 200, pages.pageMessage(ctx, "Your chat", CANCELLED), nonce);
+    else if (!m) html(res, 200, pages.pageMessage(ctx, "Your chat", "There is no time yet. When one is chosen, you will both get an email."), nonce);
     else if (segs.length === 2) html(res, 200, pages.pageLiveCall(ctx, m.room, m.scheduledFor, page), nonce, pages.liveCallCsp(nonce));
     else html(res, 200, pages.pageBooked(ctx, { when: m.scheduledFor, joinUrl: `${page}/llamada`, calendar: meetingLinks(m).calendar, feedbackUrl: null, feedbackOpen: false, feedbackGiven: false, profileLink: null }), nonce);
   } catch (err) {

@@ -182,7 +182,7 @@ Everything the users read is English; kit data (job titles, sectors) stays as it
   "subject": "Ana, from gestora de banca to tecnología: a 30-minute chat?",
   "intro": "I'm the Routes agent, an AI assistant that connects people who want to change jobs with people who already made that move. Ana would like to talk to you.",
   "why": "I'm writing to you because you started as «…», where Ana is today, and moved into … It's exactly the path Ana is considering.",
-  "ask": "Could you spare 30 minutes for a chat? …",
+  "ask": "Could you spare 30 minutes to help someone start the path you walked? …",
   "seeker": { "firstName": "Ana", "picture": "https://lh3.googleusercontent.com/…", "line": "Gestora de banca · Madrid", "studies": "Grado en ADE", "destination": "Tecnología" },
   "cited": [{ "text": "…", "field": "stages[0].title", "value": "…" }],   // at most 3
   "by": "claude",                   // or "template"
@@ -220,8 +220,8 @@ After sending, show: **"I'm contacting profiles. I'll let you know as soon as so
 ```
 
 `/api/seeker` carries the same state per request in `requests[]`: `status` is `"sent"` (waiting), `"accepted"` (with
-`slots`, `requestId`), `"scheduled"` (with `scheduledFor`, `slot` as text, `meetingUrl`) or `"met"`; plus `via`
-(`"pool"` or `"legacy"`). **Declines never appear**: a declined, expired or opted-out request stays `"sent"`, and nothing
+`slots`, `requestId`), `"scheduled"` (with `scheduledFor`, `slot` as text, `meetingUrl`), `"cancelled"` (with `cancelledBy`: `"mentor"` or
+`"seeker"`; no time, slots or link) or `"met"`; plus `via` (`"pool"` or `"legacy"`). **Declines never appear**: a declined, expired or opted-out request stays `"sent"`, and nothing
 is swapped (`swaps` is always `[]`; `POST /api/request/swapped` is a no-op kept so today's tab does not error).
 
 **4. Schedule: `POST /api/schedule`**
@@ -236,6 +236,22 @@ is swapped (`swaps` is always `[]`; `POST /api/request/swapped` is a no-op kept 
 
 Each side gets its own email with the time and the meeting link (no `/mentor/` link in either). Then "I had the chat"
 (`/api/meeting/met`) works as before: it needs `"scheduled"`.
+
+**5. Reminders, cancel and profile refresh (`src/reminders.ts`, English, all through `sendMail`)**
+
+The pool decides what is due and holds the claims (`pool/src/reminders.ts`); caminos writes and sends. One pass runs 60 s
+after start and every 15 minutes, never two at once, when `DATABASE_URL` is set and `REMINDERS` is not `off`.
+
+- Intro reminder: one mail, 2 days after an unanswered intro (same Yes / No links), never a second.
+- Call reminder: 24 h before a call booked more than 24 h ahead, to each side as its own mail (no reply-to). The mentor's copy
+  has the stop link; the seeker's has no mentor link. Each copy has a one-click cancel (`/mentor/x/<token>`).
+- Cancel notice: when a call is cancelled on its page, the other side is told kindly (runs even with `REMINDERS=off`). The
+  seeker's page then shows the request as `"cancelled"` with who cancelled it.
+- Profile refresh: every 4 months a mentor who signed up gets "Update my profile" (login link) and "My path is still
+  current"; asked again every 30 days until they answer.
+- Every item is claimed in the database before its mail is sent, so two runs never send twice; a failed send is logged by
+  code and not retried. Nobody with a Nova source, nobody opted out (checked again right before the send).
+  The log line holds counts only: `[reminders] intro 1, meeting 2, refresh 0, skipped 0, failed 0` (a dry run counts as sent).
 
 **To remove once the Routes tab uses the new shape:** the legacy request path (`legacyRequest` and the `intake` branch of
 `/api/draft` with its `top`/`question`/`bottom` fields, in `src/server.ts`; the open-request cap `MAX_REQUESTS`) and the old

@@ -137,11 +137,17 @@ not paste it anywhere public; set `PUBLIC_URL=http://127.0.0.1:5174` to point it
 | `POST /mentor/r/<token>/answer` | `a=accept` with the ticked `slot` values: `acceptRequest`; a `SlotError` shows the ask page again with the reason ("Marca al menos un hueco.", "Elige como mucho 6 huecos.", "Alguno de los huecos ya no vale; elige otro.") and the request stays pending. Ticked slots that are now in the past are dropped; only when none is left does the page ask again ("Los huecos que marcaste ya han pasado; elige otros.", the request stays pending). `a=decline`: `declineRequest`, no slot, no reason. An answered request is never flipped by a second answer; the "Revisa o completa tu perfil de mentor" link (the `m` token) shows only right after the mentor's own first answer, never when an answered request is opened again; an opted-out mentor cannot answer |
 | `GET /mentor/<token>/optout`, `GET /mentor/r/<token>/optout` | The stop link a mail carries. Shows "Don't want to receive more messages from Routes?" and ONE button that POSTs to the same URL. A GET never opts anyone out: mail scanners prefetch every link |
 | `POST /mentor/<token>/optout`, `POST /mentor/r/<token>/optout` | `optOut` with origin `stop_link`. Every page has the "I don't want to receive more messages" button and one line saying who we are (an AI agent), where the data came from and how to opt out |
-| `GET /reunion/<token>` | `handleMeeting(req, res, db?)` (same contract as `handleMentor`: `false` for other URLs and without a database). The meeting page for the two people: "Your chat", the scheduled time (Madrid time) or "There is no time yet.", and "The room opens here at the time of the chat." No names or contacts. A placeholder until the meeting room replaces it. Only a `v` token of an accepted request opens it; anything else is the same 404. The caller (`caminos/src/server.ts`) must call `handleMeeting` as it calls `handleMentor`; `npm run dev:mentor` does |
+| `GET /mentor/x/<x token>` | "Cancel your chat on <Madrid time>?" and ONE button that POSTs to the same URL (a GET never cancels). A call already cancelled, past, never scheduled or unknown shows "This chat can no longer be cancelled." Never shows the other person's contact |
+| `POST /mentor/x/<x token>` | `cancelMeeting` with the side inside the token, then the callback of `setOnMeetingCancelled` (awaited; an error is logged by its code only), then "Done. We've let the other person know." |
+| `GET /mentor/<token>/fresh` | "Is your path still current?" and ONE button "Yes, it's still current" that POSTs to the same URL. Changes nothing. Someone who never signed up (no `confirmed_at`) or has missing data (level C) is redirected to their usual page |
+| `POST /mentor/<token>/fresh` | `markRefreshed`, then "Thanks! Your profile stays as it is." with a link to the profile page |
+| `GET /mentor/<token>/profile` | "Review your profile": the level B form (what we hold plus the three questions, prefilled) for ANY level but C, ready included. Level C goes to its usual page |
+| `POST /mentor/<token>/profile` | Saves exactly as the B confirm does (`confirmB`), then `markRefreshed`; wrong answers show the form again with the reason and refresh nothing |
+| `GET /reunion/<token>` | `handleMeeting(req, res, db?)` (same contract as `handleMentor`: `false` for other URLs and without a database). The meeting page for the two people: "Your chat", the scheduled time (Madrid time) or "There is no time yet." ("This chat was cancelled." for a cancelled call, here and on the mentor's request page), and "The room opens here at the time of the chat." No names or contacts. A placeholder until the meeting room replaces it. Only a `v` token of an accepted request opens it; anything else is the same 404. The caller (`caminos/src/server.ts`) must call `handleMeeting` as it calls `handleMentor`; `npm run dev:mentor` does |
 
-Links (`src/links.ts`): `token = base64url("m:<personId>", "r:<requestId>" or "v:<requestId>") + "." + base64url(HMAC-SHA256)`, signed with
+Links (`src/links.ts`): `token = base64url("m:<personId>", "r:<requestId>", "v:<requestId>" or "x:<side>:<requestId>") + "." + base64url(HMAC-SHA256)`, signed with
 a key derived from the pool secret (`POOL_SECRET`, or the one in `pool_meta`; leave `POOL_SECRET` unset so the app and every
-laptop share the database's secret, or set the same value everywhere, or links and opt-outs stop matching). A wrong signature, a request token on a mentor route (or the reverse) or an unknown id is the same 404. The third kind, `v`, is a meeting link: it opens `/reunion/` and is a 404 on every `/mentor/` route, and an `m` or `r` token is a 404 on `/reunion/`.
+laptop share the database's secret, or set the same value everywhere, or links and opt-outs stop matching). A wrong signature, a request token on a mentor route (or the reverse) or an unknown id is the same 404. The third kind, `v`, is a meeting link: it opens `/reunion/` and is a 404 on every `/mentor/` route, and an `m` or `r` token is a 404 on `/reunion/`. The fourth kind, `x`, cancels one booked call (the payload holds the request id and the side, `mentor` or `seeker`): it opens only `/mentor/x/`, it is a 404 on every other route, and every other kind is a 404 on `/mentor/x/`. An `x` token may go in a mail the seeker reads; an `m` or `r` token never.
 They do not expire. For the teammate who sends the emails (both are async because the secret may be in the database):
 
 ```ts
@@ -151,6 +157,9 @@ await requestLink(db, requestId, "accept");  // <PUBLIC_URL>/mentor/r/<token>?a=
 await stopLink(db, requestId);               // <PUBLIC_URL>/mentor/r/<token>/optout   (GET asks, the button POSTs)
 await meetingLink(db, requestId);            // <PUBLIC_URL>/reunion/<v token>
 await readMeetingToken(db, token);           // the request id, or null (malformed, wrong signature, not a v token)
+await cancelLink(db, requestId, "mentor");   // <PUBLIC_URL>/mentor/x/<x token>   ("seeker" for the seeker's mail; GET asks, the button POSTs)
+await profileLink(db, personId);             // <PUBLIC_URL>/mentor/<m token>/profile   (the refresh mail's "Review your profile")
+await freshLink(db, personId);               // <PUBLIC_URL>/mentor/<m token>/fresh     (the refresh mail's "Yes, it's still current")
 ```
 
 ### What the email sender needs about a mentor (`src/outreach.ts`)
@@ -197,7 +206,8 @@ await seekerMeetingsInWindow(db, seekerId, at = clock());                  // sc
   `declineRequest` is the same for a decline (conditional on `status = 'sent'`, the `declined` event only when a row changed),
   so a late decline never overwrites an accept. `setRequestStatus` still exists for expiry.
 - **What the seeker hears**: `seekerUpdates` returns only `accepted` rows as `{ requestId, mentorId, slots (future only,
-  ascending), scheduledFor }`, oldest answer first. A decline never reaches the seeker (`docs/IDEA.md`, Reglas: doble
+  ascending), scheduledFor, cancelledBy }`, oldest answer first. A call cancelled from a mail link stays in the list with
+  `cancelledBy` `'mentor'` or `'seeker'` (and `scheduledFor` kept) so the seeker learns of it; otherwise `cancelledBy` is `null`. A decline never reaches the seeker (`docs/IDEA.md`, Reglas: doble
   aceptación): sent, declined and expired rows are neither returned nor hinted at.
 - **Scheduling**: `scheduleRequest` runs in one transaction (it locks the seeker's rows, so two at once cannot both pass the
   cap). A missing request, another seeker's and one that is not `accepted` all throw the same `ScheduleError('not_found')`, so a
@@ -208,6 +218,47 @@ await seekerMeetingsInWindow(db, seekerId, at = clock());                  // sc
   (ids only) and returns `{ requestId, mentorId, scheduledFor, already: false }`.
 - **Columns** (`schema.sql` and the migration in `db.ts`): `pool_request.slots` TEXT, `scheduled_for` and `scheduled_at`
   VARCHAR(191), index `request_seeker (seeker_id, created_at)`. An existing database gets them when it is opened.
+
+### Reminders, cancelling and the profile refresh (`src/reminders.ts`)
+
+What the mail side (`caminos/src/outreach.ts`, `mail.ts`) asks of the pool. Nothing here sends a mail or holds a name, email or
+phone; every send goes through `caminos/src/mail.ts` `sendMail` (allowlist, dry run by default). The pattern for each mail: list who
+is due, check `personOptedOut` right before sending, **claim** the item (a conditional UPDATE that only one caller wins), send, never
+retry a failed send in a loop. Times are full UTC ISO strings; `created_at` and `confirmed_at` are dates and are compared as dates.
+
+```ts
+INTRO_REMINDER_DAYS = 2; MEETING_REMINDER_HOURS = 24; REFRESH_MONTHS = 4; REFRESH_REASK_DAYS = 30;
+await dueIntroReminders(db, at = clock());   // [{ requestId, mentorId, seekerId, subject, message }]
+await claimIntroReminder(db, requestId);     // true for ONE caller, ever, per request
+await dueMeetingReminders(db, at = clock()); // [{ requestId, mentorId, seekerId, scheduledFor }]
+await claimMeetingReminder(db, requestId);
+await cancelMeeting(db, requestId, side, at = clock()); // { cancelled, mentorId, seekerId, scheduledFor }
+setOnMeetingCancelled(async (c) => { /* { requestId, mentorId, seekerId, scheduledFor, by } */ });
+await dueRefreshes(db, at = clock());        // [{ personId }]
+await claimRefresh(db, personId, at = clock());
+await markRefreshed(db, personId, at = clock());
+```
+
+- **Intro reminder** (the mentor did not answer): status `sent`, created at least 2 days before `at` (dates), `intro_reminded_at` null,
+  mentor not opted out. `subject` is the first non-blank line of the seeker's message (null without one). The claim also needs the
+  request to be still `sent`, so a mentor who answered meanwhile gets no reminder. One per request, whatever happens after.
+- **Meeting reminder**: accepted, `scheduled_for` set, not cancelled, `meeting_reminded_at` null, the call 0 to 24 h away, AND booked
+  (`scheduled_at`) at least 24 h before the call, so a chat booked for tomorrow morning gets no "reminder" minutes after its booking mail.
+  The claim refuses a cancelled call. The opt-out is not checked here (the seeker is a recipient too): check the recipient before sending.
+- **Cancel**: only a scheduled, not yet cancelled, future call changes (the row is locked, so two cancels at once have one winner). It
+  sets `cancelled_at` and `cancelled_by` and logs `meeting_cancelled { requestId, by }`; anything else returns `cancelled: false`
+  (`mentorId` and `seekerId` empty for an unknown request). `POST /mentor/x/<token>` calls it, then the registered callback (`notifyMeetingCancelled`):
+  an error there is logged as `[mentor] cancel_callback <code>` and never reaches the person. A cancelled call still counts
+  in `seekerMeetingsInWindow` (the cap counts approvals; unchanged on purpose).
+- **Refresh**: due for a mentor with `confirmed_at` set and not opted out, whose last confirmation (the later of `confirmed_at` and
+  `refreshed_at`) is at least 4 calendar months before `at` (the day is clamped to the end of a shorter month), and who was not asked in
+  the last 30 days (`refresh_asked_at` null, 30 days old or more, or older than the last confirmation). So an unanswered mail is asked
+  again every month. `claimRefresh` re-checks that the mentor is due and updates only if `refresh_asked_at` and `refreshed_at` are
+  still what it read, so one of two runs at once wins and a mentor who answered meanwhile is not asked. `markRefreshed` (the "still
+  current" button, or saving the profile page) sets `refreshed_at`, restarts the 4 months and logs `profile_refreshed`; it does
+  nothing for someone without a confirmed profile.
+- **Columns** (`schema.sql` and the migration in `db.ts`, all VARCHAR(191)): `pool_request.intro_reminded_at`, `meeting_reminded_at`,
+  `cancelled_at`, `cancelled_by`; `pool_mentor_profile.refreshed_at`, `refresh_asked_at`.
 
 Pages are escaped everywhere, POST bodies are limited to 64 KB and validated, responses carry a nonce-based CSP and
 `Referrer-Policy: no-referrer` (the token is in the URL). Nothing in a log holds a name, email or phone.

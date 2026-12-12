@@ -119,6 +119,18 @@ describe("pool requests on the seeker's record", () => {
     expect(seekerView(met)[0].status).toBe("met");
     expect(syncFromPool(met, [{ requestId: "r_1", slots, scheduledFor: slots[1], meetingUrl: "x" }]).requests![0].status).toBe("met");
   });
+  it("a cancelled call stays visible with who cancelled it and nothing else (no time, no slots, no link), and cannot be marked as met", () => {
+    const slots = ["2026-12-14T08:00:00.000Z"];
+    const sch = syncFromPool(pool(), [{ requestId: "r_1", slots, scheduledFor: slots[0], meetingUrl: "https://app.test/reunion/tok" }]);
+    for (const by of ["mentor", "seeker"] as const) {
+      const f = syncFromPool(sch, [{ requestId: "r_1", slots, scheduledFor: slots[0], meetingUrl: null, cancelledBy: by }]);
+      expect(seekerView(f)[0]).toMatchObject({ status: "cancelled", cancelledBy: by, slots: [], scheduledFor: null, meetingUrl: null, slot: undefined });
+      expect(() => markMet(f, "P1")).toThrow(JourneyError);
+    }
+    // A call already met keeps its own state.
+    const met = markMet(sch, "P1");
+    expect(syncFromPool(met, [{ requestId: "r_1", slots, scheduledFor: slots[0], meetingUrl: null, cancelledBy: "mentor" }]).requests![0].status).toBe("met");
+  });
   it("a pool request has no open cap on the seeker's file (the pool's caps decide)", () => {
     let f: SeekerFile = { id: "demo-12345678", profile: emptyIntake(), sessions: [] };
     for (let i = 0; i < 8; i++) f = recordRequest(f, { ...req(`P${i}`), via: "pool" });
