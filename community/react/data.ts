@@ -3,7 +3,10 @@
 import original from '../circles'
 import { configureFounders, expandDirectory } from './founders'
 
-export const foundersDemo = typeof document === 'undefined' || document.documentElement.hasAttribute('data-founders') || new URLSearchParams(location.search).has('founders')
+// The person changing career wants to found a company (<html data-founders>, the default build).
+// ?clinical swaps in the other career change this app has: an ICU nurse moving into clinical research.
+const flags = typeof document === 'undefined' ? undefined : new URLSearchParams(location.search)
+export const foundersDemo = !flags || flags.has('founders') || (document.documentElement.hasAttribute('data-founders') && !flags.has('clinical'))
 const scenarios = structuredClone(original)
 
 export type Member = {
