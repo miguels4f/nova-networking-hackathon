@@ -29,8 +29,8 @@ export function assertNoContact(payload: unknown): void {
 /** Replace emails and phone numbers in free text (a mentor's own message) before it goes to Claude. */
 export function redactContact(text: string): string {
   return text
-    .replace(new RegExp(EMAIL.source, "g"), "[contacto omitido]")
-    .replace(PHONE_RUN, (m) => (looksLikeContact(m) ? "[contacto omitido]" : m));
+    .replace(new RegExp(EMAIL.source, "g"), "[contact removed]")
+    .replace(PHONE_RUN, (m) => (looksLikeContact(m) ? "[contact removed]" : m));
 }
 
 const fold = (ch: string) => ch.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();

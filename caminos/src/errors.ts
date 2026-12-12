@@ -15,3 +15,10 @@ export function loggable(err: unknown): unknown {
   const code = typeof e.code === "string" ? e.code : typeof e.errno === "number" ? `errno ${e.errno}` : "unknown";
   return Object.assign(new Error(`database error ${code}`), { code });
 }
+
+/** A short code for a log line: the error's code (a MailError or MySQL code) or its class name, never its message. */
+export function codeOf(err: unknown): string {
+  const e = err as { code?: unknown; name?: unknown } | null;
+  const c = typeof e?.code === "string" ? e.code : typeof e?.name === "string" ? e.name : "";
+  return /^[A-Za-z0-9_]{1,40}$/.test(c) ? c : "error";
+}

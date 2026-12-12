@@ -2,7 +2,7 @@
 // (the seeker's stored file, never what the page sends) and from the server (its own match reasons), cleaned of any email
 // or phone number. server.ts stays thin: it signs what this returns. Dependencies are injected so the tests need no server.
 import { assertNoContact, redactContact } from "../../pool/src/guard";
-import { BadRequest } from "./errors";
+import { BadRequest, codeOf } from "./errors";
 import { scoreMentor } from "./match";
 import { composeIntro, introPayload, templateWhy, type IntroCard, type IntroDraft } from "./intro";
 import { toSeeker, type SeekerFile } from "./interview";
@@ -23,6 +23,8 @@ export type Cited = { text: string; field: string; value: string };
 export type Draft = IntroDraft & { cited: Cited[] };
 
 const NAME_MAX = 40;
+/** The role a draft shows when the profile has none. The subject then never quotes it (roleFallback). */
+export const ROLE_FALLBACK = "someone who wants to change jobs";
 
 /** One line, no emails or phone numbers, at most `max` characters. */
 const oneLine = (s: unknown, max: number): string => redactContact(String(s ?? "").replace(/\s+/g, " ").trim()).slice(0, max);
@@ -36,8 +38,10 @@ export async function buildDraft(a: { seekerId: string; destination: string; bri
   const match = scoreMentor(seeker, mentor, { destination: a.destination, bridge: a.bridge ?? undefined });
   if (!match) throw new BadRequest("this mentor does not match this destination");
 
+  const role = oneLine(profile.currentRole || seeker.origin.title || seeker.origin.area, 80);
+  const roleFallback = !role;
   const who = {
-    role: oneLine(profile.currentRole || seeker.origin.title || seeker.origin.area, 80) || "alguien que quiere cambiar",
+    role: role || ROLE_FALLBACK,
     city: oneLine(profile.city, 80) || undefined,
     destination: a.destination,
   };
@@ -45,12 +49,13 @@ export async function buildDraft(a: { seekerId: string; destination: string; bri
   // Free text is redacted and capped like the rest; none of this goes to Claude (introPayload picks its own fields from `who`).
   const person = {
     ...who,
+    roleFallback,
     firstName: oneLine(contact?.firstName, NAME_MAX) || null,
     picture: googlePicture(contact?.picture),
     studies: oneLine(profile.education, 80) || null,
   };
   const cited = match.reasons.slice(0, 3).map(({ text, field, value }) => ({ text, field, value }));
-  const template = templateWhy(match, a.destination, who.role);
+  const template = templateWhy(match, a.destination, who.role, { firstName: person.firstName, roleFallback });
   const shown = await d.shownName(a.mentorId);
 
   let why = template;
@@ -60,9 +65,11 @@ export async function buildDraft(a: { seekerId: string; destination: string; bri
       const payload = introPayload({ ...who, motivation: redactContact(String(profile.motivation ?? "")).slice(0, 300) }, mentor, match, match.reasons.slice(0, 3));
       assertNoContact(payload); // an email or phone in the mentor's story: no Claude, the template instead
       why = await d.claude(payload);
+      // The role is only the stand-in: Claude's subject could quote it, so the template's subject goes instead.
+      if (roleFallback) why = { ...why, subject: template.subject };
       by = "claude";
     } catch (err) {
-      d.log(`[caminos] intro draft via Claude failed, using the template: ${(err as Error).message}`);
+      d.log(`[caminos] intro draft via Claude failed, using the template: ${codeOf(err)}`);
     }
   }
   // Nothing with an email or phone leaves in a draft, whoever wrote it: Claude's text gets one more try as the template.

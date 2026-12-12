@@ -18,7 +18,7 @@ describe("assertNoContact", () => {
     expect(looksLikeContact("2019-2021")).toBe(false);
   });
   it("redacts contact data in a mentor's own words", () => {
-    expect(redactContact("Escribe a a@b.co o llama al 600 111 222, desde 2019-01 hasta 2021-05")).toBe("Escribe a [contacto omitido] o llama al [contacto omitido], desde 2019-01 hasta 2021-05");
+    expect(redactContact("Escribe a a@b.co o llama al 600 111 222, desde 2019-01 hasta 2021-05")).toBe("Escribe a [contact removed] o llama al [contact removed], desde 2019-01 hasta 2021-05");
   });
 });
 

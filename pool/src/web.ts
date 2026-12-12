@@ -48,24 +48,24 @@ type Flash = { kind: "ok" | "error"; text: string };
 
 // Fixed messages, chosen by a short code in the redirect: the page never echoes the query string.
 const FLASH: Record<string, Flash> = {
-  saved: { kind: "ok", text: "Listo, hemos guardado tus respuestas. Gracias." },
-  booked: { kind: "ok", text: "Llamada reservada." },
-  cancelled: { kind: "ok", text: "Hemos cancelado tu llamada." },
-  invalid: { kind: "error", text: "Revisa tus respuestas: marca al menos una forma de ayudar o escribe un tema, elige cuántas charlas al mes y a quién prefieres ayudar." },
-  bad_phone: { kind: "error", text: "El teléfono no parece válido. Escríbelo con prefijo (+34) o con sus 9 dígitos." },
-  bad_slot: { kind: "error", text: "Esa hora ya no está disponible. Elige otra." },
-  phone_in_use: { kind: "error", text: "Ese teléfono no se puede usar. Prueba con otro." },
-  consent: { kind: "error", text: "Necesitamos que aceptes que usemos tu teléfono para la llamada que agendas." },
-  unavailable: { kind: "error", text: "Eso no está disponible ahora." },
+  saved: { kind: "ok", text: "Done, we have saved your answers. Thank you." },
+  booked: { kind: "ok", text: "Call booked." },
+  cancelled: { kind: "ok", text: "We have cancelled your call." },
+  invalid: { kind: "error", text: "Check your answers: tick at least one way to help or write a topic, and choose how many chats a month and whom you prefer to help." },
+  bad_phone: { kind: "error", text: "That phone number does not look valid. Write it with the prefix (+34) or with its 9 digits." },
+  bad_slot: { kind: "error", text: "That time is no longer available. Choose another one." },
+  phone_in_use: { kind: "error", text: "That phone number cannot be used. Try another one." },
+  consent: { kind: "error", text: "We need you to agree that we use your phone for the call you are booking." },
+  unavailable: { kind: "error", text: "That is not available right now." },
 };
 
 // Why a mentor's slots were refused when accepting (acceptRequest).
 const SLOT_FLASH: Record<SlotError["code"], Flash> = {
-  no_slots: { kind: "error", text: "Marca al menos un hueco." },
-  too_many_slots: { kind: "error", text: "Elige como mucho 6 huecos." },
-  bad_slot: { kind: "error", text: "Alguno de los huecos ya no vale; elige otro." },
+  no_slots: { kind: "error", text: "Tick at least one time." },
+  too_many_slots: { kind: "error", text: "Choose at most 6 times." },
+  bad_slot: { kind: "error", text: "One of the times is no longer valid; choose another one." },
 };
-const PAST_FLASH: Flash = { kind: "error", text: "Los huecos que marcaste ya han pasado; elige otros." };
+const PAST_FLASH: Flash = { kind: "error", text: "The times you ticked have already passed; choose others." };
 // How many slots the accept page offers (the mentor marks up to 6 of them).
 const ASK_SLOTS = 24;
 
@@ -192,10 +192,10 @@ async function showPerson(res: Res, db: Db, token: string, personId: string, fla
 }
 
 const CALL_ERRORS: Record<string, [number, string]> = {
-  not_booked: [409, "No tienes ninguna llamada reservada."],
-  too_early: [409, `Todavía no es la hora de tu llamada. Puedes empezar ${CALL_EARLY_MS / 60_000} minutos antes.`],
-  too_late: [409, `La hora de tu llamada ya pasó (hasta ${CALL_LATE_MS / 60_000} minutos después). Reserva otra.`],
-  opted_out: [403, "Nos pediste que no te escribiéramos más."],
+  not_booked: [409, "You have no call booked."],
+  too_early: [409, `It is not time for your call yet. You can start ${CALL_EARLY_MS / 60_000} minutes before.`],
+  too_late: [409, `The time of your call has passed (up to ${CALL_LATE_MS / 60_000} minutes after). Book another one.`],
+  opted_out: [403, "You asked us not to write to you again."],
 };
 
 async function personPost(req: Req, res: Res, db: Db, token: string, personId: string, action: string): Promise<void> {
@@ -287,7 +287,7 @@ function readCard(v: unknown): DraftCard {
 
 async function callApi(req: Req, res: Res, db: Db, personId: string, action: string): Promise<void> {
   const fail = (code: string) => {
-    const [status, error] = CALL_ERRORS[code] ?? [500, "Algo ha fallado."];
+    const [status, error] = CALL_ERRORS[code] ?? [500, "Something went wrong."];
     return json(res, status, { error, code });
   };
   const e = await openBooking(db, personId);
@@ -420,13 +420,13 @@ async function route(req: Req, res: Res, db: Db, url: URL): Promise<void> {
 function fail(res: Res, err: unknown, isJson: boolean, tag: string): void {
   if (res.headersSent) return;
   if (err instanceof HttpError) {
-    if (isJson) json(res, err.status, { error: err.status === 404 ? "No encontrado." : "Petición no válida." });
-    else if (err.status === 404) plainPage(res, 404, "Enlace no válido", "Este enlace no es válido o está incompleto. Usa el enlace del mensaje que recibiste.");
-    else plainPage(res, err.status, err.status === 405 ? "No disponible" : "Petición no válida", "No hemos podido atender esta petición.");
+    if (isJson) json(res, err.status, { error: err.status === 404 ? "Not found." : "Invalid request." });
+    else if (err.status === 404) plainPage(res, 404, "Link not valid", "This link is not valid or is incomplete. Use the link in the message you received.");
+    else plainPage(res, err.status, err.status === 405 ? "Not available" : "Invalid request", "We could not handle this request.");
   } else {
     console.error(`[${tag}] ${(err as { code?: string }).code ?? (err as Error).name}${process.env.POOL_DEBUG === "1" ? `: ${(err as Error).message}` : ""}`);
-    if (isJson) json(res, 500, { error: "Algo ha fallado. Inténtalo de nuevo." });
-    else plainPage(res, 500, "Algo ha fallado", "Inténtalo de nuevo en unos minutos.");
+    if (isJson) json(res, 500, { error: "Something went wrong. Please try again." });
+    else plainPage(res, 500, "Something went wrong", "Please try again in a few minutes.");
   }
 }
 

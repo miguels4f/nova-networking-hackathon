@@ -123,7 +123,7 @@ no call without a booked time, and no call to a phone that came from a list.
 
 ## Mentor pages (`/mentor/`)
 
-Server-rendered Spanish pages, product name "Routes", no accounts: a mentor opens a signed link from an email.
+Server-rendered English pages (`lang="en"`; stored choices such as help types keep their Spanish values and show English labels), product name "Routes", no accounts: a mentor opens a signed link from an email.
 `handleMentor(req, res)` (`src/web.ts`) serves everything under `/mentor/` and returns `false` for any other URL;
 `caminos/src/server.ts` calls it first. For working on the pages alone: `npm run dev:mentor` (127.0.0.1:5174,
 `POOL_PORT` and `POOL_HOST` override), and `npx tsx src/cli.ts link <personId>` prints a mentor's link (a secret: do
@@ -132,12 +132,12 @@ not paste it anywhere public; set `PUBLIC_URL=http://127.0.0.1:5174` to point it
 | URL | What |
 |---|---|
 | `GET /mentor/<token>` | The person's page by state. Opted out: says so. Level B: what we know plus the three questions, prefilled (`POST /confirm` -> `confirmB`). Level C: what is missing, slots from `proposeSlots` (`POOL_CALL_WEEKENDS` honoured), phone and consent (`POST /book` -> `bookCompletionCall`, channel `web_voice`). Booked: the time, change or cancel; when `startCall` allows it, "Empezar llamada". Ready: thanks and a pause option (`POST /calls`) |
-| `POST /mentor/<token>/call/start`, `/call/turn`, `/call/finish`, `/call/confirm` | The browser call: `startCall`, `enrichTurn`, `finishEnrichment` (without a key, or if the API fails, the card is what the pool already knows, to edit by hand), `confirmEnrichment`. Voice is the Web Speech API (SpeechRecognition es-ES, speechSynthesis); the text box always works. The call page never shows the phone and never sends an enrichment id |
-| `GET /mentor/r/<token>?a=accept\|decline` | Asks "accept or decline?" in two separate forms and changes nothing (mail scanners open every link in a mail before the person does). The accept form says that we share the mentor's name and email with the seeker and email both with the time and the link, and offers `proposeSlots(clock(), 24)` (`POOL_CALL_WEEKENDS` honoured) as checkboxes `slot`, legend "La charla dura 20 minutos."; the decline form is one button. An answered request shows its answer, an opted-out mentor sees the opt-out page |
+| `POST /mentor/<token>/call/start`, `/call/turn`, `/call/finish`, `/call/confirm` | The browser call: `startCall`, `enrichTurn`, `finishEnrichment` (without a key, or if the API fails, the card is what the pool already knows, to edit by hand), `confirmEnrichment`. Voice is the Web Speech API (SpeechRecognition and speechSynthesis in en-GB; the agent speaks English); the text box always works. The call page never shows the phone and never sends an enrichment id |
+| `GET /mentor/r/<token>?a=accept\|decline` | Asks "accept or decline?" in two separate forms and changes nothing (mail scanners open every link in a mail before the person does). The accept form says that we share the mentor's name and email with the seeker and email both with the time and the link, and offers `proposeSlots(clock(), 24)` (`POOL_CALL_WEEKENDS` honoured) as checkboxes `slot`, legend "The chat lasts 30 minutes."; the decline form is one button. An answered request shows its answer, an opted-out mentor sees the opt-out page |
 | `POST /mentor/r/<token>/answer` | `a=accept` with the ticked `slot` values: `acceptRequest`; a `SlotError` shows the ask page again with the reason ("Marca al menos un hueco.", "Elige como mucho 6 huecos.", "Alguno de los huecos ya no vale; elige otro.") and the request stays pending. Ticked slots that are now in the past are dropped; only when none is left does the page ask again ("Los huecos que marcaste ya han pasado; elige otros.", the request stays pending). `a=decline`: `declineRequest`, no slot, no reason. An answered request is never flipped by a second answer; the "Revisa o completa tu perfil de mentor" link (the `m` token) shows only right after the mentor's own first answer, never when an answered request is opened again; an opted-out mentor cannot answer |
-| `GET /mentor/<token>/optout`, `GET /mentor/r/<token>/optout` | The stop link a mail carries. Shows "¿No quieres recibir más mensajes de Routes?" and ONE button that POSTs to the same URL. A GET never opts anyone out: mail scanners prefetch every link |
-| `POST /mentor/<token>/optout`, `POST /mentor/r/<token>/optout` | `optOut` with origin `stop_link`. Every page has the "No quiero recibir más mensajes" button and one line saying who we are (an AI agent), where the data came from and how to opt out |
-| `GET /reunion/<token>` | `handleMeeting(req, res, db?)` (same contract as `handleMentor`: `false` for other URLs and without a database). The meeting page for the two people: "Vuestra charla", the scheduled time (hora de Madrid) or "Todavía no hay hora.", and "La sala se abre aquí a la hora de la charla." No names or contacts. A placeholder until the meeting room replaces it. Only a `v` token of an accepted request opens it; anything else is the same 404. The caller (`caminos/src/server.ts`) must call `handleMeeting` as it calls `handleMentor`; `npm run dev:mentor` does |
+| `GET /mentor/<token>/optout`, `GET /mentor/r/<token>/optout` | The stop link a mail carries. Shows "Don't want to receive more messages from Routes?" and ONE button that POSTs to the same URL. A GET never opts anyone out: mail scanners prefetch every link |
+| `POST /mentor/<token>/optout`, `POST /mentor/r/<token>/optout` | `optOut` with origin `stop_link`. Every page has the "I don't want to receive more messages" button and one line saying who we are (an AI agent), where the data came from and how to opt out |
+| `GET /reunion/<token>` | `handleMeeting(req, res, db?)` (same contract as `handleMentor`: `false` for other URLs and without a database). The meeting page for the two people: "Your chat", the scheduled time (Madrid time) or "There is no time yet.", and "The room opens here at the time of the chat." No names or contacts. A placeholder until the meeting room replaces it. Only a `v` token of an accepted request opens it; anything else is the same 404. The caller (`caminos/src/server.ts`) must call `handleMeeting` as it calls `handleMentor`; `npm run dev:mentor` does |
 
 Links (`src/links.ts`): `token = base64url("m:<personId>", "r:<requestId>" or "v:<requestId>") + "." + base64url(HMAC-SHA256)`, signed with
 a key derived from the pool secret (`POOL_SECRET`, or the one in `pool_meta`; leave `POOL_SECRET` unset so the app and every
@@ -159,11 +159,11 @@ await readMeetingToken(db, token);           // the request id, or null (malform
 `email` is the first of the person's emails that is not suppressed (oldest first), or `null`; `sources` are the source ids
 (`kit`, `nova`, `mentor`, `community:<slug>`); `novaSource` says Nova is one of them (the first mail carries the Art. 14
 notice); `optedOut` means send nothing; `firstTime` is true while the completeness level is not `ready` (the mail takes the
-mentor to the short onboarding); `contactOrigin` is the Spanish sentence for the first email, chosen from the source of the
-chosen email and the legal basis of that source's record: `mentor` ("nos lo diste tú en Routes"), a community with
-`consent` ("nos lo diste para participar en Routes (<comunidad>)"), another community ("formas parte de <comunidad>, que lo
-compartió con Routes"), `kit` (the synthetic survey), `nova` ("tu perfil profesional en Nova"), otherwise "una comunidad de
-antiguos alumnos". `dataSources(db, personId)` (the footer's "your data comes from") lives here too.
+mentor to the short onboarding); `contactOrigin` is the English sentence for the first email, chosen from the source of the
+chosen email and the legal basis of that source's record: `mentor` ("you gave it to us on Routes"), a community with
+`consent` ("you gave it to us to take part in Routes (<community>)"), another community ("you are part of <community>, which
+shared it with Routes"), `kit` (the synthetic survey), `nova` ("your professional profile on Nova"), otherwise "an alumni
+community". `dataSources(db, personId)` (the footer's "your data comes from") lives here too.
 
 ### Requests, the pair rule, the seeker cap and scheduling (`src/requests.ts`)
 
@@ -251,6 +251,7 @@ did not sign up appear only as counts).
 - **Nova** (`src/sources/nova.ts`): JSON saved from Nova Recruiter MCP searches run in Claude Code
   (the MCP needs OAuth, so the app does not call it live). Provisional field names until someone
   checks the real shape.
+- **Nova CSV** (`src/sources/novaCsv.ts`): `data/nova/nova_profiles.csv`, Nova Recruiter profiles exported to CSV (git-ignored; 1,000 rows on 12 Dec). Ingest reads it with the same legal basis (`legitimate_interest`) and the same internal shape as the JSON. The source key is `profile_id`; a profile that is also in a saved JSON search is imported once, from the CSV. Only `profile_id`, `full_name`, `location`, `experiences` and `educations` are read; every other column (links, salary, open-to flags, notes, blacklist, percentages, skills, languages, descriptions, headline) never reaches the store. `experiences` is `title @ company (YYYY-MM-YYYY-MM|YYYY-MM-present) location :: description`, entries joined by `; `; `educations` is `degree @ school (YYYY-MM-YYYY-MM)`, entries joined by `; `, either date may be empty. A row without `profile_id`, or with a repeated one, is skipped and counted. The CSV is add-or-update only: someone who leaves it stays in the store until opted out. `POOL_DATA_DIR` points the Nova readers at another data folder (default `data/` at the repo root).
 - **Mock files** (`src/mock.ts`, `npm run mock`): seeded, writes synthetic exports into `data/`: a
   fictional university's alumni (part overlaid on kit people, part new people with only a current
   job, so level C), a fictional colegio list with no jobs (level C), a few complete mentors for the

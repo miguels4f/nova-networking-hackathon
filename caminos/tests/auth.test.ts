@@ -42,10 +42,16 @@ describe("Google picture at sign-in", () => {
     expect(edge).toHaveLength(500);
     expect(accountFromClaims({ ...good, picture: edge }, CLIENT, now).picture).toBe(edge);
   });
+  it("accepts Google's picture hosts lh3 to lh6 only", () => {
+    for (const n of [3, 4, 5, 6]) expect(accountFromClaims({ ...good, picture: `https://lh${n}.googleusercontent.com/a/x` }, CLIENT, now).picture).toBe(`https://lh${n}.googleusercontent.com/a/x`);
+  });
   it.each([
     ["another host", "https://evil.example.com/a.png"],
     ["a look-alike host", "https://lh3.googleusercontent.com.evil.example/a"],
     ["the bare domain", "https://googleusercontent.com/a"],
+    ["a googleusercontent host that is not lh3 to lh6", "https://lh9.googleusercontent.com/a"],
+    ["another googleusercontent subdomain", "https://doc-0s-docs.googleusercontent.com/a"],
+    ["a port", "https://lh3.googleusercontent.com:8443/a"],
     ["plain http", "http://lh3.googleusercontent.com/a"],
     ["credentials in the url", "https://x:y@lh3.googleusercontent.com/a"],
     ["a markup character", "https://lh3.googleusercontent.com/a\"onerror=\"x"],

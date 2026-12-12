@@ -20,7 +20,7 @@ export class MailError extends Error {
 }
 
 const ADDRESS = /^[^\s@,;<>"]+@[^\s@,;<>"]+\.[^\s@,;<>"]+$/;
-const SENDER_NAME = "Agente de Routes";
+const SENDER_NAME = "Routes agent";
 const ZEPTO_URL = "https://cpaas.zoho.eu/v1.1/email";
 
 /** Exact addresses from EMAIL_ALLOWLIST (comma-separated, lowercased). Missing or empty: nobody, everything is a dry run. */

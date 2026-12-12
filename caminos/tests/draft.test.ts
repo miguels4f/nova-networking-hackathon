@@ -24,7 +24,7 @@ const PIC = "https://lh3.googleusercontent.com/a/ACg8ocJ_x=s96-c";
 
 function deps(profile: Partial<Intake> = {}, over: Partial<DraftDeps> = {}, contact?: SeekerFile["contact"]) {
   const log = vi.fn();
-  const claude = vi.fn(async (_payload: unknown) => ({ subject: "De gestora a producto: ¿una charla de 20 minutos?", why: "Te escribo porque hiciste un camino parecido." }));
+  const claude = vi.fn(async (_payload: unknown) => ({ subject: "From bank advisor to product: a 30-minute chat?", why: "I'm writing to you because you made a similar move." }));
   const d: DraftDeps = {
     getSeeker: async (id) => ({ id, profile: { ...stored, ...profile }, sessions: [], ...(contact ? { contact } : {}) }),
     mentors: async () => [mentor],
@@ -61,7 +61,7 @@ describe("buildDraft: only what came from the interview and the server", () => {
     const draft = await buildDraft(ask, d);
     const everything = JSON.stringify([draft, claude.mock.calls]);
     for (const secret of ["ana.perez@example.com", "612 345 678", "612345678", "x@y.es"]) expect(everything).not.toContain(secret);
-    expect(draft.seeker.line).toContain("[contacto omitido]");
+    expect(draft.seeker.line).toContain("[contact removed]");
   });
 
   it("role and city are one line of at most 80 characters; the motivation for Claude is at most 300", async () => {
@@ -99,22 +99,35 @@ describe("buildDraft: only what came from the interview and the server", () => {
     const { d, log } = deps({}, { claude: vi.fn(async () => { throw new Error("api down"); }) });
     const failed = await buildDraft(ask, d);
     expect(failed.by).toBe("template");
-    expect(failed.why).toContain("Te escribo a ti porque empezaste como");
+    expect(failed.why).toContain("I'm writing to you because you started as");
+    expect(log.mock.calls[0][0]).not.toContain("api down"); // a code, never the error text
     expect(log).toHaveBeenCalledTimes(1);
   });
 
   it("checks every text part before signing: Claude's text with an email is rebuilt with the template, and if that still fails it is a 400", async () => {
-    const leaky = vi.fn(async () => ({ subject: "Asunto", why: "Escríbeme a ana.perez@example.com" }));
+    const leaky = vi.fn(async () => ({ subject: "Subject", why: "Write to me at ana.perez@example.com" }));
     const draft = await buildDraft(ask, deps({}, { claude: leaky }).d);
     expect(leaky).toHaveBeenCalledTimes(1);
     expect(draft.by).toBe("template");
     expect(JSON.stringify(draft)).not.toContain("ana.perez@example.com");
-    expect(draft.why).toContain("Te escribo a ti porque empezaste como");
+    expect(draft.why).toContain("I'm writing to you because you started as");
 
     // A greeting name with a phone number: the template cannot fix it.
     const err = await buildDraft(ask, deps({}, { shownName: async () => "Lucía 612345678" }).d).then(() => null, (e: unknown) => e);
     expect(err).toBeInstanceOf(BadRequest);
     expect((err as Error).message).toBe("this draft cannot be sent");
+  });
+});
+
+describe("buildDraft: a profile without a role", () => {
+  const noRole = { currentRole: "", sector: "", education: "Grado en ADE" };
+  it("uses the template's subject, never the stand-in role, whoever wrote the why", async () => {
+    const contact = { email: "ana.perez@example.com", firstName: "Ana", picture: PIC };
+    for (const over of [{ claude: null }, {}] as Partial<DraftDeps>[]) {
+      const draft = await buildDraft(ask, deps(noRole, over, contact).d);
+      expect(draft.subject).toBe("Your move to tecnología: a 30-minute chat?");
+      expect(draft.seeker.line).toBe("someone who wants to change jobs · Madrid");
+    }
   });
 });
 
@@ -124,8 +137,10 @@ describe("buildDraft: the seeker card (name and Google picture)", () => {
   it("shows the stored first name, picture, line, studies and destination, in the structured shape", async () => {
     const draft = await buildDraft(ask, deps({ education: "Grado en ADE" }, {}, contact).d);
     expect(draft.seeker).toEqual({ firstName: "Ana", picture: PIC, line: "Gestora de banca personal · Madrid", studies: "Grado en ADE", destination: "Tecnología" });
-    expect(draft.intro).toBe("Soy el agente de Routes, un asistente con IA. Ana quiere hablar contigo.");
-    expect(draft.subject).toBe("Ana, de gestora de banca personal a tecnología: ¿20 minutos?");
+    expect(draft.intro).toBe("I'm the Routes agent, an AI assistant that connects people who want to change jobs with people who already made that move. Ana would like to talk to you.");
+    expect(draft.subject).toBe("Ana, from gestora de banca personal to tecnología: a 30-minute chat?");
+    const template = await buildDraft(ask, deps({ education: "Grado en ADE" }, { claude: null }, contact).d);
+    expect(template.why).toContain("where Ana is today"); // the template names the seeker; it never goes to Claude
     expect(Object.keys(draft).sort()).toEqual(["ask", "by", "cited", "intro", "seeker", "subject", "to", "why"]);
     expect(JSON.stringify(draft)).not.toContain("ana.perez@example.com"); // the address never goes in the draft
   });
@@ -133,13 +148,13 @@ describe("buildDraft: the seeker card (name and Google picture)", () => {
   it("a demo account (no contact) has no name and no picture; studies are null when none is stored", async () => {
     const draft = await buildDraft(ask, deps({ education: "" }).d);
     expect(draft.seeker).toMatchObject({ firstName: null, picture: null, studies: null });
-    expect(draft.intro).toContain("Una persona quiere hablar contigo.");
+    expect(draft.intro).toMatch(/ Someone would like to talk to you\.$/);
   });
 
   it("redacts an email or phone in the name and keeps it to one line of at most 40 characters", async () => {
     const leaky = await buildDraft(ask, deps({}, {}, { ...contact, firstName: "Ana ana.perez@example.com 612345678" }).d);
     expect(JSON.stringify(leaky)).not.toMatch(/ana\.perez@example|612345678/);
-    expect(leaky.seeker.firstName).toContain("[contacto omitido]");
+    expect(leaky.seeker.firstName).toContain("[contact removed]");
     const long = await buildDraft(ask, deps({}, {}, { ...contact, firstName: `Ana\n\n  ${"b".repeat(100)}` }).d);
     expect(long.seeker.firstName!.length).toBeLessThanOrEqual(40);
     expect(long.seeker.firstName).not.toMatch(/\s{2,}|\n/);

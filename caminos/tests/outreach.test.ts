@@ -10,7 +10,7 @@ const db = {} as Db;
 const MENTOR_EMAIL = "lucia.mentora@example.com";
 const SEEKER_EMAIL = "pepe.buscador@example.com";
 const contact = (c: Partial<MentorContact> = {}): MentorContact => ({
-  email: MENTOR_EMAIL, firstName: "Lucía", sources: ["kit"], novaSource: false, optedOut: false, firstTime: false, contactOrigin: "Tenemos tu email de la encuesta.", ...c,
+  email: MENTOR_EMAIL, firstName: "Lucía", sources: ["kit"], novaSource: false, optedOut: false, firstTime: false, contactOrigin: "We have your email from the survey.", ...c,
 });
 
 function fakes(over: Partial<OutreachDeps> = {}) {
@@ -37,8 +37,8 @@ const logged = (log: ReturnType<typeof vi.fn>) => log.mock.calls.map((c) => Stri
 const PIC = "https://lh3.googleusercontent.com/a/ACg8ocJ_x=s96-c";
 const seekerCard = { firstName: "Pepe", picture: PIC, line: "Gestor de banca · Madrid", studies: "Grado en ADE", destination: "Tecnología" };
 const ask = {
-  seekerId: "g-1", mentorId: "m1", subject: "Pepe, de gestor a tecnología: ¿20 minutos?", intro: "Soy el agente de Routes, un asistente con IA. Pepe quiere hablar contigo.",
-  why: "Te escribo porque empezaste como gestor.", ask: "¿Le dedicas 20 minutos?", seeker: seekerCard, cited: [{ text: "Empezó como gestor", field: "stages", value: "Gestor" }] };
+  seekerId: "g-1", mentorId: "m1", subject: "Pepe, from gestor to tecnología: a 30-minute chat?", intro: "I'm the Routes agent, an AI assistant. Pepe would like to talk to you.",
+  why: "I'm writing to you because you started as gestor.", ask: "Could you spare 30 minutes?", seeker: seekerCard, cited: [{ text: "Started as a gestor", field: "stages", value: "Gestor" }] };
 
 describe("requestIntro", () => {
   it.each([
@@ -52,7 +52,7 @@ describe("requestIntro", () => {
 
   it("records the message and the cited reasons, then mails the mentor once with the answer links", async () => {
     const { deps, events } = fakes({ mentorContact: vi.fn(async () => contact({ firstTime: true })) } as Partial<OutreachDeps>);
-    expect(await requestIntro(db, ask, deps)).toEqual({ ok: true });
+    expect(await requestIntro(db, ask, deps)).toEqual({ ok: true, requestId: "r_1" });
     expect(deps.recordRequest).toHaveBeenCalledWith(db, { seekerId: "g-1", mentorId: "m1", message: [ask.subject, ask.intro, ask.why, ask.ask].join("\n\n"), cited: ask.cited });
     expect(deps.sendMail).toHaveBeenCalledTimes(1);
     const mail = deps.sendMail.mock.calls[0][0] as { to: string[]; tag: string; subject: string; text: string };
@@ -66,7 +66,7 @@ describe("requestIntro", () => {
     // The card goes to the mail: the seeker's first name and photo, as the seeker saw them in the chat.
     const html = (deps.sendMail.mock.calls[0][0] as { html: string }).html;
     expect(html).toContain(`<img src="${PIC}"`);
-    expect(html).toContain("Quiere llegar a Tecnología");
+    expect(html).toContain("Wants to move into Tecnología");
     expect(mail.text).toContain("Pepe\nGestor de banca · Madrid\nGrado en ADE");
     expect(events).toEqual([{ type: "mail_sent", personId: "m1", data: { requestId: "r_1" } }]);
   });
@@ -79,7 +79,7 @@ describe("requestIntro", () => {
 
   it("a Nova source is never emailed, and the request still counts", async () => {
     const { deps, log, events } = fakes({ mentorContact: vi.fn(async () => contact({ novaSource: true, sources: ["nova"] })) } as Partial<OutreachDeps>);
-    expect(await requestIntro(db, ask, deps)).toEqual({ ok: true });
+    expect(await requestIntro(db, ask, deps)).toEqual({ ok: true, requestId: "r_1" });
     expect(deps.sendMail).not.toHaveBeenCalled();
     expect(logged(log)).toBe("[mail] not sent (intro): Nova profiles are never emailed during the hackathon");
     expect(events).toEqual([{ type: "mail_skipped", personId: "m1", data: { requestId: "r_1" } }]);
@@ -87,7 +87,7 @@ describe("requestIntro", () => {
 
   it.each([["no address", { email: null }], ["opted out", { optedOut: true }]])("%s: not sent, answer unchanged", async (_, c) => {
     const { deps, log, events } = fakes({ mentorContact: vi.fn(async () => contact(c)) } as Partial<OutreachDeps>);
-    expect(await requestIntro(db, ask, deps)).toEqual({ ok: true });
+    expect(await requestIntro(db, ask, deps)).toEqual({ ok: true, requestId: "r_1" });
     expect(deps.sendMail).not.toHaveBeenCalled();
     expect(logged(log)).toBe("[mail] not sent (intro): no reachable address");
     expect(events.map((e) => e.type)).toEqual(["mail_skipped"]);
@@ -95,19 +95,19 @@ describe("requestIntro", () => {
 
   it("a dry run is recorded as such and answers ok", async () => {
     const { deps, events } = fakes({ sendMail: vi.fn(async () => ({ sent: 0, dryRun: 1 })) } as Partial<OutreachDeps>);
-    expect(await requestIntro(db, ask, deps)).toEqual({ ok: true });
+    expect(await requestIntro(db, ask, deps)).toEqual({ ok: true, requestId: "r_1" });
     expect(events.map((e) => e.type)).toEqual(["mail_dry_run"]);
   });
 
   it("a mail failure, or any failure after the request was recorded, still answers ok and logs only a code", async () => {
     for (const boom of [new MailError("relay_unreachable"), new Error(`down: ${MENTOR_EMAIL}`)]) {
       const { deps, log, events } = fakes({ sendMail: vi.fn(async () => { throw boom; }) } as Partial<OutreachDeps>);
-      expect(await requestIntro(db, ask, deps)).toEqual({ ok: true });
+      expect(await requestIntro(db, ask, deps)).toEqual({ ok: true, requestId: "r_1" });
       expect(events.map((e) => e.type)).toEqual(["mail_failed"]);
       expect(logged(log)).not.toContain(MENTOR_EMAIL);
     }
     const { deps, log } = fakes({ mentorContact: vi.fn(async () => { throw Object.assign(new Error(`lookup ${MENTOR_EMAIL}`), { code: "ETIMEDOUT" }); }) } as Partial<OutreachDeps>);
-    expect(await requestIntro(db, ask, deps)).toEqual({ ok: true });
+    expect(await requestIntro(db, ask, deps)).toEqual({ ok: true, requestId: "r_1" });
     expect(logged(log)).toBe("[mail] not delivered (intro): ETIMEDOUT");
   });
 
@@ -185,15 +185,15 @@ describe("approveSchedule", () => {
     for (const m of [toMentor, toSeeker]) {
       expect(m.tag).toBe("schedule");
       expect(m.text).toContain("https://app.test/reunion/tok-r_1");
-      expect(m.text).toContain("vuestra charla de 20 minutos");
+      expect(m.text).toContain("Your 30-minute chat now has a date");
     }
     // Each copy names the other person. Neither carries a mentor token: the mentor's reply goes to the seeker quoting it.
-    expect(toMentor.text).toContain("le llegará a Pepe");
+    expect(toMentor.text).toContain("it will reach Pepe");
     expect(toMentor.text).not.toContain("/mentor/");
     expect(toMentor.html).not.toContain("/mentor/");
-    expect(toMentor.text.startsWith("Routes\n\nHola, Lucía:")).toBe(true);
-    expect(toSeeker.text.startsWith("Routes\n\nHola, Pepe:")).toBe(true);
-    expect(toSeeker.text).toContain("le llegará a Lucía");
+    expect(toMentor.text.startsWith("Routes\n\nHello Lucía,")).toBe(true);
+    expect(toSeeker.text.startsWith("Routes\n\nHello Pepe,")).toBe(true);
+    expect(toSeeker.text).toContain("it will reach Lucía");
     // The seeker never gets a mentor token: no /mentor/ url, no stop link, in text or html.
     expect(toSeeker.text).not.toContain("/mentor/");
     expect(toSeeker.html).not.toContain("/mentor/");
@@ -272,13 +272,13 @@ describe("approveSchedule", () => {
 });
 
 describe("signDraft and checkDraft", () => {
-  const parts = ["g-1", "m1", "Asunto", "Hola:\n\nTexto de arriba", "Texto de abajo", JSON.stringify([{ text: "t", field: "f", value: "v" }])];
+  const parts = ["g-1", "m1", "Subject", "Hello,\n\nText above", "Text below", JSON.stringify([{ text: "t", field: "f", value: "v" }])];
 
   it("accept the same parts and reject a changed one", () => {
     const sig = signDraft(parts);
     expect(checkDraft(parts, sig)).toBe(true);
     for (let i = 0; i < parts.length; i++) expect(checkDraft(parts.map((p, j) => (j === i ? p + " " : p)), sig)).toBe(false);
-    expect(checkDraft(parts.map((p, j) => (j === 3 ? "Hola:\n\nOtro texto" : p)), sig)).toBe(false);
+    expect(checkDraft(parts.map((p, j) => (j === 3 ? "Hello,\n\nOther text" : p)), sig)).toBe(false);
   });
 
   it("do not confuse where one part ends and the next starts", () => {

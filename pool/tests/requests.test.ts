@@ -402,7 +402,7 @@ dbDescribe("mentorContact", () => {
     const db = await memdb();
     await importRows(db, [mentorRow("N", { source: "nova", legalBasis: "legitimate_interest", membership: undefined })]);
     const c = await mentorContact(db, await idOf(db, "Person N"));
-    expect(c).toMatchObject({ novaSource: true, sources: ["nova"], contactOrigin: "Tenemos tu contacto por tu perfil profesional en Nova." });
+    expect(c).toMatchObject({ novaSource: true, sources: ["nova"], contactOrigin: "We have your contact from your professional profile on Nova." });
   });
 
   it("i) the origin sentence follows the source of the chosen email and the legal basis", async () => {
@@ -418,10 +418,10 @@ dbDescribe("mentorContact", () => {
       COMMUNITIES,
     );
     const origin = async (name: string) => (await mentorContact(db, await idOf(db, name))).contactOrigin;
-    expect(await origin("Person Consent")).toBe("Tenemos tu email porque nos lo diste para participar en Routes (Test).");
-    expect(await origin("Person Agreement")).toBe("Tenemos tu email porque formas parte de Test, que lo compartió con Routes.");
-    expect(await origin("Person Kit")).toBe("Tenemos este email de la encuesta de ejemplo de Nova (datos sintéticos).");
-    expect(await origin("Person Own")).toBe("Tenemos tu email porque nos lo diste tú en Routes.");
+    expect(await origin("Person Consent")).toBe("We have your email because you gave it to us to take part in Routes (Test).");
+    expect(await origin("Person Agreement")).toBe("We have your email because you are part of Test, which shared it with Routes.");
+    expect(await origin("Person Kit")).toBe("We have this email from Nova's sample survey (synthetic data).");
+    expect(await origin("Person Own")).toBe("We have your email because you gave it to us on Routes.");
   });
 
   it("the sentence comes from the source of the email that is chosen, not of another record", async () => {
@@ -430,15 +430,15 @@ dbDescribe("mentorContact", () => {
     await importRows(db, [mentorRow("M", { emails: ["m1@example.com"], legalBasis: "consent" })], COMMUNITIES);
     await importRows(db, [mentorRow("M", { source: "nova", legalBasis: "legitimate_interest", membership: undefined, emails: ["m2@example.com"], linkTo: { source: "community:test", sourceKey: "M" } })]);
     const id = await idOf(db, "Person M");
-    expect(await mentorContact(db, id)).toMatchObject({ email: "m1@example.com", novaSource: true, contactOrigin: "Tenemos tu email porque nos lo diste para participar en Routes (Test)." });
+    expect(await mentorContact(db, id)).toMatchObject({ email: "m1@example.com", novaSource: true, contactOrigin: "We have your email because you gave it to us to take part in Routes (Test)." });
     await optOut(db, { email: "m1@example.com" }, "manual");
-    expect(await mentorContact(db, id)).toMatchObject({ email: "m2@example.com", contactOrigin: "Tenemos tu contacto por tu perfil profesional en Nova." });
+    expect(await mentorContact(db, id)).toMatchObject({ email: "m2@example.com", contactOrigin: "We have your contact from your professional profile on Nova." });
   });
 
   it("an unknown source gives the generic alumni sentence", async () => {
     const db = await memdb();
     await importRows(db, [mentorRow("G", { membership: undefined })]); // community:test is not in pool_community
-    expect((await mentorContact(db, await idOf(db, "Person G"))).contactOrigin).toBe("Tenemos tu email de una comunidad de antiguos alumnos.");
+    expect((await mentorContact(db, await idOf(db, "Person G"))).contactOrigin).toBe("We have your email from an alumni community.");
   });
 });
 

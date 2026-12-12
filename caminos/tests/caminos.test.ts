@@ -50,7 +50,7 @@ describe("storyOf", () => {
   it("matches the same kind of job in the same sector when the title differs", () => {
     const s = storyOf(pool[2], seeker.origin)!; // Cajero: also deals with bank clients
     expect(s.originMatch).toBe("family");
-    expect(s.originFamily).toBe("trato comercial con clientes");
+    expect(s.originFamily).toBe("face-to-face sales to clients");
   });
 
   it("falls back to the sector when the job is of another kind", () => {

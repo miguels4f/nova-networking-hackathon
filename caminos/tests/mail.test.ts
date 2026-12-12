@@ -3,7 +3,7 @@ import { MailError, allowlist, sendMail, transport, type Mail } from "../src/mai
 
 const SECRET = "s3cret-relay-value";
 const RELAY = "https://script.google.com/macros/s/AKfycb-test/exec";
-const base: Mail = { to: ["Ana@Example.com"], subject: "Hola", text: "texto", html: "<p>texto</p>", tag: "intro" };
+const base: Mail = { to: ["Ana@Example.com"], subject: "Hello", text: "some text", html: "<p>some text</p>", tag: "intro" };
 const env = (extra: Record<string, string> = {}) => ({ EMAIL_ALLOWLIST: "ana@example.com", MAIL_RELAY_URL: RELAY, MAIL_RELAY_SECRET: SECRET, ...extra }) as NodeJS.ProcessEnv;
 const reply = (body: unknown, status = 200) => vi.fn(async () => new Response(typeof body === "string" ? body : JSON.stringify(body), { status }));
 
@@ -72,7 +72,7 @@ describe("sendMail relay call", () => {
     expect(init.redirect).toBe("follow");
     expect(init.signal).toBeInstanceOf(AbortSignal);
     expect(JSON.parse(init.body as string)).toEqual({
-      secret: SECRET, to: ["ana@example.com"], subject: "Hola", body: "texto", htmlBody: "<p>texto</p>", name: "Agente de Routes", replyTo: "Seeker@Example.com",
+      secret: SECRET, to: ["ana@example.com"], subject: "Hello", body: "some text", htmlBody: "<p>some text</p>", name: "Routes agent", replyTo: "Seeker@Example.com",
     });
   });
 });
@@ -142,10 +142,10 @@ describe("sendMail through ZeptoMail", () => {
     expect(url).toBe("https://cpaas.zoho.eu/v1.1/email");
     expect((init.headers as Record<string, string>).Authorization).toBe(`Zoho-enczapikey ${KEY}`);
     expect(JSON.parse(init.body as string)).toEqual({
-      from: { address: "routes@team.example", name: "Agente de Routes" },
+      from: { address: "routes@team.example", name: "Routes agent" },
       to: [{ email_address: { address: "ana@example.com" } }],
       reply_to: [{ address: "Seeker@Example.com" }],
-      subject: "Hola", htmlbody: "<p>texto</p>", textbody: "texto",
+      subject: "Hello", htmlbody: "<p>some text</p>", textbody: "some text",
       track_clicks: false, track_opens: false,
     });
   });

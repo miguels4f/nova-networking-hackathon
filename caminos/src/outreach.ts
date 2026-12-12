@@ -1,4 +1,4 @@
-// The flow after the seeker presses "Enviar" (docs/IDEA.md, step 4): record the request in the pool, email the mentor,
+// The flow after the seeker presses "Send" (docs/IDEA.md, step 4): record the request in the pool, email the mentor,
 // show the seeker only the accepts, and when the seeker approves a slot, email each side the call's link.
 // server.ts stays thin: it validates input and calls these. Every function takes a deps object that defaults to the
 // real pool functions and sendMail, so the tests inject fakes.
@@ -30,7 +30,8 @@ const withDeps = (d: Partial<OutreachDeps>): OutreachDeps => ({ ...real, ...d })
 
 export type Cited = { text: string; field: string; value: string };
 export type IntroRequest = { seekerId: string; mentorId: string; subject: string; intro: string; why: string; ask: string; seeker: IntroCard; cited: Cited[] };
-export type IntroResult = { ok: true } | { ok: false; reason: "already_asked" | "seeker_cap" | "unavailable" };
+/** requestId is for the server (the seeker's journey record keeps it); the route never shows it to the seeker. */
+export type IntroResult = { ok: true; requestId: string } | { ok: false; reason: "already_asked" | "seeker_cap" | "unavailable" };
 
 // An unknown, opted-out or full mentor all look the same to the seeker: this person cannot receive a request now.
 const REFUSAL: Record<RequestRefused["reason"], "already_asked" | "seeker_cap" | "unavailable"> = {
@@ -118,7 +119,7 @@ export async function requestIntro(db: Db, a: IntroRequest, deps: Partial<Outrea
     d.log(`[mail] not delivered (intro): ${codeOf(err)}`);
     await outcome(d, db, a.mentorId, requestId, "mail_failed");
   }
-  return { ok: true };
+  return { ok: true, requestId };
 }
 
 export type UpdateView = {
@@ -142,7 +143,7 @@ export async function seekerUpdatesView(db: Db, seekerId: string, deps: Partial<
     try {
       const c = await d.mentorContact(db, u.mentorId);
       name = c.novaSource ? null : c.firstName;
-    } catch { /* no name: the page says "Una persona" */ }
+    } catch { /* no name: the page says "Someone" */ }
     out.push({
       requestId: u.requestId,
       mentorFirstName: name,

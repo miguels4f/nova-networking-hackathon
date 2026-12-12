@@ -52,7 +52,7 @@ export async function verifyGoogleToken(credential: string, clientId: string, fe
 /** Demo account: a random id the browser keeps, so a returning demo user finds their sessions. */
 export function demoAccount(demoId: unknown): Account {
   const seekerId = typeof demoId === "string" && /^demo-[a-z0-9-]{8,40}$/.test(demoId) ? demoId : `demo-${crypto.randomUUID()}`;
-  return { seekerId, name: "Invitado", email: "", demo: true };
+  return { seekerId, name: "Guest", email: "", demo: true };
 }
 
 // Session tokens: "<seekerId>.<expiry>.<hmac>". The secret is SESSION_SECRET or a random one per
@@ -92,4 +92,26 @@ export function checkDraft(parts: string[], sig: unknown): boolean {
   const want = Buffer.from(signDraft(parts));
   const got = Buffer.from(sig);
   return got.length === want.length && crypto.timingSafeEqual(got, want);
+}
+
+// DEPRECATED (legacy requests only): mentor links of the old journey, where the mentor answered on caminos/web/mentor.html.
+// Pool requests are answered only on the pool's pages (/mentor/r/<token>). Remove once the Routes tab sends the new request shape.
+// "<seekerId>.<mentorId>.<hmac>"; the "mentor:" prefix keeps it from ever being a session token.
+const mentorMac = (seekerId: string, mentorId: string) => mac(`mentor:${seekerId}.${mentorId}`);
+
+export function mentorToken(seekerId: string, mentorId: string): string {
+  return `${seekerId}.${mentorId}.${mentorMac(seekerId, mentorId)}`;
+}
+
+/** The seeker and mentor a mentor link points to, or null if it was not signed by this server. */
+export function readMentorToken(token: unknown): { seekerId: string; mentorId: string } | null {
+  if (typeof token !== "string" || token.length > 300) return null;
+  const parts = token.split(".");
+  if (parts.length !== 3) return null;
+  const [seekerId, mentorId, sig] = parts;
+  if (!validId(seekerId) || !/^[A-Za-z0-9_-]{1,40}$/.test(mentorId)) return null;
+  const want = Buffer.from(mentorMac(seekerId, mentorId));
+  const got = Buffer.from(sig);
+  if (got.length !== want.length || !crypto.timingSafeEqual(got, want)) return null;
+  return { seekerId, mentorId };
 }

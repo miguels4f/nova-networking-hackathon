@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Mentor, Seeker } from "../src/types";
 import { scoreMentor } from "../src/match";
-import { composeIntro, groundedReasons, introPayload, templateWhy } from "../src/intro";
+import { composeIntro, groundedReasons, introPayload, lower, templateWhy } from "../src/intro";
 import { emptyIntake, toSeeker } from "../src/interview";
 
 // Invented fixtures: no kit or Nova data needed to run these.
@@ -26,43 +26,67 @@ describe("mentor signals from the kit's own words", () => {
 
   it("passes what moves and holds back the seeker to matching", () => {
     const s = toSeeker({ ...emptyIntake(), currentRole: "Gestora", motivation: "quiero crear producto", worries: "empezar de cero" });
-    expect(s.about).toContain("Le mueve: quiero crear producto");
-    expect(s.about).toContain("Le frena: empezar de cero");
+    expect(s.about).toContain("What drives them: quiero crear producto");
+    expect(s.about).toContain("What holds them back: empezar de cero");
   });
 });
 
 describe("intro email draft", () => {
   const person = { role: "Gestora de banca", city: "Madrid", destination: "Tecnología", firstName: "Ana", picture: "https://lh3.googleusercontent.com/a/abc=s96-c", studies: "Grado en ADE" };
-  const why = () => templateWhy(match, "Tecnología", "Gestora de banca");
+  const why = () => templateWhy(match, "Tecnología", "Gestora de banca", { firstName: "Ana" });
 
-  it("is structured: intro, why, ask and the seeker card, with no question of the seeker's", () => {
+  it("is structured and in English: intro, why, ask and the seeker card, with no question of the seeker's", () => {
     const d = composeIntro("Lucía", person, why(), "template");
     expect(d).not.toHaveProperty("question");
     expect(d).not.toHaveProperty("top");
     expect(d.to).toBe("Lucía");
-    expect(d.subject).toBe("Ana, de gestora de banca a tecnología: ¿20 minutos?");
-    expect(d.intro).toBe("Soy el agente de Routes, un asistente con IA. Ana quiere hablar contigo.");
+    expect(d.subject).toBe("Ana, from gestora de banca to tecnología: a 30-minute chat?");
+    expect(d.intro).toBe("I'm the Routes agent, an AI assistant that connects people who want to change jobs with people who already made that move. Ana would like to talk to you.");
     expect(d.why).toBe(why().why.trim());
-    expect(d.ask).toBe("¿Le dedicas 20 minutos? Si aceptas, os pongo en contacto y buscamos un hueco; si no, no pasa nada y no recibirá ningún rechazo.");
+    expect(d.ask).toContain("30 minutes");
+    expect(d.ask).toContain("never receive a rejection");
     expect(d.seeker).toEqual({ firstName: "Ana", picture: person.picture, line: "Gestora de banca · Madrid", studies: "Grado en ADE", destination: "Tecnología" });
     expect(d.by).toBe("template");
   });
 
-  it("without a name: 'Una persona', the template's subject and no picture", () => {
-    const d = composeIntro("", { role: "Gestora", destination: "Tecnología" }, why(), "template");
-    expect(d.intro).toBe("Soy el agente de Routes, un asistente con IA. Una persona quiere hablar contigo.");
-    expect(d.subject).toBe(why().subject);
+  it("without a name: 'Someone', the template's subject and no picture", () => {
+    const t = templateWhy(match, "Tecnología", "Gestora");
+    const d = composeIntro("", { role: "Gestora", destination: "Tecnología" }, t, "template");
+    expect(d.intro).toMatch(/ Someone would like to talk to you\.$/);
+    expect(d.subject).toBe(t.subject);
+    expect(d.subject).toBe("From gestora to tecnología: a 30-minute chat?");
     expect(d.seeker).toEqual({ firstName: null, picture: null, line: "Gestora", studies: null, destination: "Tecnología" });
+  });
+
+  it("with only the fallback role, the subject is the template's and never quotes the role", () => {
+    const t = templateWhy(match, "Tecnología", "someone who wants to change jobs", { firstName: "Ana", roleFallback: true });
+    const d = composeIntro("", { ...person, role: "someone who wants to change jobs", roleFallback: true }, t, "template");
+    expect(d.subject).toBe("Your move to tecnología: a 30-minute chat?");
+    expect(d.subject).not.toContain("someone who");
+  });
+
+  it("lowercases a role or destination only when its second letter is lowercase", () => {
+    expect(lower("Tecnología")).toBe("tecnología");
+    expect(lower("UX designer")).toBe("UX designer");
+    expect(lower("IA aplicada")).toBe("IA aplicada");
+    expect(lower("x")).toBe("x");
+    const d = composeIntro("", { ...person, role: "QA tester", destination: "UX y diseño" }, why(), "template");
+    expect(d.subject).toBe("Ana, from QA tester to UX y diseño: a 30-minute chat?");
   });
 
   it("keeps the subject at 200 characters at most", () => {
     expect(composeIntro("", { ...person, role: "x".repeat(300) }, why(), "template").subject.length).toBeLessThanOrEqual(200);
   });
 
-  it("builds the template from the mentor's path", () => {
-    const t = templateWhy(match, "Tecnología", "Gestora de banca");
+  it("builds the English template from the mentor's path, with the seeker's first name or 'this person'", () => {
+    const t = templateWhy(match, "Tecnología", "Gestora de banca", { firstName: "Ana" });
     expect(t.why).toContain("«Gestor de banca personal»");
     expect(t.why).toContain("«Analista de riesgos en fintech»");
+    expect(t.why).toMatch(/^I'm writing to you because you started as «Gestor de banca personal», where Ana is today, and moved into Tecnología, going through «Analista de riesgos en fintech»\. Today you are «Product owner»/);
+    expect(t.why).toMatch(/It's exactly the path Ana is considering\.$/);
+    const anon = templateWhy(match, "Tecnología", "Gestora de banca");
+    expect(anon.why).toContain("where this person is today");
+    expect(anon.why).toMatch(/the path this person is considering\.$/);
   });
 
   it("keeps only reasons the page sent that cite a real field, else the rules' reasons", () => {
