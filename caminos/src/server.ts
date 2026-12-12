@@ -718,8 +718,12 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
       }
       g = recordMentorCard(g, mentorId, card);
     }
-    await putSeeker(g);
-    return { ...out, mode, room: mentorRoomView(g, mentorId) };
+    // Claude took a few seconds: re-read the seeker and write back only the mentor's side, so nothing the seeker saved meanwhile is lost.
+    const mentorSide = g.requests!.find((x) => x.mentorId === mentorId)!.mentorSide;
+    const fresh = await getSeeker(f.id);
+    const saved: SeekerFile = { ...fresh, requests: (fresh.requests ?? []).map((x) => (x.mentorId === mentorId ? { ...x, mentorSide } : x)) };
+    await putSeeker(saved);
+    return { ...out, mode, room: mentorRoomView(saved, mentorId) };
   },
 
   "/api/meeting/transcript": async ({ seekerId, mentorId, transcript }) => {
