@@ -21,7 +21,7 @@
   if (!key) return
 
   // stage: the sample data (testmode.ts STAGES); path: where to land; taps: what to press once it shows (CSS selectors).
-  const C = '/comunidad/'
+  const C = '/comunidad/index.html' // the classic app with the Routes agent (/comunidad/ is Javi's React demo)
   const GROUPS = [
     ['Community app · Routes tab', [
       ['c-signin', 'Sign-in', null, C],

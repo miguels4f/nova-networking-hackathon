@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { readSession } from "../src/auth";
+import { demoAccount, readSession } from "../src/auth";
 import { kitMentors } from "../src/index";
 import { missingFields } from "../src/interview";
 import { MIN_KEY_LENGTH, STAGES, checkTestKey, isTestSeeker, newTestSeekerId, reachesPool, sampleMatch, sampleMentor, seedFile, testKey, testMeetings } from "../src/testmode";
@@ -41,6 +41,11 @@ describe("test seeker and sample data", () => {
     expect(isTestSeeker(id)).toBe(true);
     expect(reachesPool(id)).toBe(false);
     expect(reachesPool("g-1234567890")).toBe(true);
+  });
+  it("cannot be claimed through demo sign-in", () => {
+    const id = newTestSeekerId();
+    expect(demoAccount(id).seekerId).not.toBe(id);
+    expect(demoAccount("demo-abcdef123456").seekerId).toBe("demo-abcdef123456");
   });
   it("seeds every stage: empty profile first, then complete, then one demo request", () => {
     const id = newTestSeekerId();

@@ -994,8 +994,10 @@ http
       // The product is Javi's community app with the Routes agent inside: the root leads there (302, so it can change).
       // The React seeker web keeps its own paths (its interview is /entrevista), served by serveApp below.
       if (req.method === "GET" && (req.url === "/" || req.url === "/index.html" || req.url?.startsWith("/?"))) {
-        const q = req.url!.indexOf("?"); // keep the query: /?test=<key> opens test mode
-        res.writeHead(302, { location: "/comunidad/" + (q >= 0 ? req.url!.slice(q) : "") });
+        // /?test=<key> opens test mode in the classic app (the one with the Routes agent); any other query is dropped as before.
+        const q = req.url!.indexOf("?");
+        const test = q >= 0 && new URLSearchParams(req.url!.slice(q + 1)).has("test");
+        res.writeHead(302, { location: test ? "/comunidad/index.html" + req.url!.slice(q) : "/comunidad/" });
         return res.end();
       }
       if (req.method === "GET" && req.url === "/comunidad") { res.writeHead(301, { location: "/comunidad/" }); return res.end(); }
