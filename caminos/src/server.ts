@@ -959,6 +959,11 @@ http
       if (req.method === "GET" && req.url!.startsWith("/comunidad/")) {
         let rel: string;
         // /comunidad/ (any query, e.g. ?demo=1) is Javi's React demo once built; the classic app stays at /comunidad/index.html.
+        // The stage demo (?demo=1) shows only the seeker's phone: Javi's single "worker" phone, no step panel, no mentor phone.
+        if (req.url!.split("?")[0] === "/comunidad/" && new URLSearchParams(req.url!.split("?")[1] ?? "").has("demo") && fs.existsSync(communityReact)) {
+          res.writeHead(302, { location: "/comunidad/?worker" });
+          return res.end();
+        }
         if (req.url!.split("?")[0] === "/comunidad/" && fs.existsSync(communityReact)) {
           return send(res, 200, fs.readFileSync(communityReact, "utf8"), "text/html; charset=utf-8");
         }
