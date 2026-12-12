@@ -17,6 +17,7 @@ export * from "./enrich";
 export * from "./booking";
 export * from "./requests";
 export * from "./meetings";
+export * from "./jaas";
 export * from "./report";
 export * from "./mock";
 export * from "./links";

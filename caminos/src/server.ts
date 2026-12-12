@@ -27,6 +27,7 @@
 //   POST /api/meetings                                           -> the seeker's accepted requests: offered slots, or the booked call (never declines)
 //   POST /api/meetings/prep     { requestId }                    -> the brief for one call (Claude, or the template; stored once)
 //   POST /api/meetings/feedback { requestId, rating, learned, secondTalk } -> the seeker's feedback after the call
+//   POST /api/meetings/call     { requestId, name? }                    -> how to open the call: { domain, script, roomName, jwt } (JaaS token, pool/src/jaas.ts)
 //   POST /api/voice/start {}                                     -> signed URL for an ElevenLabs voice call
 //   POST /api/voice/turns { sessionId, history, end? }           -> transcript saved + profile extracted
 // The journey after the request (journey.ts, the SEEKER side), all with the seeker's session:
@@ -52,7 +53,7 @@ import { fileURLToPath } from "node:url";
 import { discover, kitMentors, kitProfile, matchMentors } from "./index";
 import {
   appMentors, displayName, feedbackOpen, forgetMentors, getMeeting, handleMeeting, handleMentor, meetingLinks, optOut, readFeedback,
-  recordFeedback as recordMeetingFeedback, savePrep, seekerMeetings, setOnMeetingCancelled, sharedDb, warmMentors, withTimeout,
+  recordFeedback as recordMeetingFeedback, savePrep, seekerCallJoin, seekerMeetings, setOnMeetingCancelled, sharedDb, warmMentors, withTimeout,
 } from "../../pool/src/index";
 import { buildDraft, draftSigParts, validateIntroRequest, type Draft, type DraftDeps } from "./draft";
 import { BadRequest, codeOf, loggable } from "./errors";
@@ -153,7 +154,7 @@ const JOURNEY_ROUTES = [
   "/api/request/swapped", "/api/meeting/met", "/api/meeting/feedback", "/api/meeting/transcript", "/api/meeting/analyze",
   "/api/community/join", "/api/community/post", "/api/community",
 ];
-const MEETING_ROUTES = ["/api/meetings", "/api/meetings/prep", "/api/meetings/feedback"];
+const MEETING_ROUTES = ["/api/meetings", "/api/meetings/prep", "/api/meetings/feedback", "/api/meetings/call"];
 const SEEKER_ROUTES = [
   "/api/seeker", "/api/turn", "/api/voice/start", "/api/voice/turns", "/api/draft", "/api/request", "/api/updates", "/api/schedule", "/api/demo/accept", ...JOURNEY_ROUTES,
   ...MEETING_ROUTES,
@@ -724,6 +725,13 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
       catch (err) { console.warn(`[caminos] brief via Claude failed, using the template: ${(err as Error).message}`); }
     }
     return savePrep(db, requestId, { ...text, by });
+  },
+  // The live call (/charla/<id>/llamada): a JaaS token only for this call's own seeker (decision 683); meet.jit.si without the keys.
+  "/api/meetings/call": async ({ seekerId, requestId, name }) => {
+    // The name shown in the call is the first name the page sends (the signed-in account).
+    const join = await seekerCallJoin(await meetingsDb(), requestId, seekerId, typeof name === "string" ? name : "");
+    if (!join) throw new BadRequest("no call booked for this request");
+    return join;
   },
   "/api/meetings/feedback": async ({ seekerId, requestId, rating, learned, secondTalk }) => {
     const db = await meetingsDb();

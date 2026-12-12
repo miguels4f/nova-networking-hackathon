@@ -10,6 +10,7 @@ import { bPage, confirmB } from "./onboarding";
 import { dataSources, personFirstName } from "./outreach";
 import { educationEntries } from "./mentors";
 import * as pages from "./pages";
+import { callJoin, callUserId } from "./jaas";
 import { feedbackOpen, getMeeting, meetingLinks, readFeedback, recordFeedback } from "./meetings";
 import { cancelMeeting, cancellableMeeting, markRefreshed, notifyMeetingCancelled } from "./reminders";
 import { SlotError, acceptRequest, declineRequest } from "./requests";
@@ -422,7 +423,9 @@ async function requestRoute(req: Req, res: Res, db: Db, url: URL, secret: string
     if (row.cancelled_at) return cancelledPage();
     const m = row.status === "accepted" ? await getMeeting(db, t.id) : null;
     if (!m) return toPage(row.status === "accepted" ? "" : "unavailable");
-    return html(res, 200, pages.pageLiveCall(ctx, m.room, m.scheduledFor, `${base}?a=accept`), nonce, pages.liveCallCsp(nonce));
+    // The signed link is the check: only the mentor of this request gets a call token (jaas.ts).
+    const join = callJoin(m.room, { id: callUserId(row.mentor_id), name: (await personFirstName(db, row.mentor_id)) || "Mentor" });
+    return html(res, 200, pages.pageLiveCall(ctx, join, m.scheduledFor, `${base}?a=accept`), nonce, pages.liveCallCsp(nonce, join.domain));
   }
 
   // An accepted request: the booked chat (M2) once the seeker approved a slot, else the thanks of main's flow
@@ -606,7 +609,11 @@ export async function handleMeeting(req: Req, res: Res, db?: Db): Promise<boolea
     const m = row.cancelled_at ? null : await getMeeting(conn, requestId!);
     if (row.cancelled_at) html(res, 200, pages.pageMessage(ctx, "Your chat", CANCELLED), nonce);
     else if (!m) html(res, 200, pages.pageMessage(ctx, "Your chat", "There is no time yet. When one is chosen, you will both get an email."), nonce);
-    else if (segs.length === 2) html(res, 200, pages.pageLiveCall(ctx, m.room, m.scheduledFor, page), nonce, pages.liveCallCsp(nonce));
+    else if (segs.length === 2) {
+      // The meeting link of both emails is the check; it does not say which of the two opens it.
+      const join = callJoin(m.room, { id: callUserId(`reunion-${crypto.randomUUID()}`), name: "Invitado" });
+      html(res, 200, pages.pageLiveCall(ctx, join, m.scheduledFor, page), nonce, pages.liveCallCsp(nonce, join.domain));
+    }
     else html(res, 200, pages.pageBooked(ctx, { when: m.scheduledFor, joinUrl: `${page}/llamada`, calendar: meetingLinks(m).calendar, feedbackUrl: null, feedbackOpen: false, feedbackGiven: false, profileLink: null }), nonce);
   } catch (err) {
     fail(res, err, false, "meeting");
