@@ -38,6 +38,7 @@ class BadRequest extends Error {}
 class Unauthorized extends Error {}
 
 function check(b: any, path: string) {
+  if (path.startsWith("/api/auth/")) return; // the auth module checks its own input
   if (["/api/seeker", "/api/turn", "/api/voice/start", "/api/voice/turns"].includes(path)) {
     if (!validId(b?.seekerId)) throw new BadRequest("seekerId is required");
   }
