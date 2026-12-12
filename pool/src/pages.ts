@@ -267,8 +267,7 @@ export function pageAccepted(ctx: Ctx, v: AcceptedView): string {
         ? `<p><a class="button secondary" href="${esc(ctx.base)}/feedback">Ya hemos hablado</a></p>`
         : `<p class="hint">Después de la charla, vuelve a este enlace para contarnos qué tal. Son tres preguntas.</p>`;
     body = `<h1>Charla reservada</h1><section><p><strong>${esc(whenLabel(m.when))}</strong> (hora de Madrid, 30 minutos)</p>
-<p><a class="button" href="${esc(ctx.base)}/llamada">Entrar a la llamada</a><a class="button secondary" href="${esc(m.calendar)}" target="_blank" rel="noopener">Añadir a Google Calendar</a></p>
-<p class="hint">La llamada es en Jitsi: sin cuenta y sin instalar nada.</p>${after}</section>`;
+<p><a class="button" href="${esc(ctx.base)}/llamada">Entrar a la llamada</a><a class="button secondary" href="${esc(m.calendar)}" target="_blank" rel="noopener">Añadir a Google Calendar</a></p>${after}</section>`;
   }
   return layout(ctx, "Routes: gracias por tu respuesta", `${body}<p><a href="${esc(v.profileLink)}">Revisa o completa tu perfil de mentor</a></p>`);
 }

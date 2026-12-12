@@ -28,7 +28,6 @@ export function CallScreen({ requestId }: { requestId: string }) {
                   <button type="button" onClick={() => go({ name: "live", requestId })}>Entrar a la llamada</button>
                   <a className="btn" href={c.calendar} target="_blank" rel="noopener">Añadir a Google Calendar</a>
                 </div>
-                <p className="note">La llamada es en Jitsi: sin cuenta y sin instalar nada.</p>
                 <div className="next">
                   {c.feedbackGiven
                     ? <p className="note">Gracias por contarnos qué tal fue.</p>
