@@ -26,15 +26,25 @@ The reasons are also the seeker's brief and the "why we're writing to you" line 
 
 ## Intake interview (part 1 of IDEA.md, the step before Caminos)
 
-`npm run dev` serves a one-page demo at http://localhost:5173: the agent interviews the seeker by
-voice (the browser's Web Speech API: speech-to-text and text-to-speech in es-ES; Chrome, Edge or
-Safari), with a text box always available. Each turn, Claude (`interviewTurn`, effort low,
-structured output, cached) writes the next spoken question and the profile so far (`Intake`:
-current role, sector, degree, city, likes, sectors to avoid, limits, destination in mind, their
-question). Without an API key, or if the call fails, a fixed 8-question script runs instead.
-`toSeeker(intake)` feeds `discover()`: the destination in mind and likes push matching destinations
-first, avoided sectors are dropped, and the question goes into the match and to the mentor as is.
-Then the page shows the caminos; clicking one shows the mentors, optionally reordered by Claude.
+`npm run dev` serves a one-page demo at http://localhost:5173 (localhost only). The agent talks with
+the seeker by voice (the browser's Web Speech API, es-ES; Chrome, Edge or Safari) or text.
+
+- **How it interviews** (`interviewTurn` in `src/claude.ts`, effort medium): warm and unhurried,
+  like a good therapist or mentor. Reflects back what it heard, asks one open question that follows
+  the last answer, validates without advising, and asks the practical facts (city, degree, limits)
+  naturally near the end. No fixed number of questions: it ends when the person presses «Terminar
+  por hoy» or when it understands where they start, what moves them, what holds them back, where
+  they lean, and has their question for someone who made the move.
+- **Profile** (`Intake`): current role, sector, degree, city, likes, motivation, worries, sectors
+  to avoid, limits, destination in mind, their question (verbatim), and up to 8 short insights.
+- **Many sessions**: every turn is saved to `data/interviews/<seekerId>.json` (git-ignored: these
+  are personal answers). A returning seeker gets their profile back; the next session opens by
+  recalling it and asking what changed, and Claude returns the whole revised profile (new answers
+  win). The demo keeps one seeker id per browser (`localStorage`).
+- **Without Claude** (no key, or the call fails): a fixed 10-question script; on later sessions it
+  asks only what is still missing.
+- `toSeeker(intake)` feeds `discover()` (destination in mind and likes first, avoided sectors
+  dropped) and the match (their question).
 
 Note: Chrome's speech recognition sends audio to Google's servers. Fine for a demo with our own
 voices; say so if a judge asks.

@@ -36,13 +36,18 @@
 <main>
   <div>
     <h1>Caminos</h1>
-    <p class="sub">Cuéntale al agente dónde estás. Te enseña los caminos reales de gente que salió de ahí.</p>
+    <p class="sub">Cuéntale al agente dónde estás, sin prisa. Te enseña los caminos reales de gente que salió de ahí. Puedes volver otro día a seguir hablando.</p>
+    <p class="note" id="sessions"></p>
     <div class="chat" id="chat"></div>
     <div class="controls">
       <button class="primary" id="start">Empezar</button>
       <button class="mic" id="mic" disabled title="Hablar">🎤 Hablar</button>
       <input type="text" id="text" placeholder="O escribe tu respuesta" disabled />
       <button id="send" disabled>Enviar</button>
+    </div>
+    <div class="controls">
+      <button id="end" hidden>Terminar por hoy</button>
+      <button id="again" hidden>Nueva conversación</button>
     </div>
     <p class="note" id="mode"></p>
   </div>
@@ -64,7 +69,11 @@
 <script>
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" })[c]);
-const history = [];
+// One id per browser for the demo (a real app would use the seeker's account).
+const seekerId = localStorage.getItem("caminos.seekerId") || crypto.randomUUID();
+localStorage.setItem("caminos.seekerId", seekerId);
+let sessionId = crypto.randomUUID();
+let history = [];
 let intake = null, chosen = null;
 
 async function post(url, data) {
@@ -113,8 +122,9 @@ function add(role, text) {
   $("chat").appendChild(d); d.scrollIntoView({ block: "nearest" });
 }
 
-const LABELS = { currentRole: "Hoy", sector: "Sector", education: "Estudios", city: "Ciudad", likes: "Le gusta",
-  avoidSectors: "No quiere", constraints: "Limitaciones", destinationHint: "Destino en mente", question: "Su pregunta" };
+const LABELS = { currentRole: "Hoy", sector: "Sector", education: "Estudios", city: "Ciudad", motivation: "Por qué quiere cambiar",
+  likes: "Le gusta", worries: "Lo que le frena", avoidSectors: "No quiere", constraints: "Limitaciones",
+  destinationHint: "Destino en mente", question: "Su pregunta", insights: "Lo que importa" };
 function showProfile(p) {
   const rows = Object.entries(LABELS)
     .map(([k, label]) => [label, Array.isArray(p[k]) ? p[k].join(", ") : p[k]])
@@ -122,17 +132,19 @@ function showProfile(p) {
   $("profile").innerHTML = rows.length ? rows.map(([l, v]) => `<div><b>${esc(l)}</b>${esc(v)}</div>`).join("") : '<p class="note">Aún nada.</p>';
 }
 
+let endNow = false;
 async function turn() {
   setBusy(true);
   let r;
-  try { r = await post("/api/turn", { history }); }
+  try { r = await post("/api/turn", { seekerId, sessionId, history, end: endNow }); }
   catch (e) { fail(e); setBusy(false); return; }
   history.push({ role: "agent", text: r.reply });
   add("agent", r.reply); speak(r.reply);
   intake = r.intake; showProfile(intake);
-  $("mode").textContent = r.mode === "claude" ? "Entrevista con Claude." : "Sin Claude: guion fijo de preguntas.";
+  $("mode").textContent = (r.mode === "claude" ? "Conversación con Claude" : "Sin Claude: guion fijo de preguntas") + ` · sesión ${r.session}`;
   setBusy(false);
-  if (r.done) { setBusy(true, true); showCaminos(); }
+  $("end").hidden = false;
+  if (r.done) { setBusy(true, true); $("end").hidden = true; $("again").hidden = false; showCaminos(); }
 }
 
 async function answer() {
@@ -184,6 +196,21 @@ async function showMentors() {
 }
 
 $("start").onclick = () => { $("start").hidden = true; turn(); };
+$("end").onclick = () => { endNow = true; $("end").hidden = true; turn(); };
+$("again").onclick = () => {
+  sessionId = crypto.randomUUID(); history = []; endNow = false; chosen = null;
+  $("chat").innerHTML = ""; $("again").hidden = true; $("caminos").hidden = true; $("mentores").hidden = true;
+  loadSeeker().then(turn);
+};
+async function loadSeeker() {
+  try {
+    const f = await post("/api/seeker", { seekerId });
+    const n = f.sessions.filter((s) => s.turns > 1).length;
+    if (n) { showProfile(f.profile); intake = f.profile; $("start").textContent = "Seguir hablando"; }
+    $("sessions").textContent = n ? `Has hablado ${n} ${n === 1 ? "vez" : "veces"} con el agente. Se acuerda de lo que le contaste.` : "";
+  } catch (e) { fail(e); }
+}
+loadSeeker();
 $("send").onclick = answer;
 $("text").onkeydown = (e) => { if (e.key === "Enter") answer(); };
 $("mic").onclick = listen;

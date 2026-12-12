@@ -150,28 +150,40 @@ export async function rerank(
   return out;
 }
 
+
 // ---------------------------------------------------------------------------------------------
 // Intake interview (part 1 of docs/IDEA.md). One call per turn: Claude writes the next spoken line
-// and the profile so far. Short replies: they are read aloud.
+// and the whole profile as revised so far. The person can come back for more sessions: the profile
+// from earlier sessions goes in, and this session revises it.
 
+// Medium: listening well and choosing the right follow-up is the product here, not a bulk step.
+const INTERVIEW_EFFORT = "medium" as const;
 
-const INTERVIEW_EFFORT = "low" as const;
+const interviewSystem = (sectors: string[]) => `Eres un agente que conversa por voz con una persona que no está a gusto en su trabajo y piensa en cambiar. Te presentas como agente, no como persona. Tu trabajo es que se sienta cómoda y se abra, como con un buen terapeuta o un buen mentor, para entender de verdad quién es y qué busca. Con eso, después, le enseñarás caminos reales de gente que salió de donde está ella.
 
-const interviewSystem = (sectors: string[]) => `Eres un agente que entrevista por voz a una persona que no está contenta con su trabajo y busca un cambio. Te presentas como agente. Tu objetivo es, en pocas preguntas, saber:
-- a qué se dedica hoy (currentRole) y en qué sector (sector);
-- qué estudió (education) y en qué ciudad vive (city);
-- qué le gusta o quiere hacer más (likes) y qué sectores no quiere (avoidSectors);
-- sus limitaciones: tiempo, sueldo, mudarse (constraints);
-- si ya tiene un destino en mente (destinationHint);
-- la pregunta que le haría a alguien que ya hizo su cambio, con sus palabras (question).
+Cómo conversas:
+- Sin prisa y con calidez. Una sola pregunta por turno.
+- Escucha reflexiva: antes de preguntar, devuélvele en una frase lo que has entendido o lo que parece sentir, con sus palabras ("Suena a que lo que te pesa no es el trabajo en sí, sino...").
+- Preguntas abiertas que tiran del hilo de lo último que ha dicho: un momento concreto, un ejemplo, qué sintió, qué le gustaría que pasara. Nada de cuestionario.
+- Valida sin juzgar ni dar consejos todavía. Si algo es delicado, ve despacio y dale permiso para no contestar.
+- Los datos prácticos (ciudad, estudios, limitaciones) salen solos de la conversación; si faltan, pregúntalos con naturalidad cerca del final.
+- Se va a leer en voz alta: frases cortas, español hablado y cercano, sin listas, sin emojis, como mucho tres frases por turno.
 
-Reglas:
-- Una sola pregunta por turno, de una o dos frases, en español hablado y cercano. Se va a leer en voz alta: nada de listas ni emojis.
-- No preguntes lo que ya te ha dicho. Si una respuesta cubre varios campos, rellénalos todos.
-- Como mucho 7 preguntas. Cuando tengas origen, algo sobre gustos o destino y su pregunta, termina: done = true y despídete diciendo que le vas a enseñar caminos de gente que salió de donde está.
+Cuándo terminas:
+- No hay número fijo de preguntas. Termina (done = true) cuando la persona quiera terminar, o cuando ya entiendas su punto de partida, lo que la mueve, lo que la frena, hacia dónde le tira y tenga una pregunta para alguien que ya hizo el cambio.
+- Al despedirte, resume en una o dos frases lo que te llevas y dile que le vas a enseñar caminos de gente que salió de donde está. Recuérdale que puede volver otro día a seguir hablando.
+
+Si hay sesiones anteriores (verás su perfil previo):
+- Empieza retomando: recuerda en una frase lo que te contó y pregunta qué ha cambiado o qué ha pensado desde entonces.
+- No vuelvas a preguntar lo que ya sabes; profundiza o actualiza.
+
+El perfil (intake) que devuelves en cada turno:
+- Es el perfil completo y actualizado: parte del perfil previo y cámbialo solo con lo que diga ahora. Si se contradice con algo anterior, manda lo nuevo.
 - sector y avoidSectors solo pueden usar estos valores: ${sectors.join(" | ")}. Si no encaja ninguno, sector = "".
-- Deja "" en los campos que no sepas. No inventes nada.
-- question: copia su pregunta tal cual la dijo.`;
+- motivation: por qué quiere cambiar, en sus términos. worries: lo que le frena o le asusta.
+- insights: frases cortas con lo que importa de lo que ha contado (valores, momentos clave, lo que le ilusiona). Máximo 8, sin repetir.
+- question: la pregunta que le haría a alguien que ya hizo su cambio, tal cual la dijo.
+- Deja "" en lo que no sepas. No inventes nada ni pongas en su boca lo que no ha dicho.`;
 
 const intakeSchema = (sectors: string[]) => ({
   type: "object",
@@ -186,12 +198,15 @@ const intakeSchema = (sectors: string[]) => ({
         education: { type: "string" },
         city: { type: "string" },
         likes: { type: "string" },
+        motivation: { type: "string" },
+        worries: { type: "string" },
         avoidSectors: { type: "array", items: { type: "string", enum: sectors } },
         constraints: { type: "string" },
         destinationHint: { type: "string" },
         question: { type: "string" },
+        insights: { type: "array", items: { type: "string" } },
       },
-      required: ["currentRole", "sector", "education", "city", "likes", "avoidSectors", "constraints", "destinationHint", "question"],
+      required: ["currentRole", "sector", "education", "city", "likes", "motivation", "worries", "avoidSectors", "constraints", "destinationHint", "question", "insights"],
       additionalProperties: false,
     },
   },
@@ -199,18 +214,31 @@ const intakeSchema = (sectors: string[]) => ({
   additionalProperties: false,
 });
 
-/** Next interview turn from Claude. Throws on any API problem; the caller falls back to the script. */
+/**
+ * Next interview turn from Claude. `prior` is the profile from earlier sessions (empty the first
+ * time). Throws on any API problem; the caller falls back to the fixed script.
+ */
 export async function interviewTurn(
   history: Turn[],
   sectors: string[],
+  prior: { profile: Intake; sessions: number; lastSeen?: string },
+  wantsToEnd = false,
 ): Promise<{ reply: string; done: boolean; intake: Intake }> {
   const system = interviewSystem(sectors);
-  // The API needs the first message from the user: open with a fixed cue.
-  const messages: Anthropic.Beta.BetaMessageParam[] = [{ role: "user", content: "(La persona ha pulsado «Empezar».)" }];
-  for (const t of history) {
-    if (t.role === "agent") messages.push({ role: "assistant", content: t.text });
-    else messages.push({ role: "user", content: t.text });
+  // The first message must come from the user: a fixed cue that carries the earlier sessions.
+  const cue =
+    prior.sessions > 0
+      ? `(La persona vuelve para una nueva conversación. Sesiones anteriores: ${prior.sessions}, la última el ${prior.lastSeen ?? "?"}. Perfil que construimos entonces: ${JSON.stringify(prior.profile)})`
+      : "(La persona ha pulsado «Empezar». Es su primera conversación.)";
+  const messages: Anthropic.Beta.BetaMessageParam[] = [{ role: "user", content: cue }];
+  for (const t of history) messages.push({ role: t.role === "agent" ? "assistant" : "user", content: t.text });
+  if (wantsToEnd) {
+    const endCue = "(La persona ha pulsado «Terminar por hoy». Despídete y cierra con done = true.)";
+    const last = messages[messages.length - 1];
+    if (last.role === "user") last.content = `${last.content}\n\n${endCue}`;
+    else messages.push({ role: "user", content: endCue });
   }
+
   const key = crypto.createHash("sha256").update(JSON.stringify({ MODEL, INTERVIEW_EFFORT, system, messages })).digest("hex").slice(0, 16);
   const file = path.join(CACHE_DIR, `interview-${key}.json`);
   if (fs.existsSync(file)) return JSON.parse(fs.readFileSync(file, "utf8"));
@@ -218,7 +246,7 @@ export async function interviewTurn(
   const client = new Anthropic();
   const res = await client.beta.messages.create({
     model: MODEL,
-    max_tokens: 4000,
+    max_tokens: 8000,
     betas: ["server-side-fallback-2026-07-01"],
     fallbacks: "default",
     output_config: { effort: INTERVIEW_EFFORT, format: { type: "json_schema", schema: intakeSchema(sectors) } },
@@ -230,6 +258,8 @@ export async function interviewTurn(
   const out = JSON.parse(text) as { reply: string; done: boolean; intake: Intake };
   out.intake.avoidSectors = (out.intake.avoidSectors ?? []).filter((s) => sectors.includes(s));
   if (!sectors.includes(out.intake.sector)) out.intake.sector = "";
+  out.intake.insights = (out.intake.insights ?? []).slice(0, 8);
+  if (wantsToEnd) out.done = true;
   fs.mkdirSync(CACHE_DIR, { recursive: true });
   fs.writeFileSync(file, JSON.stringify(out, null, 2));
   return out;

@@ -1,10 +1,14 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import type { Seeker } from "./types";
 import { dice, normalize } from "./text";
 
-// Part 1 of docs/IDEA.md, "Entrada y entrevista": a few spoken questions that end in a clear
-// profile (origin, destination, likes, what to avoid, limits, their own question).
-// Claude leads the conversation (claude.ts). This file holds the profile shape, the fixed script
-// used when Claude is unavailable, and the mapping from profile to Seeker.
+// Part 1 of docs/IDEA.md, "Entrada y entrevista". A warm, unhurried conversation (Claude leads it,
+// see claude.ts) that ends in a profile. A person can come back for more interviews: every session
+// is kept, and each one starts from the profile the earlier ones built and revises it.
+// This file holds the profile shape, the storage, the fixed script used when Claude is
+// unavailable, and the mapping from profile to Seeker.
 
 export type Intake = {
   currentRole: string; // job today, or "estudiante de X"
@@ -12,25 +16,95 @@ export type Intake = {
   education: string;
   city: string;
   likes: string; // what they enjoy or want more of
+  motivation: string; // why they want to change, in their terms
+  worries: string; // what holds them back or scares them about the move
   avoidSectors: string[]; // sectors from the pool they don't want
   constraints: string; // time, salary, city, anything that limits the move
   destinationHint: string; // a sector or job title they lean to, "" if none
   question: string; // the question they want to ask someone who made the move, their words
+  insights: string[]; // short things they said that matter: values, turning points, what lights them up
 };
 
 export type Turn = { role: "agent" | "seeker"; text: string };
 
+export type Session = {
+  id: string;
+  startedAt: string;
+  updatedAt: string;
+  turns: Turn[];
+  done: boolean;
+  priorProfile: Intake; // the profile when this session started
+};
+
+/** Everything we keep about one seeker: their sessions and the profile they add up to. */
+export type SeekerFile = { id: string; profile: Intake; sessions: Session[] };
+
 export const emptyIntake = (): Intake => ({
-  currentRole: "", sector: "", education: "", city: "", likes: "", avoidSectors: [],
-  constraints: "", destinationHint: "", question: "",
+  currentRole: "", sector: "", education: "", city: "", likes: "", motivation: "", worries: "",
+  avoidSectors: [], constraints: "", destinationHint: "", question: "", insights: [],
 });
 
-/** Fixed script: one question per field, short, in the order IDEA.md needs them. */
+// ---------------------------------------------------------------------------------------------
+// Storage: one JSON file per seeker in data/interviews (git-ignored: these are personal answers).
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const STORE = () => process.env.INTERVIEW_DIR ?? path.resolve(here, "../../data/interviews");
+
+export const validId = (id: unknown): id is string => typeof id === "string" && /^[a-z0-9-]{8,64}$/.test(id);
+
+export function loadSeeker(id: string): SeekerFile {
+  if (!validId(id)) throw new Error("invalid seeker id");
+  const file = path.join(STORE(), `${id}.json`);
+  if (!fs.existsSync(file)) return { id, profile: emptyIntake(), sessions: [] };
+  const f = JSON.parse(fs.readFileSync(file, "utf8")) as SeekerFile;
+  return { ...f, profile: { ...emptyIntake(), ...f.profile } };
+}
+
+export function saveSeeker(f: SeekerFile) {
+  if (!validId(f.id)) throw new Error("invalid seeker id");
+  fs.mkdirSync(STORE(), { recursive: true });
+  fs.writeFileSync(path.join(STORE(), `${f.id}.json`), JSON.stringify(f, null, 2));
+}
+
+/** Store this session's turns and the profile as revised by it. */
+export function recordTurn(
+  f: SeekerFile, sessionId: string, turns: Turn[], profile: Intake, done: boolean, priorProfile: Intake,
+): SeekerFile {
+  const now = new Date().toISOString();
+  const sessions = [...f.sessions];
+  const i = sessions.findIndex((s) => s.id === sessionId);
+  const s: Session = { id: sessionId, startedAt: i >= 0 ? sessions[i].startedAt : now, updatedAt: now, turns, done, priorProfile };
+  if (i >= 0) sessions[i] = s;
+  else sessions.push(s);
+  return { ...f, profile, sessions };
+}
+
+/**
+ * The profile after a turn: new answers win, a field left empty keeps what earlier sessions said.
+ * Sectors to avoid are replaced when the turn names any (people change their mind); insights add
+ * up, keeping the latest 8.
+ */
+export function mergeProfile(prior: Intake, next: Partial<Intake>): Intake {
+  const out = { ...prior };
+  for (const k of Object.keys(next) as (keyof Intake)[]) {
+    const v = next[k];
+    if (k === "insights") out.insights = [...new Set([...prior.insights, ...((v as string[]) ?? [])])].slice(-8);
+    else if (Array.isArray(v)) { if (v.length) (out[k] as string[]) = v; }
+    else if (v) (out[k] as string) = v;
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Fixed script, used only when Claude is unavailable. One question per field.
+
 export const SCRIPT: { field: keyof Intake; ask: string }[] = [
   { field: "currentRole", ask: "Hola, soy un agente que te ayuda a encontrar a gente que ya hizo el cambio que buscas. Para empezar, ¿a qué te dedicas hoy?" },
+  { field: "motivation", ask: "¿Qué es lo que hace que quieras cambiar?" },
   { field: "education", ask: "¿Qué estudiaste?" },
   { field: "city", ask: "¿En qué ciudad vives?" },
   { field: "likes", ask: "¿Qué parte de tu trabajo te gusta, y qué te gustaría hacer más?" },
+  { field: "worries", ask: "¿Qué es lo que más te frena o te preocupa del cambio?" },
   { field: "avoidSectors", ask: "¿Hay algún sector al que no quieras ir?" },
   { field: "constraints", ask: "¿Tienes alguna limitación? Por ejemplo tiempo para formarte, sueldo mínimo o no mudarte." },
   { field: "destinationHint", ask: "¿Tienes ya en mente un puesto o un sector? Si no, no pasa nada." },
@@ -65,19 +139,38 @@ export function sectorsIn(text: string, sectors: string[]): string[] {
   );
 }
 
-/** Fixed-script turn: store the last answer, ask the next question. */
-export function scriptTurn(history: Turn[], sectors: string[]): { reply: string; done: boolean; intake: Intake } {
-  const intake = emptyIntake();
+/**
+ * Fixed-script turn: store the answers, ask the next question. A returning seeker only gets the
+ * questions whose field is still empty. `wantsToEnd` closes the session at once.
+ */
+export function scriptTurn(
+  history: Turn[],
+  sectors: string[],
+  prior: Intake = emptyIntake(),
+  wantsToEnd = false,
+): { reply: string; done: boolean; intake: Intake } {
+  const steps = SCRIPT.filter((s) => {
+    const v = prior[s.field];
+    return Array.isArray(v) ? v.length === 0 : !v;
+  });
+  // Nothing missing: one open question about what changed, kept as an insight.
+  if (steps.length === 0) steps.push({ field: "insights", ask: "Hola de nuevo. ¿Qué ha cambiado o qué has pensado desde la última vez?" });
+  const fresh = emptyIntake();
   const answers = history.filter((t) => t.role === "seeker").map((t) => t.text.trim());
   answers.forEach((a, i) => {
-    const step = SCRIPT[i];
+    const step = steps[i];
     if (!step) return;
-    if (step.field === "avoidSectors") intake.avoidSectors = sectorsIn(a, sectors);
-    else (intake[step.field] as string) = a;
+    if (step.field === "avoidSectors") fresh.avoidSectors = sectorsIn(a, sectors);
+    else if (step.field === "insights") fresh.insights = [a];
+    else (fresh[step.field] as string) = a;
   });
-  intake.sector = sectorsIn(intake.currentRole, sectors)[0] ?? "";
-  const next = SCRIPT[answers.length];
-  return next ? { reply: next.ask, done: false, intake } : { reply: SCRIPT_DONE, done: true, intake };
+  if (fresh.currentRole) fresh.sector = sectorsIn(fresh.currentRole, sectors)[0] ?? "";
+  const intake = mergeProfile(prior, fresh);
+  const next = steps[answers.length];
+  if (wantsToEnd || !next) return { reply: SCRIPT_DONE, done: true, intake };
+  const returning = steps.length < SCRIPT.length && steps[0].field !== "insights";
+  const ask = returning ? next.ask.replace(/^Hola, soy un agente[^.]*\. Para empezar, /, "") : next.ask;
+  return { reply: (answers.length === 0 && returning ? "Hola de nuevo. Me faltan un par de cosas. " : "") + ask, done: false, intake };
 }
 
 /** The interview's profile as a Seeker for discover() and matchMentors(). */
