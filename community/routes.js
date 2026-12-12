@@ -168,7 +168,7 @@ function rtSignInBody() {
     <h2>Find someone who already made your move</h2>
     <p>Your Routes agent gets to know you, shows you the real routes of people who started where you are, and asks them for a chat on your behalf. You only hear back when someone says yes.</p>
     ${google ? '<div id="routesGis"></div>' : ''}
-    ${rt.config?.demo && !google ? action('rDemo', 'Continue in demo mode', 'arrow-right') : ''}
+    ${rt.config?.demo ? (google ? action('rDemo', 'Skip sign-in (demo)', '', 'link') : action('rDemo', 'Continue in demo mode', 'arrow-right')) : ''}
     ${rt.note ? `<p class="fine rtNote" role="status">${esc(rt.note)}</p>` : ''}
     <p class="fine">Signing in keeps your conversations so you can come back. After your first chat with a mentor, you can join the community of the job you want, with mentors and people on the same way.</p>
   </div>`
@@ -513,6 +513,7 @@ async function rtVoiceStart() {
       onModeChange: ({ mode }) => {
         rt.voiceMode = mode
         paintRoutes()
+        if (mode === 'listening' && rt.complete) rtVoiceStop() // the agent has everything: end after its line
       },
       onDisconnect: () => rtVoiceEnd(),
       onError: (m) => notify('Voice: ' + m),
@@ -566,6 +567,7 @@ async function rtVoiceSync(end = false) {
         rt.intake = r.intake
         rt.complete = !!r.complete
         ok = true
+        if (rt.complete && rt.voiceLive && rt.voiceMode === 'listening') rtVoiceStop() // nothing left to ask
       } catch {
         ok = false
       }
