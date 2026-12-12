@@ -1076,5 +1076,5 @@ http
       startReminders();
     }
     console.log(`caminos on http://${HOST}:${PORT} (store: ${storeKind()}; ${hasKey ? "Claude on" : "no API key: fixed script, rules order"}; natural voice ${voiceReady() ? "on" : "off"}; ${googleClientId ? "Google sign-in on" : "no GOOGLE_CLIENT_ID: demo sign-in"})`);
-    countReplays().then((n) => console.log(`[caminos] demo accounts: ${n} recorded Claude answers, ${recording() ? "recording new ones (DEMO_RECORD=1)" : "replay only, no API calls"}`), () => {});
+    countReplays().then((n) => console.log(`[caminos] demo accounts: ${n} recorded Claude answers, ${recording() ? "new ones are recorded once" : "replay only, no API calls (DEMO_REPLAY=only)"}`), () => {});
   });

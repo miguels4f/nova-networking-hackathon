@@ -16,7 +16,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.unstubAllGlobals();
-  delete process.env.DEMO_RECORD;
+  delete process.env.DEMO_REPLAY;
 });
 
 test("a real account calls the API as usual", async () => {
@@ -25,20 +25,20 @@ test("a real account calls the API as usual", async () => {
   expect(real).toHaveBeenCalledTimes(1);
 });
 
-test("a demo account without a recorded answer never calls the API and gets a non-retried error", async () => {
+test("with DEMO_REPLAY=only a demo account without a recorded answer never calls the API and gets a non-retried error", async () => {
+  process.env.DEMO_REPLAY = "only";
   const res = await inDemo(true, () => replayFetch(url, init("hi")));
   expect(res.status).toBe(400);
   expect(real).not.toHaveBeenCalled();
 });
 
-test("with DEMO_RECORD=1 the answer is recorded once, then replayed without the API", async () => {
-  process.env.DEMO_RECORD = "1";
+test("by default the answer is recorded the first time, then replayed without the API", async () => {
   expect(await (await inDemo(true, () => replayFetch(url, init("hi")))).json()).toEqual({ answer: 1 });
-  delete process.env.DEMO_RECORD;
   const again = await inDemo(true, () => replayFetch(url, init("hi")));
   expect(await again.json()).toEqual({ answer: 1 });
   expect(real).toHaveBeenCalledTimes(1);
-  // A different request is a miss.
+  // With DEMO_REPLAY=only a different request is a miss and costs nothing.
+  process.env.DEMO_REPLAY = "only";
   expect((await inDemo(true, () => replayFetch(url, init("other")))).status).toBe(400);
   expect(real).toHaveBeenCalledTimes(1);
 });

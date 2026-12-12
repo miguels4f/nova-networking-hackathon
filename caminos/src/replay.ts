@@ -1,8 +1,9 @@
 // Demo accounts never spend Claude credits on answers we already have. Every Claude request made while
 // serving a demo account goes through replayFetch: the exact request (URL + body) is looked up among the
-// recorded answers and replayed. Without a recorded answer the call fails at once (HTTP 400, no retry) and
-// the route uses its usual fallback (the fixed script, the rules order, the template), so nothing is billed.
-// To record answers, run with DEMO_RECORD=1 once: misses then call Claude and keep the answer.
+// recorded answers and replayed. The first time a request is seen, Claude answers it and the answer is kept,
+// so each demo answer is paid once (decided by Miguel, Sat 12 Dec). With DEMO_REPLAY=only nothing is ever
+// recorded: a miss fails at once (HTTP 400, no retry) and the route uses its usual fallback (the fixed
+// script, the rules order, the template), so nothing is billed.
 // Real (Google) accounts are untouched: outside a demo scope this is the plain fetch.
 import { AsyncLocalStorage } from "node:async_hooks";
 import crypto from "node:crypto";
@@ -12,7 +13,7 @@ const scope = new AsyncLocalStorage<boolean>();
 
 /** Run fn as a demo account's request (demo = true) or a real one. */
 export const inDemo = <T>(demo: boolean, fn: () => Promise<T>) => scope.run(demo, fn);
-export const recording = () => process.env.DEMO_RECORD === "1";
+export const recording = () => process.env.DEMO_REPLAY !== "only";
 
 const stats = { hits: 0, misses: 0, recorded: 0 };
 export const replayStats = () => ({ ...stats });

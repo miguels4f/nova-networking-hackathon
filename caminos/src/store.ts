@@ -90,7 +90,7 @@ function replayDb(): mysql.Pool | null {
       content_type VARCHAR(100) NOT NULL,
       body MEDIUMTEXT NOT NULL,
       created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
-    )`);
+    )`).catch((err) => { replayReady = null; throw err; }); // a failed CREATE is tried again on the next call
   }
   return p;
 }
