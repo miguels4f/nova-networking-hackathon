@@ -419,7 +419,7 @@ async function requestRoute(req: Req, res: Res, db: Db, url: URL, secret: string
     const a = url.searchParams.get("a");
     if (a !== "accept" && a !== "decline") throw new HttpError(400, "bad link");
     if (row.status === "accepted") return showAccepted(true);
-  if (row.status !== "sent") return html(res, 200, pages.pageRequest(ctx, outcome(), answered, profile), nonce);
+    if (row.status !== "sent") return html(res, 200, pages.pageRequest(ctx, outcome(), answered, profile), nonce);
     if (await personOptedOut(db, row.mentor_id)) return html(res, 200, pages.pageOptedOut(ctx), nonce);
     return html(res, 200, pages.pageRequestAsk(ctx, a), nonce);
   }

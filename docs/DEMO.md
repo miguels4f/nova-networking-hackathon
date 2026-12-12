@@ -23,3 +23,4 @@ Happy-path inputs:
 - [ ] Three timed run-throughs under 5 minutes
 - [ ] Laptop charged; resolution and font size checked on the projector
 - [ ] Before the demo, sign in to meet.jit.si in the demo Chrome (Mario as moderator): meet.jit.si does not start a call until a moderator has signed in
+- [ ] For the call screens of the React web (`/charla/...`): create the pool request first, `cd pool && npx tsx src/cli.ts request <demo seeker id> <mentor id>` (prints the mentor's accept link). The chat's «Pedirle una charla» saves the request on the seeker's record only, not in the pool

@@ -75,14 +75,16 @@ let syncing: Promise<boolean> | null = null, syncAgain = false, endPending = fal
 export function ensureLoaded(sessionId: string) {
   if (st.sessionId === sessionId) return;
   if (conv) { const c = conv; conv = null; void c.endSession(); } // a new session never keeps the old call
+  // A second id in the same page load is «Nueva conversación»: talk again, even with a complete profile.
+  const fresh = st.sessionId !== null;
   hist = ses?.history ?? [];
   endPending = false; syncAgain = false;
   st = { ...initial, sessionId, loading: true };
   set({});
-  void loadSeeker(sessionId);
+  void loadSeeker(sessionId, fresh);
 }
 
-async function loadSeeker(sid: string) {
+async function loadSeeker(sid: string, fresh: boolean) {
   let complete = false, returning = false;
   try {
     const f = await api.seeker();
@@ -98,9 +100,9 @@ async function loadSeeker(sid: string) {
   if (st.sessionId !== sid) return;
   set({ loading: false, loaded: true });
   if (hist.length) return; // back on the screen with a transcript: nothing to open
-  // A returning seeker whose profile is complete: straight to the routes. Otherwise the agent opens the
-  // conversation (on a return, it asks only for what is missing).
-  if (returning && complete) finish();
+  // A returning seeker whose profile is complete: straight to the routes (not after «Nueva conversación»).
+  // Otherwise the agent opens the conversation (on a return, it asks only for what is missing).
+  if (returning && complete && !fresh) finish();
   else start();
 }
 
@@ -154,7 +156,6 @@ async function syncVoice(endNow = false): Promise<boolean> {
   endPending ||= endNow;
   if (syncing) { syncAgain = true; return syncing; }
   const sid = st.sessionId!;
-  let complete = false;
   syncing = (async () => {
     let ok = false;
     do {
@@ -162,16 +163,15 @@ async function syncVoice(endNow = false): Promise<boolean> {
       try {
         const r = await api.voiceTurns(sid, hist.slice(-300), endPending);
         ses?.setIntake(r.intake);
-        complete = !!r.complete;
+        lastComplete = !!r.complete;
         ok = true;
       } catch { ok = false; }
     } while (syncAgain);
+    // Cleared here, in the same tick as the last check of syncAgain: a call that comes after this starts a new sync.
+    syncing = null;
     return ok;
   })();
-  const ok = await syncing;
-  syncing = null;
-  lastComplete = complete;
-  return ok;
+  return syncing;
 }
 let lastComplete = false;
 
