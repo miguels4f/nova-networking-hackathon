@@ -28,7 +28,8 @@ Shared instructions for every coding agent (Claude Code, Codex, Cursor) and ever
 - Claude API via `@anthropic-ai/sdk`: keep the client and model ids in one module (default `claude-opus-5-5`). Stream long outputs; always check `stop_reason`.
 
 ## Commands
-None yet: add install, dev and build commands here with the new app.
+No app yet: add install, dev and build commands here with the new app.
+- `caminos/` (career stories + mentor match, part 2 of IDEA.md): `cd caminos && npm install && npm run build`; demo `npm run demo -- R034 --destino "Tecnología"`.
 Environment (`.env.local`, never committed): `ANTHROPIC_API_KEY`. Nova has no API key: Nova Recruiter is reached through its MCP with OAuth (see below). Add any new key here when it appears (for example, the email provider for the mentor emails).
 
 ## Layout

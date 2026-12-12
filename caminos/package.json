@@ -1,0 +1,21 @@
+{
+  "name": "caminos",
+  "private": true,
+  "type": "module",
+  "description": "Part 2 of docs/IDEA.md: career stories (caminos) from people who left where the seeker is, and the seeker-mentor match.",
+  "scripts": {
+    "demo": "tsx src/cli.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc --noEmit && vitest run"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.20.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}
