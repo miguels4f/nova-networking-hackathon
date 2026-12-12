@@ -290,6 +290,7 @@ function rtSignOut(note = '') {
   rt.conv?.endSession() // its onDisconnect finds voiceLive off and does nothing
   Object.assign(rt, { voiceLive: false, voiceMode: '', conv: null })
   if (window.google?.accounts?.id) google.accounts.id.disableAutoSelect()
+  if (rt.auth?.account?.demo) rtStore.set('caminos.demoId', null) // a demo sign-out forgets the person: the next skip starts from scratch
   rtStore.set('caminos.auth', null)
   rjStopPolling()
   Object.assign(rt, { auth: null, phase: 'signin', loaded: false, note, log: [], history: [], guide: [], routes: [], requests: [], asked: [], sentTo: {}, slotIx: {}, sched: {}, gone: {}, cardNote: {}, community: null, posts: [], feed: null, fb: null, analyses: {}, complete: false, routesFailed: false, mentorSearch: new Map(), sessions: 0, intake: {}, started: false, busy: false, ending: false, text: '', sessionId: rtUuid() })
