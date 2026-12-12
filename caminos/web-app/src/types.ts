@@ -93,6 +93,9 @@ export type Answer = { answer: string; mode: string };
 
 export type Prep = { about: string; questions: string[]; by: "claude" | "template" };
 
+/** POST /api/meetings/call: how to open the live call (pool/src/jaas.ts). `jwt` is null on meet.jit.si. */
+export type CallJoin = { domain: string; script: string; roomName: string; jwt: string | null };
+
 /** POST /api/meetings: accepted requests only (declines never reach the seeker). */
 export type Meeting = {
   requestId: string;

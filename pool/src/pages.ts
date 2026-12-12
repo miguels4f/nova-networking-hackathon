@@ -1,4 +1,5 @@
 import { AUDIENCES, CALLS_PER_MONTH, HELP_TYPES, helpLabel } from "./types";
+import { callLink, type CallJoin } from "./jaas";
 
 /** How long a seeker-mentor chat lasts (caminos/src/intro.ts CALL_MINUTES says the same in the emails). */
 export const CALL_MINUTES = 30;
@@ -302,18 +303,19 @@ export function pageBooked(ctx: Ctx, v: BookedView): string {
   return layout(ctx, "Routes: your chat", `${body}${v.profileLink ? `<p><a href="${esc(v.profileLink)}">Review or complete your mentor profile</a></p>` : ""}`, { footer: !!v.profileLink });
 }
 
-/** The Content-Security-Policy of the live call page: the page policy plus meet.jit.si for the script and the iframe. */
-export const liveCallCsp = (nonce: string): string =>
-  `default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}' https://meet.jit.si; frame-src https://meet.jit.si; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`;
+/** The Content-Security-Policy of the live call page: the page policy plus the call's host (8x8.vc or meet.jit.si) for the script and the iframe. */
+export const liveCallCsp = (nonce: string, domain = "meet.jit.si"): string =>
+  `default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}' https://${domain}; frame-src https://${domain}; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`;
 
 /**
- * The live call (…/llamada), decision 672: Jitsi embedded with the meet.jit.si IFrame API, no prejoin screen, no
+ * The live call (…/llamada), decision 672: Jitsi embedded with the IFrame API, no prejoin screen, no
  * extension notice, a plain black box over Jitsi's logo (no Routes mark on it: Mario, 12 Dec), «Leave the call»
- * back to the booked page (`back`). Same screen as the seeker's in the React web. `room` is the stored room name
- * (Routes-<16 hex>), checked again here before it goes into the script.
+ * back to the booked page (`back`). Same screen as the seeker's in the React web. `join` comes from jaas.ts
+ * callJoin: JaaS (8x8) with a signed token when the keys are set (decision 683), else meet.jit.si.
  */
-export function pageLiveCall(ctx: Ctx, room: string, when: string, back: string): string {
-  if (!/^[\w-]+$/.test(room)) throw new Error("bad room");
+export function pageLiveCall(ctx: Ctx, join: CallJoin, when: string, back: string): string {
+  const room = join.roomName;
+  if (!/^[\w-]+(\/[\w-]+)?$/.test(room) || !/^[\w.-]+$/.test(join.domain)) throw new Error("bad room");
   const css = `${CSS}
 html,body{height:100%}body{background:var(--call-bg)}
 .bar{position:fixed;top:0;left:0;right:0;height:56px;display:flex;align-items:center;gap:var(--s3);padding:0 var(--s4);background:var(--bg);border-bottom:1px solid var(--line);z-index:3}
@@ -322,16 +324,17 @@ html,body{height:100%}body{background:var(--call-bg)}
 #call{position:fixed;top:56px;left:0;right:0;bottom:0}
 .cover{position:fixed;top:56px;left:0;width:140px;height:72px;background:#040404;z-index:2}
 #failed{position:fixed;top:56px;left:0;right:0;bottom:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--s3);color:#fff;z-index:1}`;
-  const opts = JSON.stringify({ room, back });
+  const opts = JSON.stringify({ room, back, domain: join.domain, script: join.script, jwt: join.jwt });
   const script = `(function(){var o=${opts};var api=null;
 function leave(){try{if(api)api.dispose()}catch(e){}location.href=o.back}
 document.getElementById("leave").addEventListener("click",function(e){e.preventDefault();leave()});
-var s=document.createElement("script");s.src="https://meet.jit.si/external_api.js";s.nonce=${JSON.stringify(ctx.nonce)};
+var s=document.createElement("script");s.src=o.script;s.nonce=${JSON.stringify(ctx.nonce)};
 s.onerror=function(){document.getElementById("failed").hidden=false};
-s.onload=function(){api=new JitsiMeetExternalAPI("meet.jit.si",{roomName:o.room,parentNode:document.getElementById("call"),width:"100%",height:"100%",
+s.onload=function(){var p={roomName:o.room,parentNode:document.getElementById("call"),width:"100%",height:"100%",
 configOverwrite:{prejoinConfig:{enabled:false},disableDeepLinking:true,chromeExtensionBanner:null,startWithAudioMuted:false,startWithVideoMuted:false,
 toolbarButtons:["microphone","camera","desktop","chat","tileview","hangup"]},
-interfaceConfigOverwrite:{SHOW_JITSI_WATERMARK:false,SHOW_PROMOTIONAL_CLOSE_PAGE:false,MOBILE_APP_PROMO:false,SHOW_CHROME_EXTENSION_BANNER:false}});
+interfaceConfigOverwrite:{SHOW_JITSI_WATERMARK:false,SHOW_PROMOTIONAL_CLOSE_PAGE:false,MOBILE_APP_PROMO:false,SHOW_CHROME_EXTENSION_BANNER:false}};
+if(o.jwt)p.jwt=o.jwt;api=new JitsiMeetExternalAPI(o.domain,p);
 api.addListener("readyToClose",leave)};document.head.appendChild(s)})();`.replace(/</g, "\\u003c");
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -339,7 +342,7 @@ api.addListener("readyToClose",leave)};document.head.appendChild(s)})();`.replac
 <body><div class="bar"><header class="brand">${LOGO}Routes</header><span class="who">Chat · ${esc(whenLabel(when))}</span>
 <a class="button leave" id="leave" href="${esc(back)}">Leave the call</a></div>
 <div id="call"></div><div class="cover" aria-hidden="true"></div>
-<div id="failed" hidden><p>The video call could not load.</p><a class="button" href="https://meet.jit.si/${esc(room)}" target="_blank" rel="noopener">Open it in a new tab</a></div>
+<div id="failed" hidden><p>The video call could not load.</p><a class="button" href="${esc(callLink(join))}" target="_blank" rel="noopener">Open it in a new tab</a></div>
 <script nonce="${esc(ctx.nonce)}">${script}</script></body></html>`;
 }
 

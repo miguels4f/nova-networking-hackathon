@@ -1,6 +1,6 @@
 // Fetch client for the caminos server. Same storage keys as the old page (web/index.html):
 // localStorage "caminos.auth" ({ token, account }) and "caminos.demoId"; sessionStorage "caminos.msg".
-import type { Answer, Auth, Config, Draft, Intake, Meeting, Mentor, Prep, Reason, Route, SeekerInfo, Turn, TurnReply, VoiceStart, VoiceTurns, GuideTurn } from "./types";
+import type { Answer, Auth, CallJoin, Config, Draft, Intake, Meeting, Mentor, Prep, Reason, Route, SeekerInfo, Turn, TurnReply, VoiceStart, VoiceTurns, GuideTurn } from "./types";
 
 export const store = {
   get: (k: string): string | null => { try { return localStorage.getItem(k); } catch { return null; } },
@@ -72,4 +72,6 @@ export const api = {
   prep: (requestId: string) => post<Prep>("/api/meetings/prep", { requestId }),
   feedback: (requestId: string, rating: number, learned: string, secondTalk: "yes" | "no") =>
     post<{ ok: true }>("/api/meetings/feedback", { requestId, rating, learned, secondTalk }),
+  /** How to open the live call: a JaaS (8x8) token for this seeker only, or meet.jit.si without the keys (decision 683). */
+  call: (requestId: string, name: string) => post<CallJoin>("/api/meetings/call", { requestId, name }),
 };
