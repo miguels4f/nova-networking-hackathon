@@ -10,6 +10,8 @@ import { RoutesLogo } from './RoutesLogo'
 import './stage.css'
 
 const founders = new URLSearchParams(location.search).has('founders') || document.documentElement.hasAttribute('data-founders')
+// ?solo (the stage demo at /comunidad/?demo=1): the same guide with only the seeker's phone, for the pitch.
+const solo = new URLSearchParams(location.search).has('solo')
 // Classic order for Demo.html; the founders demo opens on its own scenario.
 const order = founders ? [1, 0] : [0, 1]
 const first = (circle: Circle, id: number) => circle.members[id].first
@@ -17,7 +19,7 @@ const label = (circle: Circle) => circle.title
 
 // Which phone a step is about: 0 is the member's, 1 the mentor's, 2 both.
 type Step = { part: string; phone: 0 | 1 | 2; act?: string; text: (c: Circle) => string }
-const steps: Step[] = [
+const fullSteps: Step[] = [
   {
     part: 'Call follow-up', phone: 2,
     text: (c) => `${first(c, seekerId)} and ${first(c, mentorId)} just finished their call. Each writes a private note that never leaves their phone, then they can join the community.`,
@@ -43,6 +45,14 @@ const steps: Step[] = [
     text: (c) => `Routes turns the call into what to try next and who to talk to, using only what ${first(c, seekerId)} chose to share.`,
   },
 ]
+
+// Solo: every part is on the seeker's phone, told from their side only.
+const soloText: Record<string, (c: Circle) => string> = {
+  'Call follow-up': (c) => `${first(c, seekerId)} just finished the call with ${first(c, mentorId)}. A private note that never leaves this phone, then the community.`,
+  'Joining': (c) => `Joining ${label(c)} is ${first(c, seekerId)}’s own choice, made on their phone.`,
+  'Messages': (c) => `${first(c, seekerId)} writes to ${first(c, mentorId)}, the person who helped, to keep the conversation going.`,
+}
+const steps: Step[] = solo ? fullSteps.map((s) => ({ ...s, phone: 0, text: soloText[s.part] ?? s.text })) : fullSteps
 
 // Same-origin frames (dev URL or srcdoc): tap the phone's own button for a part, if it is on screen.
 function tap(frame: HTMLIFrameElement | null, act: string) {
@@ -179,7 +189,7 @@ export function Stage({ source }: { source?: string }) {
   )
   const frames = (
     <div className="phones" key={run}>
-      {['Member', 'Mentor'].map((title, i) => (
+      {(solo ? ['Member'] : ['Member', 'Mentor']).map((title, i) => (
         <div key={title} className={'sg-phone' + (role === i ? ' active' : '') + (cue(i) ? ' cue' : '')}>
           {founders && (
             <div className="sg-tag">
@@ -196,7 +206,7 @@ export function Stage({ source }: { source?: string }) {
   if (!founders) return <div className="demo">{toolbar}{roles}{frames}</div>
 
   return (
-    <div className="demo guided">
+    <div className={'demo guided' + (solo ? ' solo' : '')}>
       <aside className="sg-guide" aria-label="Demo guide">
         <div className="sg-brand"><RoutesLogo /><span>Routes</span><BeforeCall key={scenario} circle={circle}/></div>
         {toolbar}
@@ -204,7 +214,7 @@ export function Stage({ source }: { source?: string }) {
           {order.map((i) => (
             <div key={i} className={'sg-pair' + (scenario === i ? ' on' : '')}>
               <span className="sg-pairTitle">{label(scenarios[i])}</span>
-              {[seekerId, mentorId].map((id, person) => (
+              {(solo ? [seekerId] : [seekerId, mentorId]).map((id, person) => (
                 <button key={id} className="sg-role" aria-pressed={scenario === i && role === person} onClick={() => (scenario === i ? setRole(person) : select(i, person))}>
                   <b>{first(scenarios[i], id)}</b>
                   <span>{scenarios[i].members[id].role}</span>
@@ -234,7 +244,7 @@ export function Stage({ source }: { source?: string }) {
         </div>
       </aside>
       <div className="sg-stage">
-        {roles}
+        {!solo && roles}
         {frames}
       </div>
     </div>
