@@ -247,6 +247,13 @@ export function settleAskedTwice(i: Intake, history: Turn[]): Intake {
   }
   return out;
 }
+/** The goodbye when the profile is complete but the model asked one more thing: keep its first
+ *  sentence when that sentence reflects back what the person said (not a question), then move on. */
+export function wrapUp(reply: string): string {
+  const first = reply.trim().split(/(?<=[.!?])\s+/)[0] ?? "";
+  const keep = first && !first.endsWith("?") && first.length <= 220 ? first + " " : "";
+  return keep + "That's all I need. Let me look for people who started where you are.";
+}
 export const SCRIPT_DONE = "Thank you. I have what I need: I will show you the paths of people who left where you are now.";
 
 // Words people say -> the kit's sector names. Only used by the fixed script.

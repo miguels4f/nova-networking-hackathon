@@ -60,7 +60,7 @@ import {
 import { explainTerm } from "./glossary";
 import { dynamicVariables, signedUrl, voiceReady } from "./voice";
 import {
-  MAX_ANSWERS, askForMissing, asidesText, missingFields, mergeProfile, rawStatus, settleAskedTwice, recordAside, recordRequest, recordTurn, scriptTurn, toSeeker, validId,
+  MAX_ANSWERS, wrapUp, askForMissing, asidesText, missingFields, mergeProfile, rawStatus, settleAskedTwice, recordAside, recordRequest, recordTurn, scriptTurn, toSeeker, validId,
   type Intake, type IntroRequest, type SeekerFile, type Turn,
 } from "./interview";
 import { communityMembers, getSeeker, putSeeker, storeKind } from "./store";
@@ -380,6 +380,10 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
     const missing = missingFields(profile);
     if (r.done && missing.length && !end) {
       r = { ...r, done: false, reply: "Before I look for people for you, one more thing. " + askForMissing(profile) };
+      turns[turns.length - 1] = { role: "agent", text: r.reply };
+    } else if (!r.done && !missing.length && missingFields(prior).length) {
+      // The profile became complete in this conversation: the agent wraps up instead of asking more (short demo interview).
+      r = { ...r, done: true, reply: wrapUp(r.reply) };
       turns[turns.length - 1] = { role: "agent", text: r.reply };
     }
     await putSeeker(recordTurn(f, sessionId, turns, profile, r.done, prior));

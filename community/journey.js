@@ -195,7 +195,8 @@ async function rjFeedbackTurn(end) {
 function rjFeedbackSend(t) {
   rt.fb.history.push({ role: 'seeker', text: t })
   rtSay('seeker', t)
-  rjFeedbackTurn(rt.fb.history.length >= 30) // the server keeps up to 40 turns
+  // Short for the demo: after three answers the agent says goodbye and puts together what was learned.
+  rjFeedbackTurn(rt.fb.history.filter((t) => t.role === 'seeker').length >= 3 || rt.fb.history.length >= 30) // the server keeps up to 40 turns
 }
 async function rjAnalyze(mentorId) {
   rt.busy = true

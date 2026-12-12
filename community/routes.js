@@ -287,7 +287,7 @@ function rtSignOut(note = '') {
   if (window.google?.accounts?.id) google.accounts.id.disableAutoSelect()
   rtStore.set('caminos.auth', null)
   rjStopPolling()
-  Object.assign(rt, { auth: null, phase: 'signin', loaded: false, note, log: [], history: [], guide: [], routes: [], requests: [], asked: [], swaps: [], known: {}, community: null, posts: [], feed: null, fb: null, analyses: {}, complete: false, routesFailed: false, sessions: 0, intake: {}, started: false, busy: false, ending: false, text: '', sessionId: rtUuid() })
+  Object.assign(rt, { auth: null, phase: 'signin', loaded: false, note, log: [], history: [], guide: [], routes: [], requests: [], asked: [], swaps: [], known: {}, community: null, posts: [], feed: null, fb: null, analyses: {}, complete: false, routesFailed: false, mentorSearch: new Map(), sessions: 0, intake: {}, started: false, busy: false, ending: false, text: '', sessionId: rtUuid() })
   render() // locks the app again: only the agent until the next person joins a community
 }
 async function rtEnter() {
@@ -360,6 +360,17 @@ async function rtShowRoutes() {
       : 'I haven’t found anyone who left from where you are yet. Tell me more, or ask me anything.',
   )
   if (its.length) rtSay('agent', '', { kind: 'routes', its })
+  if (its.length) rtMentorsFor(its[0]).catch(() => {}) // ranking takes ~15 s: start the top route's while the person reads
+}
+// One mentor search per route (Claude ranks them, which is slow): started early, reused on tap, retried after a failure.
+function rtMentorsFor(it) {
+  rt.mentorSearch ||= new Map()
+  if (!rt.mentorSearch.has(it)) {
+    const p = rtPost('/api/mentors', { intake: rt.intake, destination: it.destination, bridge: it.bridge?.title, claude: true })
+    p.catch(() => rt.mentorSearch.delete(it))
+    rt.mentorSearch.set(it, p)
+  }
+  return rt.mentorSearch.get(it)
 }
 async function rtShowMentors(it) {
   rtSay('seeker', `I’m interested in ${it.destination}. Who can I talk to?`)
@@ -367,7 +378,7 @@ async function rtShowMentors(it) {
   const wait = rtSay('agent', 'Looking for who can tell you best…', { typing: true })
   let ms
   try {
-    ms = await rtPost('/api/mentors', { intake: rt.intake, destination: it.destination, bridge: it.bridge?.title, claude: true })
+    ms = await rtMentorsFor(it)
   } catch (e) {
     rt.busy = false
     return rtUpdate(wait, 'I couldn’t look for mentors right now (' + e.message + '). Tap the route again.')
