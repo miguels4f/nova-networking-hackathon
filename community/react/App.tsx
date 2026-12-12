@@ -14,6 +14,7 @@ import { pathHeader, privatePath } from './path'
 import { question, header, home, peoplePage, saved, view } from './circle'
 import { allMeetups, explorer, groupHome, groupPeople } from './groups'
 import { Chat, messageList } from './chat'
+import { useEarlyRecommendation } from './Exchange'
 
 const tabs = { Home: 'users', Routes: 'route', Messages: 'messages-square' }
 
@@ -73,6 +74,7 @@ function Sheet({ p }: { p: Phone }) {
 
 export function PhoneApp({ phone: p }: { phone: Phone }) {
   useSyncExternalStore(p.subscribe, p.snapshot)
+  useEarlyRecommendation(p)
   const main = useRef<HTMLElement>(null)
   useEffect(() => {
     if (main.current) main.current.scrollTop = 0

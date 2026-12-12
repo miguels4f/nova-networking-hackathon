@@ -15,5 +15,7 @@ export default defineConfig({
     viteSingleFile(),
   ],
   build: { outDir: '../dist', emptyOutDir: true },
+  // npm run dev: the phones' /api calls go to the Routes server (npm run demo, port 5187).
+  server: { proxy: { '/api': 'http://127.0.0.1:5187' } },
   test: { environment: 'jsdom', include: ['**/*.test.tsx'] },
 })

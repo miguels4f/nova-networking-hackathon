@@ -101,7 +101,7 @@ function Ask({p,initial}:{p:Phone;initial:string}) {
   const [checked,check]=useState<{route?:string; title?:string; ai:boolean}>()
   const choices=[{title:p.circle.question,route:'main'},...featured(p),...topics(p).map(t=>({title:t.title,route:'topic:'+t.id})),
     ...p.questions.map(([title],i)=>({title,route:'answer:'+i}))]
-  const online=/^https?:$/.test(location.protocol) && !p.paired
+  const online=p.live
   async function find() {
     if(!input.trim() || busy) return
     const titles=choices.map(c=>c.title).slice(0,20)
@@ -164,7 +164,8 @@ export function toggleFollow(p:Phone,id:string) {
 }
 
 export function questionView(p:Phone,type:string,id:string):View|undefined {
-  if(type==='composeQuestion') return ['Ask the community',<Ask p={p} initial={id ? questionIdeas(p)[Number(id)]?.[1] ?? '' : ''}/>]
+  // 'composeQuestion:draft' opens the form on the wording the Routes agent proposed.
+  if(type==='composeQuestion') return ['Ask the community',<Ask p={p} initial={id==='draft' ? p.askDraft : id ? questionIdeas(p)[Number(id)]?.[1] ?? '' : ''}/>]
   if(type!=='topic' && type!=='featured')return
   const item=type==='featured' ? featured(p)[Number(id)] : undefined
   if(item) id=item.id

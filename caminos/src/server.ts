@@ -16,7 +16,7 @@ import { remoteCommunity, remoteProfile } from "./communityRemote";
 import { demoAccount, issueSession, readSession } from "./auth";
 import { addPost, joinCommunity, communityFeed, communityKey, JourneyError } from "./journey";
 import { getSeeker, putSeeker, communityMembers } from "./store";
-import { recommendMember, askCommunity, matchCommunityQuestion, askGuide, extractProfile, interviewTurn } from "./claude";
+import { recommendMember, askCommunity, matchCommunityQuestion, askGuide, claudeFailure, extractProfile, interviewTurn } from "./claude";
 import { explainTerm } from "./glossary";
 import { dynamicVariables, signedUrl, voiceReady } from "./voice";
 import { loadSeeker, mergeProfile, recordTurn, saveSeeker, scriptTurn, toSeeker, validId, type Intake, type Turn } from "./interview";
@@ -65,7 +65,8 @@ function check(b: any, path: string) {
     const h = b.history ?? [];
     if (!Array.isArray(h) || h.length > 20 || !h.every((t: any) => (t?.role === "user" || t?.role === "guide") && typeof t.text === "string" && t.text.length <= 3000))
       throw new BadRequest("history must be up to 20 {role, text} turns");
-    if (b.community !== undefined && (typeof b.community !== "string" || b.community.length > 5000)) throw new BadRequest("Invalid community context");
+    // The whole roster of a community (about 60 short public profiles) fits well under this.
+    if (b.community !== undefined && (typeof b.community !== "string" || b.community.length > 40000)) throw new BadRequest("Invalid community context");
     if (b.routes !== undefined && (!Array.isArray(b.routes) || JSON.stringify(b.routes).length > 20000)) throw new BadRequest("routes too large");
     return;
   }
@@ -137,12 +138,18 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
     const roster=options.map(({id,role,topic,story}:any)=>({id,role,topic,story}));
     try {
       return {id:await recommendMember({role:profile.currentRole || role,goal:profile.destinationHint || goal,question:question || profile.question,community,helping,profile},roster)};
-    } catch { return {id:null}; }
+    } catch (err) {
+      console.warn(`[community] recommendation unavailable: ${claudeFailure(err)}`);
+      return {id:null};
+    }
   },
   "/api/community/match": async ({question, titles}) => {
     if (!hasKey) return {index: null};
     try { return {index: await matchCommunityQuestion(question, titles)}; }
-    catch { return {index: null}; }
+    catch (err) {
+      console.warn(`[community] question matching unavailable: ${claudeFailure(err)}`);
+      return {index: null};
+    }
   },
   // Earlier sessions and the profile they built, so the page can greet a returning seeker.
   "/api/seeker": async ({ seekerId }: { seekerId: string }) => {
@@ -208,9 +215,10 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
   "/api/ask": async ({ question, history = [], intake, routes = [], community }) => {
     if (community !== undefined) {
       if (!hasKey) return {mode:"offline"};
-      try { return {mode:"claude",answer:await askCommunity(question.trim(),history,community)}; }
+      // {answer, action}: the text and the one button the phone may show under it.
+      try { return {mode:"claude",...(await askCommunity(question.trim(),history,community))}; }
       catch (err) {
-        console.warn("Community guide unavailable", (err as {status?:number}).status ?? "connection");
+        console.warn(`[community] Routes agent unavailable: ${claudeFailure(err)}`);
         return {mode:"offline"};
       }
     }
@@ -320,4 +328,7 @@ http
     }
   })
   // Localhost only: on the venue wifi anyone could otherwise spend our Claude credits.
-  .listen(PORT, "127.0.0.1", () => console.log(`caminos demo on http://localhost:${PORT} (${hasKey ? "Claude on" : "no API key: fixed script, rules order"}; voz natural ${voiceReady() ? "on" : "off"})`));
+  .listen(PORT, "127.0.0.1", () => {
+    console.log(`caminos demo on http://localhost:${PORT} (${hasKey ? "Claude on" : "no API key: fixed script, rules order"}; voz natural ${voiceReady() ? "on" : "off"})`);
+    console.log(`community demo on http://localhost:${PORT}/community/ (Routes agent: ${hasKey ? "Claude" : "local examples, no API key"})`);
+  });

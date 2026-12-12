@@ -1,4 +1,4 @@
-import { connectedDemo, post } from './api'
+import { post } from './api'
 import { Fragment, useEffect, useState } from 'react'
 import type { Phone } from './phone'
 import { action, avatar, icon, identity, on, type View } from './ui'
@@ -8,36 +8,60 @@ const cvExample = 'I used a handover checklist to flag missing information befor
 const cvPartner = (p:Phone, id:number) => p.career && !p.founders && !p.primaryMentor() && id === 3
 
 // Reuse a recommendation across tab changes. Never send private form drafts or chat logs.
-const recommendations = new WeakMap<Phone,Map<string,Promise<number | null>>>()
-function useRecommendation(p:Phone,people:ReturnType<typeof matches>) {
+type Pick = {pending:Promise<void>; id?:number|null}
+const recommendations = new WeakMap<Phone,Map<string,Pick>>()
+function useRecommendation(p:Phone,people:ReturnType<typeof matches>,steady=false) {
   const key = JSON.stringify({context:matchContext(p),candidates:people.map(({id,direct})=>{
     const {role,topic,story}=p.members[id]
     return {id,role,topic,story,direct}
   })})
-  const [suggestion,setSuggestion] = useState<{key:string;id:number|null}>()
+  const wanted = p.live && people.length > 0
+  const [,redraw] = useState(0)
   useEffect(()=>{
-    if (!connectedDemo(p) || !people.length) return
-    const cache = recommendations.get(p) ?? new Map<string,Promise<number|null>>()
+    if (!wanted) return
+    const cache = recommendations.get(p) ?? new Map<string,Pick>()
     recommendations.set(p,cache)
-    if (!cache.has(key)) {
-      cache.set(key,post(p,'/api/community/recommend',JSON.parse(key),16000)
-        .then(async r=>r.ok ? (await r.json()).id : null)
-        .catch(()=>null))
-    }
     let active=true
-    cache.get(key)!.then(id=>{if(active) setSuggestion({key,id})})
-    return ()=>{active=false}
-  },[p,key])
-  return suggestion?.key===key ? suggestion.id : null
+    // A phone of the paired demo learns which profile it shows a moment after it loads.
+    // Wait for the situation to settle, so nothing is asked about a profile nobody sees.
+    const settle = setTimeout(()=>{
+      let pick = cache.get(key)
+      if (!pick) {
+        const asked:Pick = {pending:post(p,'/api/community/recommend',JSON.parse(key),16000)
+          .then(async r=>r.ok ? (await r.json()).id : null)
+          .catch(()=>null)
+          .then(id=>{asked.id=id})}
+        cache.set(key,pick=asked)
+      }
+      if (!('id' in pick)) pick.pending.then(()=>{if(active) redraw(n=>n+1)})
+    },150)
+    return ()=>{active=false;clearTimeout(settle)}
+  },[p,key,wanted])
+  const arrived = wanted ? recommendations.get(p)?.get(key)?.id ?? null : null
+  // The card keeps the member it opened on: nobody should see it change while they read it.
+  // An answer that arrives later shows the next time the card opens.
+  const [opened,open] = useState({key,id:arrived})
+  if (opened.key !== key) open({key,id:arrived})
+  return steady ? (opened.key === key ? opened.id : arrived) : arrived
+}
+
+const availableMatches = (p:Phone) => matches(p).filter(m=>!p.state.skippedMatches?.includes(m.id) && !p.state.contacts?.[m.id])
+const reviewingCv = (p:Phone) => cvPartner(p,3) && !p.state.topics?.length && p.state.contacts?.[3]
+const candidates = (p:Phone) => reviewingCv(p) ? [] : availableMatches(p).slice(0,12)
+
+// Ask as soon as the situation is known: during the call follow-up, or when the member posts a
+// new question. The answer takes about a second, so the card usually opens on it.
+export function useEarlyRecommendation(p:Phone) {
+  useRecommendation(p,candidates(p))
 }
 
 export function WeeklyMatch({p}: {p: Phone}) {
   const list = matches(p)
-  const available = list.filter(m=>!p.state.skippedMatches?.includes(m.id) && !p.state.contacts?.[m.id])
+  const available = availableMatches(p)
   const direct = available.filter(m=>m.direct)
   const shortlist = direct.length ? direct : available
-  const reviewing = cvPartner(p,3) && !p.state.topics?.length && p.state.contacts?.[3]
-  const recommended = useRecommendation(p,reviewing ? [] : available.slice(0,12))
+  const reviewing = reviewingCv(p)
+  const recommended = useRecommendation(p,candidates(p),true)
   const match = available.find(m=>m.id===recommended) ?? shortlist[0]
   if (reviewing) {
     const sent = reviewing.length > 0

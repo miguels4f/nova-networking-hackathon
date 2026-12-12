@@ -4,6 +4,7 @@ import type { Conversation } from './Routes'
 // the person is in the app. Ported from the classic prototype (app.js, path.js, debrief.js,
 // followup.js, messages.js, communities.js); the views in ./views read it and call act().
 import { foundersDemo, mentorId, roleCatalog, scenarios, sectors, seekerId, type Circle, type Group, type Member } from './data'
+import { served } from './api'
 
 export type Arrival = { company: string; story: string }
 export type DbDraft = { task: string; when: string; takeaway: string; rating: string }
@@ -75,7 +76,12 @@ type Field = HTMLInputElement | HTMLTextAreaElement
 export class Phone {
   worlds: Pair[] = scenarios.map(() => newPair())
   selected = seekerId
+  // The Routes server is reachable: the agent, question matching and recommendations ask
+  // Claude. Without it (the exported file) the same screens use local examples.
+  live = served()
   agentChats: Record<number, Conversation> = {}
+  // What the Routes agent drafted for the 'Ask the community' form, until the member edits it.
+  askDraft = ''
   page: Page = 'Path'
   filter = 'All'
   // The bottom sheet: a stack of routes, like 'step' or 'person:3'.
@@ -759,6 +765,7 @@ export class Phone {
         this.worlds = scenarios.map(() => newPair())
         this.unsent = {}
         this.agentChats = {}
+        this.askDraft = ''
         this.chatDrafts = {}
         this.fuDrafts = {}
         this.dbDrafts = {}

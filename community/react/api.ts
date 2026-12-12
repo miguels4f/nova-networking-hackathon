@@ -1,35 +1,61 @@
 import type { Phone } from './phone'
 
+// True when the Routes server delivered this page, so /api is there to call. A phone in the
+// paired demo is an about:srcdoc frame: its own address says nothing, but its base URL is the
+// stage's. Opened as a file (Routes.html), nothing is served and the phone stays on local examples.
+export function served() {
+  try {
+    return /^https?:$/.test(new URL(document.baseURI).protocol)
+  } catch {
+    return false
+  }
+}
+
 export function connectedDemo(p:Phone) {
   return p.demoRole === 'worker' && /^https?:$/.test(location.protocol) && new URLSearchParams(location.search).has('worker')
 }
 
+class SignInRequired extends Error {}
+
 let login: Promise<string> | undefined
 async function demoToken() {
   const key = 'routes.founders.id'
+  let saved: string | null = null
+  try { saved = localStorage.getItem(key) } catch { /* Storage is optional. */ }
   const response = await fetch('/api/auth/demo', {
     method:'POST', headers:{'Content-Type':'application/json'},
-    body: JSON.stringify({demoId:localStorage.getItem(key)}), signal:AbortSignal.timeout(4500)
+    body: JSON.stringify({demoId:saved}), signal:AbortSignal.timeout(4500)
   })
+  // The server only hands out demo accounts when demo mode is on.
+  if (response.status === 401) throw new SignInRequired()
   if (!response.ok) throw new Error('Demo session unavailable')
   const {token, account} = await response.json()
-  localStorage.setItem(key,account.seekerId)
+  try { localStorage.setItem(key,account.seekerId) } catch { /* Storage is optional. */ }
   return token as string
 }
 
+function signedIn(): string | undefined {
+  try { return JSON.parse(localStorage.getItem('caminos.auth') || 'null')?.token } catch { return undefined }
+}
+
+// Every request carries a session. A person signed in to Routes uses their own; everyone else
+// uses this browser's demo account, so each phone of the demo can reach the agent.
 export async function post(p: Phone, path:string, data:unknown, timeout=8000, retry=true):Promise<Response> {
-  const demo = connectedDemo(p)
-  let token: string | undefined
-  if (demo) {
+  const own = connectedDemo(p) ? undefined : signedIn()
+  let token = own
+  if (!token) {
     login ??= demoToken().catch(err=>{login=undefined;throw err})
-    token = await login
-  } else {
-    try { token = JSON.parse(localStorage.getItem('caminos.auth') || 'null')?.token } catch { /* local file */ }
+    try {
+      token = await login
+    } catch (err) {
+      if (err instanceof SignInRequired) return new Response(null,{status:401})
+      throw err
+    }
   }
   const response = await fetch(path,{method:'POST',
-    headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},
+    headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},
     body:JSON.stringify(data),signal:AbortSignal.timeout(timeout)})
-  if (response.status===401 && demo && retry) {
+  if (response.status===401 && !own && retry) {
     login=undefined
     return post(p,path,data,timeout,false)
   }
