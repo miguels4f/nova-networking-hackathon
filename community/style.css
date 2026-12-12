@@ -1478,3 +1478,28 @@ select {
 .rtPost .note {
   margin-top: 8px;
 }
+
+/* The Routes mark and the live mic (routes.js). */
+.rtMark {
+  background: linear-gradient(145deg, var(--tint), #fff);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.rtLogo {
+  display: block;
+}
+.rtMic.live {
+  animation: rtPulse 1.6s ease-out infinite;
+}
+@keyframes rtPulse {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--wine) 45%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 12px transparent;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rtMic.live {
+    animation: none;
+  }
+}

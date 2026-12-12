@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import { voicePrompt } from "./claude";
-import { asidesText, type SeekerFile } from "./interview";
+import { asidesText, missingFields, type SeekerFile } from "./interview";
 
 // Natural voice conversation via ElevenLabs Agents. ElevenLabs runs listening, turn-taking,
 // interruptions and the voice; the brain is Claude with our interviewer prompt
@@ -78,7 +78,9 @@ const spoken = (p: SeekerFile["profile"]) => ({
 export function dynamicVariables(f: SeekerFile) {
   const past = f.sessions.filter((s) => s.turns.length > 1);
   const asides = asidesText(f, 6);
-  const panel = asides ? ` Questions they asked you in the chat:\n${asides}` : "";
+  const missing = missingFields(f.profile);
+  // The app opens nothing else until these are known (REQUIRED in interview.ts): the spoken agent asks for them too.
+  const panel = (asides ? ` Questions they asked you in the chat:\n${asides}` : "") + (missing.length ? ` Still to find out before you say goodbye: ${missing.join(", ")}.` : "");
   if (!past.length) return { primer_mensaje: FIRST_TIME, contexto_previo: `This is their first conversation.${panel}` };
   const p = f.profile;
   const known = [p.currentRole && `you work as ${p.currentRole}`, p.dislikes && `you do not like ${p.dislikes}`, p.motivation && `you want ${p.motivation}`]

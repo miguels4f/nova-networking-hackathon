@@ -1,5 +1,5 @@
 // Demo server: npm run dev -> http://localhost:5173
-// Serves web/index.html and the JSON routes below. No framework: node:http only.
+// Serves Javi's community app at /comunidad/ (the root redirects there), the mentor page and the JSON routes below. No framework: node:http only.
 //   GET  /comunidad/            -> Javi's community prototype (community/, static, fictional data, no sign-in)
 //   GET  /api/config                                              -> { googleClientId } ("" = demo mode)
 //   POST /api/auth/google { credential }                          -> { token, account } (ID token checked with Google)
@@ -269,7 +269,7 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
       }
     }
     await putSeeker(recordTurn(f, sessionId, history, profile, !!end, prior));
-    return { intake: profile, mode };
+    return { intake: profile, mode, complete: missingFields(profile).length === 0 };
   },
 
   // Side guide: questions about careers ("what is a BDR?"). Claude with the seeker's profile and
@@ -498,8 +498,10 @@ http
   .createServer(async (req, res) => {
     try {
       if (await handleMentor(req, res)) return; // the mentor pages, /mentor/... (pool/)
-      if (req.method === "GET" && (req.url === "/" || req.url === "/index.html")) {
-        return send(res, 200, fs.readFileSync(path.resolve(here, "../web/index.html"), "utf8"), "text/html; charset=utf-8");
+      // The product is Javi's community app with the Routes agent inside: the root leads there (302, so it can change).
+      if (req.method === "GET" && (req.url === "/" || req.url === "/index.html" || req.url?.startsWith("/?"))) {
+        res.writeHead(302, { location: "/comunidad/" });
+        return res.end();
       }
       if (req.method === "GET" && req.url === "/comunidad") { res.writeHead(301, { location: "/comunidad/" }); return res.end(); }
       if (req.method === "GET" && req.url!.startsWith("/comunidad/")) {

@@ -2,6 +2,10 @@
 
 Owner: Miguel. Framework-free TypeScript module; the app imports `caminos/src/index.ts`.
 
+**The product is Javi's community app with the Routes agent inside (`/comunidad/`); the root URL redirects there.**
+The standalone page (`web/index.html`) was removed on Sat 12 Dec (it is in git history): sections below that describe
+"the page" or "the standalone page" describe that history; the same agent, sign-in and voice now live in the Routes tab.
+
 ## Language
 
 The Routes agent and the standalone page speak English (decided Sat 12 Dec): every prompt in `src/claude.ts`, the fixed script,
@@ -111,12 +115,15 @@ voices; say so if a judge asks.
 
 The server also serves `community/` at `/comunidad/`. There the bottom bar has a **Routes** tab
 (`community/routes.js`): the same agent chat, drawn with the community app's components. Google
-sign-in is asked only in that tab (same session as `/`); the other tabs stay a fictional local demo.
+sign-in is asked only in that tab; the other tabs open once the seeker joins a community (see the journey below).
 "Ask for a chat" opens the app's request sheet: the seeker's question (verbatim), the intro draft
 (`/api/draft`), then "Request intro" saves it on the seeker's record (`POST /api/request`, one per
 mentor, at most 5, nothing is sent). Saved requests show in My requests and in Messages. The tab
 exists only when served by caminos: the standalone `Comillas.html` / `Demo.html` exports leave it out.
-It has text and the browser's microphone; the ElevenLabs natural voice is only on `/`.
+There are no buttons around the conversation: the agent opens it, and the seeker answers by typing or with the mic.
+During the interview the mic is the ElevenLabs natural voice when `ELEVENLABS_*` is configured (a spoken conversation;
+tap the mic again to finish; the transcript fills the chat and `/api/voice/turns` extracts the profile and returns
+`complete`); otherwise, and after the interview, it is the browser's dictation (tap, talk, tap again and it is sent).
 `GET /api/config` returns `{ googleClientId, demo }`: `demo` is true without `GOOGLE_CLIENT_ID` or with
 `ALLOW_DEMO=1`; both pages offer demo sign-in (also as the fallback when Google fails to load) only then.
 

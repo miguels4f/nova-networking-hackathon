@@ -25,7 +25,7 @@ Shared instructions for every coding agent (Claude Code, Codex, Cursor) and ever
 
 ## Stack
 - Standalone Community prototype in `community/`: HTML, CSS and JavaScript with fictional data and browser storage.
-- App: `caminos/`, TypeScript + `node:http` (no framework), one page in `caminos/web/index.html`, `tsx` to run, `vitest` to test. Decided Sat 12 Dec, see `docs/DECISIONS.md`. The Next.js starter (removed Fri 11 Dec) is still in git history (commit `b3dedbc`).
+- App: `caminos/`, TypeScript + `node:http` (no framework), the UI is Javi's community app (`community/`, served at `/comunidad/`; the root redirects there) with the Routes agent in its Routes tab, `tsx` to run, `vitest` to test. Decided Sat 12 Dec, see `docs/DECISIONS.md`. The Next.js starter (removed Fri 11 Dec) is still in git history (commit `b3dedbc`).
 - Data: MySQL 9 on Railway (project `nova-networking`, service `MySQL`, region eu-west Amsterdam, owner Mario), driver `mysql2` with TLS. All app state goes in MySQL, not in files: the app container loses its files on every deploy and restart. Path queries use `WITH RECURSIVE`.
 - Hosting: Railway, same project as MySQL (private network, `DATABASE_URL` from the MySQL service). Deploys by hand for now (see Commands); deploys and logs also through the Railway CLI or its MCP server. The server listens on `0.0.0.0` and the `PORT` env var. Mentor emails go through an HTTP email API (no SMTP; check Railway's plan limits).
 - Sign-in: Google Identity Services (GIS) on the entry screen; the server checks the ID token with Google (`caminos/src/auth.ts`), signs its own session token and uses `g-<Google sub>` as the seeker id. Without `GOOGLE_CLIENT_ID` the entry screen runs a visible demo mode.
