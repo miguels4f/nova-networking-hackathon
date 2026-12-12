@@ -8,6 +8,7 @@
 //   POST /api/turn     { seekerId, sessionId, history, end? }    -> next line + revised profile (saved)
 //   POST /api/caminos  { intake: Intake }                         -> destinations (itineraries)
 //   POST /api/mentors  { intake, destination, bridge?, claude? }  -> mentors with grounded reasons
+//   POST /api/draft    { intake, destination, bridge?, mentorId, reasons? } -> intro email draft (nothing is sent)
 //   POST /api/ask      { question, history?, intake?, routes? }  -> side guide answer about careers
 //   POST /api/voice/start { seekerId }                           -> signed URL for an ElevenLabs voice call
 //   POST /api/voice/turns { seekerId, sessionId, history, end? } -> transcript saved + profile extracted
@@ -15,8 +16,9 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { discover, kitMentors, kitProfile, matchMentors } from "./index";
-import { askGuide, extractProfile, interviewTurn } from "./claude";
+import { discover, kitMentors, kitProfile, matchMentors, scoreMentor } from "./index";
+import { composeIntro, groundedReasons, introPayload, templateWhy } from "./intro";
+import { askGuide, draftIntroWhy, extractProfile, interviewTurn } from "./claude";
 import { demoAccount, issueSession, readSession, verifyGoogleToken } from "./auth";
 import { explainTerm } from "./glossary";
 import { dynamicVariables, signedUrl, voiceReady } from "./voice";
@@ -63,7 +65,15 @@ function check(b: any, path: string) {
       throw new BadRequest(`history must be a list of up to ${max} {role, text} turns`);
   } else {
     if (!b?.intake || typeof b.intake !== "object") throw new BadRequest("intake is required");
-    if (path === "/api/mentors" && typeof b.destination !== "string") throw new BadRequest("destination is required");
+    if ((path === "/api/mentors" || path === "/api/draft") && typeof b.destination !== "string") throw new BadRequest("destination is required");
+    if (path === "/api/draft" && (typeof b.mentorId !== "string" || !pool.some((m) => m.id === b.mentorId))) throw new BadRequest("mentorId is required");
+    if (path === "/api/mentors" || path === "/api/draft") {
+      const i = b.intake;
+      const strings = ["currentRole", "sector", "education", "city", "likes", "dislikes", "motivation", "worries", "constraints", "destinationHint", "question"];
+      if (strings.some((k) => i[k] !== undefined && typeof i[k] !== "string")) throw new BadRequest("intake fields must be text");
+      if ((i.insights !== undefined && !Array.isArray(i.insights)) || (i.avoidSectors !== undefined && !Array.isArray(i.avoidSectors))) throw new BadRequest("intake lists must be lists");
+      if (b.bridge !== undefined && b.bridge !== null && typeof b.bridge !== "string") throw new BadRequest("bridge must be text");
+    }
   }
 }
 
@@ -231,10 +241,28 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
       id: m.mentorId,
       firstName: kitProfile(m.mentorId).firstName, // invented name from the synthetic kit
       path: [m.story.origin, ...m.story.bridges, m.story.current].map((s) => s.title),
+      now: m.story.current.companyKind,
       yearsSinceArrival: years(m.story.monthsSinceArrival),
       reasons: m.reasons,
       rankedBy: m.rankedBy,
     }));
+  },
+
+  // Intro email to one mentor, as a draft in the chat. The seeker's question goes in verbatim.
+  "/api/draft": async ({ intake, destination, bridge, mentorId, reasons }) => {
+    const seeker = toSeeker(intake);
+    const mentor = pool.find((m) => m.id === mentorId)!;
+    const match = scoreMentor(seeker, mentor, { destination, bridge });
+    if (!match) throw new BadRequest("this mentor does not match this destination");
+    const who = { role: intake.currentRole || seeker.origin.title || seeker.origin.area || "alguien que quiere cambiar", city: intake.city || undefined, destination };
+    const why = groundedReasons(mentor, reasons, match.reasons);
+    let text = templateWhy(match, destination, who.role);
+    let by: "claude" | "template" = "template";
+    if (hasKey) {
+      try { text = await draftIntroWhy(introPayload({ ...who, motivation: String(intake.motivation ?? "") }, mentor, match, why)); by = "claude"; }
+      catch (err) { console.warn(`[caminos] intro draft via Claude failed, using the template: ${(err as Error).message}`); }
+    }
+    return composeIntro(kitProfile(mentorId).firstName, who, text, String(intake.question ?? ""), by);
   },
 };
 

@@ -25,6 +25,8 @@ function profileForModel(m: Mentor) {
     education: m.education,
     city: m.city,
     canHelpWith: m.canHelpWith ?? "",
+    story: m.story ?? "",
+    answersWhen: m.answersWhen ?? "",
     stages: m.stages.map((st, i) => ({
       i,
       title: st.title,
@@ -72,11 +74,20 @@ type Ranking = { ranking: { mentorId: string; reasons: Reason[] }[] };
 
 const SYSTEM = `Ordenas mentores para una persona que quiere cambiar de trabajo. Cada mentor empezó donde está ella y hoy trabaja en el destino que ha elegido.
 
-Ordénalos de mejor a peor para una primera charla. Pesa sobre todo: que empezara en el mismo puesto que ella, que haya pasado por el puesto puente que eligió, que pueda responder a su pregunta concreta (lee sus puestos y en qué dice que puede ayudar) y que el salto sea reciente (1 a 3 años).
+Tienes de ella: su punto de partida, el destino, el puesto puente si eligió uno, su pregunta y "about": lo que la mueve, lo que la frena, lo que le gusta y sus límites, con sus palabras.
+Tienes de cada mentor: sus puestos con fechas, en qué dice que puede ayudar (canHelpWith), su trayectoria y cambios recientes contados por él (story) y qué le hace contestar a un desconocido (answersWhen).
 
-Para cada mentor, da de 1 a 3 motivos en español, cortos, dirigidos a ella («Empezó como tú en...»). Cada motivo cita un único campo del perfil:
-- field: "education", "city", "canHelpWith" o "stages[i].title|area|companyKind|from|to", con el índice i del perfil;
-- value: el texto exacto de ese campo, o un trozo literal de él.
+Ordénalos de mejor a peor para una primera charla, como lo haría alguien que conoce a los dos. Pesa, por este orden:
+1. Que su punto de partida se parezca de verdad al de ella: el mismo puesto o el mismo tipo de trabajo, no solo el sector.
+2. Que su historia responda a lo que a ella la mueve o la frena: el mismo miedo superado, el mismo límite (hijos, edad, ciudad, dinero, empezar de cero), la misma razón para cambiar.
+3. Que pueda responder a su pregunta concreta (sus puestos, canHelpWith, story).
+4. Que diga que contesta a gente como ella (answersWhen).
+5. Que haya pasado por el puesto puente elegido y que el salto sea reciente (1 a 3 años).
+Un mentor que solo coincide en el sector va detrás de uno cuya historia conecta con la de ella.
+
+Para cada mentor, da de 1 a 3 motivos en español, cortos y concretos, dirigidos a ella, que unan su caso con el del mentor («Como tú, temía empezar de cero: …», «Empezó como tú en…»). Cada motivo cita un único campo del perfil del mentor:
+- field: "education", "city", "canHelpWith", "story", "answersWhen" o "stages[i].title|area|companyKind|from|to", con el índice i del perfil;
+- value: un trozo literal de ese campo, copiado letra por letra (de "story", como mucho 15 palabras seguidas).
 No escribas motivos que no salgan de un campo: se borran. No inventes nada. Incluye a todos los mentores, cada uno una vez.`;
 
 function cacheKey(payload: unknown) {
@@ -125,6 +136,7 @@ export async function rerank(
       destination: opts.destination,
       bridge: opts.bridge ?? null,
       question: seeker.question ?? null,
+      about: seeker.about ?? null,
     },
     mentors: top.map((mt) => profileForModel(byId.get(mt.mentorId)!)),
   };
@@ -151,6 +163,53 @@ export async function rerank(
   return out;
 }
 
+
+// ---------------------------------------------------------------------------------------------
+// The intro email to a mentor (docs/IDEA.md, step 4). Claude writes only the subject and the
+// "why we're writing to you" paragraph; intro.ts puts the seeker's question in verbatim, so the
+// model can never reword it. Nothing is sent: the page shows the draft.
+
+const INTRO_SYSTEM = `Escribes, en nombre del agente de Routes, el párrafo central de un email a un profesional (el mentor) para pedirle una charla corta con una persona que quiere hacer un cambio de trabajo parecido al que él hizo.
+
+Te doy los datos de ella (punto de partida, destino y por qué quiere cambiar) y del mentor (sus puestos, su trayectoria, en qué puede ayudar), y los datos del perfil del mentor que tienen en común (sharedFacts).
+
+Devuelve:
+- subject: el asunto, corto y concreto, sin el nombre de nadie (p. ej. «De enfermera a la industria de la salud: ¿una charla de 20 minutos?»).
+- why: 2 o 3 frases, dirigidas al mentor de tú, que expliquen por qué le escribimos a él y qué tienen en común los dos. Usa solo hechos de los datos, sin inventar. Habla de ella como «esta persona», sin nombre.
+
+Reglas: no cuentes datos personales de ella que no hagan falta para la charla (salud, familia, dinero), aunque los tengas; basta con el punto de partida, el destino y el motivo del cambio. No incluyas su pregunta: va aparte, tal cual. Tono cálido y directo, sin halagos ni frases de marketing.`;
+
+const INTRO_SCHEMA = {
+  type: "object",
+  properties: { subject: { type: "string" }, why: { type: "string" } },
+  required: ["subject", "why"],
+  additionalProperties: false,
+} as const;
+
+/** Subject and "why you" paragraph of the intro email. Throws on any API problem; the caller falls back to the template. */
+export async function draftIntroWhy(payload: unknown): Promise<{ subject: string; why: string }> {
+  const key = crypto.createHash("sha256").update(JSON.stringify({ MODEL, INTRO_SYSTEM, payload })).digest("hex").slice(0, 16);
+  const file = path.join(CACHE_DIR, `intro-${key}.json`);
+  if (fs.existsSync(file)) {
+    try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch { /* a damaged cache file is a miss */ }
+  }
+  const client = new Anthropic();
+  const res = await client.beta.messages.create({
+    model: MODEL,
+    max_tokens: 4000,
+    betas: ["server-side-fallback-2026-07-01"],
+    fallbacks: "default",
+    output_config: { effort: "low", format: { type: "json_schema", schema: INTRO_SCHEMA } },
+    system: INTRO_SYSTEM,
+    messages: [{ role: "user", content: JSON.stringify(payload) }],
+  });
+  if (res.stop_reason !== "end_turn") throw new Error(`Claude stopped with ${res.stop_reason}`);
+  const out = JSON.parse(res.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("")) as { subject: string; why: string };
+  if (!out.subject?.trim() || !out.why?.trim()) throw new Error("empty draft");
+  fs.mkdirSync(CACHE_DIR, { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(out, null, 2));
+  return out;
+}
 
 // ---------------------------------------------------------------------------------------------
 // Intake interview (part 1 of docs/IDEA.md). One call per turn: Claude writes the next spoken line

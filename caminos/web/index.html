@@ -69,6 +69,12 @@
   .note { color:var(--grey); font-size:13px; }
   .chip { display:inline-block; padding:3px 8px; margin:2px 4px 2px 0; border-radius:12px; font-size:11px; font-weight:600; cursor:help; }
   .chip.pos { background:#e6f4ea; color:#1e6b34; } .chip.neg { background:#fdecea; color:#a3261b; }
+  .mentor .ask-intro { margin-top:10px; width:100%; }
+  .draft { background:#fff; border:1px solid var(--line); border-radius:22px; padding:16px; box-shadow:0 3px 8px #183a7906; }
+  .draft .subject { margin:6px 0 10px; font-weight:630; }
+  .draft .body { white-space:pre-wrap; font-size:15px; line-height:1.45; margin:0 0 12px; }
+  .draft textarea { width:100%; margin:6px 0 12px; padding:10px 14px; border:1px solid #d5e1fc; border-radius:16px; background:var(--tint); font:inherit; font-size:15px; resize:vertical; }
+  .draft textarea:focus-visible { outline:2px solid var(--blue); outline-offset:1px; }
   .fit { margin-top:6px; font-size:13px; color:#1e6b34; }
   @media (max-width: 560px) { .rich { margin-left:0; } .top .k { display:none; } }
   .node, .route .mid { cursor:help; }
@@ -343,12 +349,44 @@ async function mentorsFor(chosen) {
   wait.classList.remove("typing");
   wait.textContent = ms.length ? `Para llegar a ${chosen.destination}, estas personas hicieron un camino parecido al que buscas:` : `Ahora mismo no hay nadie disponible para hablar de ${chosen.destination}.`;
   if (!ms.length) return;
-  addRich(ms.map((m) => `
+  const block = addRich(ms.map((m, i) => `
     <div class="mentor">
-      <b>${esc(m.firstName)}</b> <span class="k">llegó hace ${m.yearsSinceArrival} años · orden: ${m.rankedBy === "claude" ? "Claude" : "reglas"}</span>
+      <b>${esc(m.firstName)}</b> <span class="k">llegó hace ${m.yearsSinceArrival} años${m.now ? " · hoy en " + esc(m.now) : ""}</span>
       <div class="path">${m.path.map(esc).join(" → ")}</div>
-      <ul class="reasons">${m.reasons.map((r) => `<li>${esc(r.text)} <code>${esc(r.field)}</code></li>`).join("")}</ul>
+      <ul class="reasons">${m.reasons.map((r) => `<li title="Dato del perfil: ${esc(r.field)}">${esc(r.text)}</li>`).join("")}</ul>
+      <button type="button" class="ask-intro" data-i="${i}">Pedirle una charla</button>
     </div>`).join(""));
+  const dest = chosen;
+  block.querySelectorAll(".ask-intro").forEach((b) => b.onclick = async () => {
+    if (pending) return;
+    pending = true;
+    try { await draftFor(ms[Number(b.dataset.i)], dest); } finally { pending = false; }
+  });
+}
+
+// Step 4 of IDEA.md: the agent writes to the mentor in the seeker's name. Here it is only a draft:
+// nothing is sent. The question box is the seeker's own words, carried as is.
+async function draftFor(m, dest) {
+  add("seeker", `Quiero hablar con ${m.firstName}.`);
+  const wait = add("agent", `Preparo el email para ${m.firstName}…`); wait.classList.add("typing");
+  let d;
+  try { d = await post("/api/draft", { intake, destination: dest.destination, bridge: dest.bridge?.title, mentorId: m.id, reasons: m.reasons }); }
+  catch (e) { wait.classList.remove("typing"); wait.textContent = "No he podido preparar el email ahora mismo (" + e.message + "). Vuelve a pulsar «Pedirle una charla»."; return; }
+  wait.classList.remove("typing");
+  wait.textContent = d.question
+    ? `Este es el email que le escribiría a ${d.to}. Tu pregunta va tal cual la dijiste; puedes cambiarla aquí.`
+    : `Este es el email que le escribiría a ${d.to}. Falta tu pregunta: escríbela con tus palabras, le llegará tal cual.`;
+  const card = addRich(`
+    <div class="draft">
+      <div class="k">Borrador · no se envía todavía</div>
+      <div class="subject"><span class="k">Asunto:</span> ${esc(d.subject)}</div>
+      <div class="body">${esc(d.top)}</div>
+      <label class="k" for="q-${m.id}">Su pregunta para ti, tal cual la escribió:</label>
+      <textarea id="q-${m.id}" rows="3" maxlength="500" placeholder="¿Qué te gustaría preguntarle?">${esc(d.question)}</textarea>
+      <div class="body">${esc(d.bottom)}</div>
+      <button type="button" class="primary" disabled title="En esta demo no se envía nada">Enviar (aún no disponible)</button>
+    </div>`);
+  card.querySelector("textarea").oninput = (e) => { intake.question = e.target.value; };
 }
 
 // Natural voice: ElevenLabs Agents runs the call (listening, turn-taking, interruptions, voice);

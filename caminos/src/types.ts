@@ -22,6 +22,8 @@ export type Mentor = {
   city: string;
   stages: Stage[]; // oldest first
   canHelpWith?: string; // what they say they can help with (kit P22, onboarding answer)
+  story?: string; // their career in their own words, and what changed lately (kit trayectoria + cambios_recientes)
+  answersWhen?: string; // what makes them answer a stranger (kit P25)
   inboundPerMonth?: string; // how many cold messages they get (kit P24 bucket)
   requestsThisMonth?: number; // requests we already sent them
   capPerMonth?: number; // the cap they chose at onboarding
@@ -38,6 +40,7 @@ export type Seeker = {
   avoidSectors?: string[]; // sectors they said they don't want (from the interview)
   workStyle?: WorkStyle; // what energises and drains them at work (from the interview)
   question?: string; // their own words, carried to the mentor as is
+  about?: string; // what moves them, what holds them back, likes, limits (from the interview), one line each
   excludeIds?: string[]; // themselves, mentors who already said no
 };
 

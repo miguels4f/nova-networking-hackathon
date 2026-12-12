@@ -214,6 +214,14 @@ export function toSeeker(partial: Partial<Intake>): Seeker {
     destinationHint: [intake.destinationHint, intake.likes].filter(Boolean).join(". ") || undefined,
     avoidSectors: intake.avoidSectors,
     question: intake.question || undefined,
+    about: [
+      intake.motivation && `Le mueve: ${intake.motivation}`,
+      intake.worries && `Le frena: ${intake.worries}`,
+      intake.likes && `Le gusta: ${intake.likes}`,
+      intake.dislikes && `No le gusta: ${intake.dislikes}`,
+      intake.constraints && `Límites: ${intake.constraints}`,
+      intake.insights?.length && `Lo que importa: ${intake.insights.join("; ")}`,
+    ].filter(Boolean).join("\n") || undefined,
     workStyle: intake.workStyle,
   };
 }
