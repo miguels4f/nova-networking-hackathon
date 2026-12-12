@@ -371,7 +371,7 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
     const d = await draft({ ...b, intake: { ...b.intake, question: b.question } });
     try {
       const reasons = groundedReasons(live, b.reasons, []).map((r) => r.text);
-      f = recordRequest(f, { mentorId: b.mentorId, firstName: d.to, destination: b.destination, bridge: b.bridge || undefined, question: d.question, subject: d.subject, email: introText(d), reasons });
+      f = recordRequest(f, { mentorId: b.mentorId, firstName: d.to || "your mentor" /* pool mentor without a public name */, destination: b.destination, bridge: b.bridge || undefined, question: d.question, subject: d.subject, email: introText(d), reasons });
     } catch (err) {
       if (err instanceof RangeError) throw new BadRequest(err.message);
       throw err;
