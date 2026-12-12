@@ -52,22 +52,22 @@ export function FeedbackScreen({ requestId }: { requestId: string }) {
             if (!c) return <NoTimeYet m={m} />;
             const head = (
               <>
-                <h3>Tu charla con {m.mentorName}</h3>
-                <div className="k">{whenText(c.when)} (30 min)</div>
+                <h2>¿Qué tal con {m.mentorName}?</h2>
+                <div className="k">{whenText(c.when)} · 30 minutos</div>
               </>
             );
             if (c.feedbackGiven) {
               return (
-                <MeetCard kicker="Después de la charla">
+                <MeetCard>
                   {head}
                   <p className="note">{THANKS}</p>
-                  <div className="btns"><ToAgentButton /></div>
+                  <ToAgentButton />
                 </MeetCard>
               );
             }
             if (!c.feedbackOpen) {
               return (
-                <MeetCard kicker="Después de la charla">
+                <MeetCard>
                   {head}
                   <p>Podrás contarnos qué tal fue cuando termine la llamada. Vuelve aquí después de hablar.</p>
                   <div className="btns">
@@ -78,18 +78,23 @@ export function FeedbackScreen({ requestId }: { requestId: string }) {
               );
             }
             return (
-              <MeetCard kicker="Después de la charla">
+              <MeetCard>
                 {head}
+                {/* Style A: the 1-5 rating and Sí/No are 44 px buttons (radios inside labels), not small radios. */}
                 <form onSubmit={submit}>
                   <p><b>¿Qué tal fue? (1 a 5)</b></p>
-                  {[1, 2, 3, 4, 5].map((n) => (
-                    <label key={n}><input type="radio" name="rating" value={n} required /> {n}</label>
-                  ))}
+                  <div className="rating">
+                    {[1, 2, 3, 4, 5].map((n) => (
+                      <label key={n}><input type="radio" name="rating" value={n} required /><span>{n}</span></label>
+                    ))}
+                  </div>
                   <p><b>¿Qué has aprendido?</b> (una línea)</p>
                   <input type="text" name="learned" maxLength={200} />
                   <p><b>¿Quieres una segunda charla?</b></p>
-                  <label><input type="radio" name="secondTalk" value="yes" required /> Sí</label>
-                  <label><input type="radio" name="secondTalk" value="no" /> No</label>
+                  <div className="choice">
+                    <label><input type="radio" name="secondTalk" value="yes" required /><span>Sí</span></label>
+                    <label><input type="radio" name="secondTalk" value="no" /><span>No</span></label>
+                  </div>
                   {error && <p className="note">{error}</p>}
                   <div className="btns"><button className="primary" type="submit" disabled={sending}>Enviar</button></div>
                 </form>

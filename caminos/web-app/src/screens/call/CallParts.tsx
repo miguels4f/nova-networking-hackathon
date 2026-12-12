@@ -1,4 +1,6 @@
-// Group "call": parts the three call screens share (S1 call, S2 preparation, S3 feedback).
+// Group "call": parts the call screens share (S1 call, S2 preparation, S3 feedback, live call).
+// Style A (decision 670): no kicker line above the title («Charla reservada», «Después de la charla»…):
+// the title already says it.
 import type { ReactNode } from "react";
 import { useNav } from "../../router";
 import type { Meeting } from "../../types";
@@ -7,15 +9,20 @@ import type { MeetingState } from "./useMeeting";
 /** «Volver con el agente»: back to the interview (the agent). */
 export function ToAgentButton() {
   const { go } = useNav();
-  return <button type="button" onClick={() => go({ name: "interview" })}>Volver con el agente</button>;
+  return <button type="button" className="quiet" onClick={() => go({ name: "interview" })}>Volver con el agente</button>;
 }
 
-/** The card frame of every call screen. `.card` is clickable elsewhere (routes); here it is not. */
-export function MeetCard({ kicker, children }: { kicker?: string; children: ReactNode }) {
+/** The frame of every call screen: title, time, buttons in one column. */
+export function MeetCard({ children }: { children: ReactNode }) {
+  return <div className="meet">{children}</div>;
+}
+
+/** The time of the call: big serif line + «30 minutos · <role>». */
+export function When({ when, role }: { when: string; role?: string | null }) {
   return (
-    <div className="card meet">
-      {kicker && <div className="k">{kicker}</div>}
-      {children}
+    <div className="whenbox">
+      <div className="when">{when}</div>
+      <div className="k">30 minutos{role ? ` · ${role}` : ""}</div>
     </div>
   );
 }
@@ -41,9 +48,9 @@ export function MeetingGate({ state, reload, children }: {
   if (state.status === "missing") {
     return (
       <MeetCard>
-        <h3>No encuentro esta charla</h3>
+        <h2>No encuentro esta charla</h2>
         <p className="note">Puede que el enlace no sea tuyo o que la charla ya no exista.</p>
-        <div className="btns"><ToAgentButton /></div>
+        <ToAgentButton />
       </MeetCard>
     );
   }
@@ -53,10 +60,10 @@ export function MeetingGate({ state, reload, children }: {
 /** Accepted, no time yet (old meetingCard without `call`). */
 export function NoTimeYet({ m }: { m: Meeting }) {
   return (
-    <MeetCard kicker="Charla aceptada">
-      <h3>{m.mentorName} ha aceptado hablar contigo</h3>
-      <div className="k">Está eligiendo la hora. Te la enseñamos aquí.</div>
-      <div className="btns"><ToAgentButton /></div>
+    <MeetCard>
+      <h2>{m.mentorName} ha aceptado hablar contigo</h2>
+      <p className="note">Está eligiendo la hora. Te la enseñamos aquí.</p>
+      <ToAgentButton />
     </MeetCard>
   );
 }

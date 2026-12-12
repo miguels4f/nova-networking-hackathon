@@ -38,8 +38,8 @@ export function PrepScreen({ requestId }: { requestId: string }) {
             const c = m.call;
             if (!c) return <NoTimeYet m={m} />;
             return (
-              <MeetCard kicker={`Tu charla con ${m.mentorName}`}>
-                <h3>Preparar la llamada</h3>
+              <MeetCard>
+                <h2>Preparar tu charla con {m.mentorName}</h2>
                 {c.prep ? (
                   <div className="prep">
                     <b>Qué contar de ti</b>{c.prep.about}
