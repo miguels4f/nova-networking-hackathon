@@ -513,6 +513,7 @@ async function rtVoiceStart() {
       onModeChange: ({ mode }) => {
         rt.voiceMode = mode
         paintRoutes()
+        if (mode === 'listening' && rt.complete) rtVoiceStop() // the agent has everything: end after its line
       },
       onDisconnect: () => rtVoiceEnd(),
       onError: (m) => notify('Voice: ' + m),
@@ -566,6 +567,7 @@ async function rtVoiceSync(end = false) {
         rt.intake = r.intake
         rt.complete = !!r.complete
         ok = true
+        if (rt.complete && rt.voiceLive && rt.voiceMode === 'listening') rtVoiceStop() // nothing left to ask
       } catch {
         ok = false
       }

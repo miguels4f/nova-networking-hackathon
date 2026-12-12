@@ -203,13 +203,18 @@ export function questionFor(field: keyof Intake): string | null {
 }
 /** The next question for the first missing field. */
 export const askForMissing = (i: Intake): string | null => (missingFields(i).length ? questionFor(missingFields(i)[0]) : null);
+/** The interview never runs past this many answers: then whatever is still missing passes as
+ *  "(no answer)" and the routes open (the demo must not drag on; the prompt aims for about 6). */
+export const MAX_ANSWERS = 8;
 /** A field the gate already asked for twice in this conversation is let through as "(no answer)",
- *  so nobody gets stuck when the model cannot fill it ("I don't know"). */
+ *  so nobody gets stuck when the model cannot fill it ("I don't know"); after MAX_ANSWERS answers,
+ *  every missing field is. */
 export function settleAskedTwice(i: Intake, history: Turn[]): Intake {
   const out = { ...i };
+  const long = history.filter((t) => t.role === "seeker").length >= MAX_ANSWERS;
   for (const k of missingFields(i)) {
     const q = questionFor(k);
-    if (q && history.filter((t) => t.role === "agent" && t.text.includes(q)).length >= 2) (out[k] as string) = "(no answer)";
+    if (long || (q && history.filter((t) => t.role === "agent" && t.text.includes(q)).length >= 2)) (out[k] as string) = "(no answer)";
   }
   return out;
 }

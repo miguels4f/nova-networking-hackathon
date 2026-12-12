@@ -141,4 +141,13 @@ describe("nobody gets stuck on a field the agent cannot fill", () => {
     expect(settleAskedTwice(i, once).constraints).toBe("");
     expect(settleAskedTwice(i, [...once, ...once]).constraints).toBe("(no answer)");
   });
+  it("opens the routes after MAX_ANSWERS answers, whatever is still missing", async () => {
+    const { settleAskedTwice, missingFields, MAX_ANSWERS } = await import("../src/interview");
+    const i = emptyIntake();
+    i.currentRole = "teacher";
+    const talk = (n: number): Turn[] => Array.from({ length: n }, () => [{ role: "agent", text: "Tell me more." }, { role: "seeker", text: "Sure." }] as Turn[]).flat();
+    expect(missingFields(settleAskedTwice(i, talk(MAX_ANSWERS - 1))).length).toBeGreaterThan(0);
+    expect(missingFields(settleAskedTwice(i, talk(MAX_ANSWERS)))).toEqual([]);
+    expect(settleAskedTwice(i, talk(MAX_ANSWERS)).currentRole).toBe("teacher");
+  });
 });
