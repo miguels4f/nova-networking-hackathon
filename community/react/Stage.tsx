@@ -18,7 +18,7 @@ const first = (circle: Circle, id: number) => circle.members[id].first
 const label = (circle: Circle) => circle.title
 
 // Which phone a step is about: 0 is the member's, 1 the mentor's, 2 both.
-type Step = { part: string; phone: 0 | 1 | 2; act?: string; text: (c: Circle) => string }
+type Step = { part: string; phone: 0 | 1 | 2; act?: string; button?: string; text: (c: Circle) => string }
 const fullSteps: Step[] = [
   {
     part: 'Call follow-up', phone: 2,
@@ -52,7 +52,12 @@ const soloText: Record<string, (c: Circle) => string> = {
   'Joining': (c) => `Joining ${label(c)} is ${first(c, seekerId)}’s own choice, made on their phone.`,
   'Messages': (c) => `${first(c, seekerId)} writes to ${first(c, mentorId)}, the person who helped, to keep the conversation going.`,
 }
-const steps: Step[] = solo ? fullSteps.map((s) => ({ ...s, phone: 0, text: soloText[s.part] ?? s.text })) : fullSteps
+// Solo: the first two parts get a button too, so the presenter can run the whole demo from the guide.
+const soloActs: Record<string, Pick<Step, 'act' | 'button'>> = {
+  'Call follow-up': { act: 'note', button: 'Write the note' },
+  'Joining': { act: 'joinAfterCall', button: 'Join' },
+}
+const steps: Step[] = solo ? fullSteps.map((s) => ({ ...s, phone: 0, text: soloText[s.part] ?? s.text, ...soloActs[s.part] })) : fullSteps
 
 // Same-origin frames (dev URL or srcdoc): tap the phone's own button for a part, if it is on screen.
 function tap(frame: HTMLIFrameElement | null, act: string) {
@@ -60,6 +65,14 @@ function tap(frame: HTMLIFrameElement | null, act: string) {
     const doc = frame?.contentDocument
     if (!doc) return false
     const find = (a: string) => doc.querySelector<HTMLElement>(`[data-act="${a}"]`)
+    // The call note: fill in the demo example, then send the form.
+    if (act === 'note') {
+      const example = find('dbExample')
+      if (!example) return false
+      example.click()
+      setTimeout(() => doc.querySelector<HTMLElement>('#dbReflect button.primary')?.click(), 60)
+      return true
+    }
     const target = find(act)
     if (target) return target.click(), true
     // People and Q/A live inside the community tab.
@@ -159,7 +172,8 @@ export function Stage({ source }: { source?: string }) {
     if (!act) return
     const targets = phone === 2 ? [0, 1] : [phone]
     const done = targets.map((i) => tap(phones.current[i], act)).some(Boolean)
-    if (!done) setHint('Join the community on this phone first.')
+    if (!done) setHint(act === 'note' ? 'The note is already written. Restart to see it again.' : act === 'joinAfterCall' ? 'Write the note first.' : 'Join the community on this phone first.')
+    else if (soloActs[steps[step].part]) goTo(step + 1)
   }
 
   const circle = scenarios[scenario]
@@ -237,7 +251,7 @@ export function Stage({ source }: { source?: string }) {
           <div className="sg-text">{current.text(circle)}</div>
           <div className="sg-actions">
             <button onClick={() => goTo(Math.max(step - 1, 0))} disabled={step === 0} aria-label="Previous part">←</button>
-            {current.act && <button className="sg-open" onClick={open}>Open {current.part}</button>}
+            {current.act && <button className="sg-open" onClick={open}>{current.button ?? 'Open ' + current.part}</button>}
             <button onClick={() => goTo(Math.min(step + 1, steps.length - 1))} disabled={step === steps.length - 1} aria-label="Next part">→</button>
           </div>
           {hint && <div className="sg-hint" role="status">{hint}</div>}
