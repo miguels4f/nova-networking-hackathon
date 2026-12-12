@@ -18,7 +18,7 @@ Roles: **P1** = opening speaker and voice of the pitch; **P2** = second speaker 
 | 1:20-2:05 | P1 | Steps 5-6: routes, then the FDE path. "These are real-shaped paths of people who started in engineering. Each reason cites a profile fact. I write nothing: the agent writes to the mentor as a declared agent." | Routes list, mentor card with reasons, intro draft |
 | 2:05-2:35 | P1 | Step 7: "Mentor says yes, I pick a time." (Call skipped.) Step 8: "Fast-forward to after the chat", one answer, **Done**. | "Demo mode" card, booking, conclusions card (the 15 s analysis: say what it does) |
 | 2:35-3:00 | P1 | Step 9: "Now I am not alone after one call: I join the FDE community." | Join, Home with first post |
-| 3:00-3:30 | P1 | Community close (section 4, beat 6): the mentor sees how it went for the person they helped. **Depends on the feature being built tonight.** | Mentor view in the community: outcome card |
+| 3:00-3:30 | P1 | Community close (section 4, beat 7): the mentor sees how it went for the person they helped. | The mentor room (panel: Open the mentor's room): "What they did with your advice" |
 | 3:30-3:55 | P2 | How it works: voice agent, Nova's MCP for real trajectories, Claude ranks and writes, MySQL, mentor email. | Slide 3 |
 | 3:55-4:35 | P2 | Business: three buyers (organisations with alumni networks, public employment services and job portals, individuals by subscription), Nova is the data partner, why now. | Slide 4 |
 | 4:35-5:00 | P2 | Next steps, team names, one-line close. | Slide 5 |
@@ -112,15 +112,17 @@ those of the live-flow table.
 4. **1:40 Ask (step 6):** tap the FDE path, **Request intro**. "I did not write a word. The agent introduces itself
    as an agent, says who I am and what we share. If the mentor says no, I never see it, and it finds another."
 5. **2:05 Booked, call skipped (steps 7-8):** **Simulate the mentor's yes**, pick a time. "Demo mode, nobody is
-   emailed. The call is 30 minutes; let's fast-forward." Tap **I had the chat**, give the one answer, **Done**.
-   Over the 15 s wait: "It reads my feedback, builds my next steps and rates the mentor for the next seeker."
-6. **2:35 Community (step 9):** **Join**. "The relationship does not end with a call: I am in the FDE community,
-   kept alive by data and the agent."
-7. **3:00 The mentor's reward. DEPENDS ON THE FEATURE BEING BUILT TONIGHT: mentor sees the seeker's results
-   and feedback.** Switch to the mentor's view: "The mentor who helped me now sees how it went: Alex started
-   Python and two AI workflows, and rated the chat 5 of 5. People help when they know it was worth their
-   time. That is why they say yes again." Use only invented names. **If the feature is not ready:** say it
-   as a next step with the mentor feedback form that exists today, and do not show a screen that is not real.
+   emailed. The call is 30 minutes; let's fast-forward. In the real app Routes knows the call is over and asks me
+   by itself; on stage this button stands in." Tap **I had the chat**, then (panel) **Add a sample transcript**,
+   give the one answer, **Done**. Over the 15 s wait: "It reads the transcript and my feedback, builds my next
+   steps and rates the match for the next seeker." Panel **Open my profile** if there is time: everything the
+   agent knows about me, in one place.
+6. **2:35 Community (step 9):** **Tell <mentor> how it went** (the seeker chooses; notes and rating stay private),
+   then **Join**. "The relationship does not end with a call: I am in the FDE community."
+7. **3:00 The mentor's reward (built 12 Dec night: the mentor room).** Panel **Open the mentor's room**: "The
+   mentor who helped me sees what I took from the chat and my next steps, and that I joined the community. The
+   agent also interviewed them about their path before the chat and asked them how it went after: that is
+   their profile card. People help when they know it was worth their time. That is why they say yes again."
 8. **3:30 Hand over to P2 for slides 3-5.**
 Do not: type the question as a question, mention a real name from Nova, or open the video call.
 

@@ -12,7 +12,7 @@ Full run-of-show, trailer, deck, spoken script and Q&A: `docs/PITCH.md`. Timings
 | 0:00-0:30 | Trailer (a person talks to their "future self") | Trailer video |
 | 0:30-0:50 | Problem and user, with one number from the data (`docs/ANALYSIS.md`) | Slide 1-2 |
 | 0:50-3:00 | Live flow (steps 1-9 below, call skipped) | The product |
-| 3:00-3:30 | Community: the mentor sees how it went (depends on the feature built on 12 Dec night) | The community, mentor view |
+| 3:00-3:30 | Community: the mentor sees how it went | The mentor room (`/mentor-room/<token>`, panel: Open the mentor's room) |
 | 3:30-3:55 | How it works: Claude, the data, Nova Recruiter | Slide 3 |
 | 3:55-4:35 | Business: who pays, why now | Slide 4 |
 | 4:35-5:00 | Next steps and team | Slide 5 |
