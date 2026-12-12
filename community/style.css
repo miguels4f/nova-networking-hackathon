@@ -1782,3 +1782,8 @@ img.avatar {
 .uc3m .campus h1 {
   font-size: 36px;
 }
+
+/* Your profile (Routes agent): what the agent learned, as a list of labels and answers. */
+.rtProfile { margin: 10px 0 4px; }
+.rtProfile dt { font-size: 13px; color: var(--grey); margin-top: 10px; }
+.rtProfile dd { margin: 2px 0 0; }

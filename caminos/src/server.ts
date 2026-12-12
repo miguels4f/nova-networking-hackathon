@@ -54,10 +54,11 @@ import { discover, kitMentors, kitProfile, matchMentors } from "./index";
 import {
   appMentors, displayName, feedbackOpen, forgetMentors, getMeeting, handleMeeting, handleMentor, meetingLinks, optOut, readFeedback,
   recordFeedback as recordMeetingFeedback, savePrep, seekerMeetings, setOnMeetingCancelled, sharedDb, warmMentors, withTimeout,
+  get as poolGet, getSecret, readToken,
 } from "../../pool/src/index";
 import { buildDraft, draftSigParts, validateIntroRequest, type Draft, type DraftDeps } from "./draft";
 import { BadRequest, codeOf, loggable } from "./errors";
-import { analyzeMeeting, askCommunity, askGuide, draftIntroWhy, matchCommunityQuestion, recommendMember, extractProfile, feedbackTurn, interviewTurn, writePrep } from "./claude";
+import { analyzeMeeting, askCommunity, askGuide, draftIntroWhy, matchCommunityQuestion, recommendMember, extractProfile, feedbackTurn, interviewTurn, writePrep, mentorCard, mentorRoomTurn } from "./claude";
 import { prepPayload, templatePrep } from "./prep";
 import { checkDraft, contactOf, demoAccount, issueSession, mentorToken, readMentorToken, readSession, sameContact, signDraft, verifyGoogleToken } from "./auth";
 import { approveSchedule, introDryRun, requestIntro, seekerUpdatesView } from "./outreach";
@@ -65,8 +66,7 @@ import { onMeetingCancelled, reminderGate, runReminders } from "./reminders";
 import { groundedReasons, introText } from "./intro";
 import {
   JourneyError, demoAccept, demoSchedule, addPost, answerRequest, communityFeed, feedbackScriptTurn, joinCommunity, markMet, markSwapped, mentorSlots,
-  pendingSwaps, recordAnalysis, recordFeedback, recordTranscript, seekerView, syncFromPool, templateAnalysis,
-} from "./journey";
+  pendingSwaps, recordAnalysis, recordFeedback, recordTranscript, seekerView, syncFromPool, templateAnalysis, autoMet, mentorRoomView, mentorScriptTurn, recordMentorCard, recordMentorTurns, shareWithMentor, templateMentorCard } from "./journey";
 import { explainTerm } from "./glossary";
 import { dynamicVariables, signedUrl, voiceReady } from "./voice";
 import {
@@ -153,12 +153,12 @@ class Unauthorized extends Error {}
 // Routes that act on the signed-in seeker's record: the seeker id comes from the session token.
 // Journey routes check their own input (journey.ts throws JourneyError -> 400).
 const JOURNEY_ROUTES = [
-  "/api/request/swapped", "/api/meeting/met", "/api/meeting/feedback", "/api/meeting/transcript", "/api/meeting/analyze",
+  "/api/request/swapped", "/api/meeting/met", "/api/meeting/share", "/api/meeting/feedback", "/api/meeting/transcript", "/api/meeting/analyze",
   "/api/community/join", "/api/community/post", "/api/community",
 ];
 const MEETING_ROUTES = ["/api/meetings", "/api/meetings/prep", "/api/meetings/feedback"];
 const SEEKER_ROUTES = [
-  "/api/seeker", "/api/turn", "/api/voice/start", "/api/voice/turns", "/api/draft", "/api/request", "/api/updates", "/api/schedule", "/api/demo/accept", ...JOURNEY_ROUTES, "/api/community/recommend",
+  "/api/seeker", "/api/turn", "/api/voice/start", "/api/voice/turns", "/api/draft", "/api/request", "/api/updates", "/api/schedule", "/api/demo/accept", "/api/demo/mentor-room", ...JOURNEY_ROUTES, "/api/community/recommend",
   ...MEETING_ROUTES,
 ];
 const turnsOk = (h: unknown, max: number) =>
@@ -212,7 +212,7 @@ function check(b: any, path: string) {
     if (typeof b.question !== "string" || !b.question.trim() || b.question.length > 500) throw new BadRequest("question (1-500 chars) is required");
     return;
   }
-  if (path === "/api/demo/accept") return checkMentorId(b);
+  if (path === "/api/demo/accept" || path === "/api/demo/mentor-room") return checkMentorId(b);
   if (path === "/api/schedule") {
     if (typeof b.requestId !== "string" || !b.requestId || b.requestId.length > 191) throw new BadRequest("requestId is required");
     if (typeof b.when !== "string" || !b.when || b.when.length > 40) throw new BadRequest("when is required");
@@ -310,8 +310,35 @@ async function synced(f: SeekerFile): Promise<SeekerFile> {
   }
 }
 
-/** The seeker's file with the pool's state, for the routes that read the journey. */
-const seekerWithPool = async (seekerId: string) => synced(await getSeeker(seekerId));
+/**
+ * Whose mentor room a link opens: the app's own mentor link (seeker.mentor.signature: demo and legacy requests) or the
+ * pool's link for one request (the "r" token in the mentor's emails and pages). Unknown or forged links are a 400.
+ */
+async function mentorRoomTarget(t: unknown): Promise<{ f: SeekerFile; mentorId: string }> {
+  let target = readMentorToken(t);
+  if (!target && typeof t === "string" && t.length <= 300 && process.env.DATABASE_URL) {
+    try {
+      const db = await sharedDb();
+      const tok = readToken(await getSecret(db), t);
+      const row = tok?.kind === "r" ? await poolGet<{ seeker_id: string; mentor_id: string }>(db, "SELECT seeker_id, mentor_id FROM pool_request WHERE id = ?", tok.id) : undefined;
+      if (row) target = { seekerId: row.seeker_id, mentorId: row.mentor_id };
+    } catch (err) {
+      console.warn(`[caminos] mentor room link check failed: ${codeOf(err)}`);
+    }
+  }
+  if (!target) throw new BadRequest("this link is not valid");
+  const f = await seekerWithPool(target.seekerId);
+  if (!(f.requests ?? []).some((r) => r.mentorId === target!.mentorId)) throw new BadRequest("this link is not valid");
+  return { f, mentorId: target.mentorId };
+}
+
+/** The seeker's file with the pool's state, for the routes that read the journey. A call whose time is over is saved as held. */
+const seekerWithPool = async (seekerId: string) => {
+  const f = await synced(await getSeeker(seekerId));
+  const held = autoMet(f);
+  if (held !== f) await putSeeker(held);
+  return held;
+};
 
 /** The seeker presses "Send" on a signed draft: the pool records the request and the mentor gets the intro email. */
 async function poolRequest({ seekerId, mentorId, subject, intro, why, ask, seeker, cited, sig }: any) {
@@ -642,6 +669,59 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
     await putSeeker(recordFeedback(f, mentorId, [...history, { role: "agent", text: out.reply }], out.done));
     return { ...out, mode };
   },
+  // The seeker shows (or hides) how it went to the mentor: next steps and advice, never their own notes.
+  "/api/meeting/share": async ({ seekerId, mentorId, share }) => {
+    const f = shareWithMentor(await getSeeker(seekerId), mentorId, share !== false);
+    await putSeeker(f);
+    return journeyView(f);
+  },
+  // Demo mode: the presenter opens the demo mentor's room (demo accounts only).
+  "/api/demo/mentor-room": async ({ seekerId, mentorId }) => {
+    if (!isDemo(seekerId)) throw new BadRequest("only demo accounts can open the mentor's room");
+    mentorRoomView(await getSeeker(seekerId), mentorId); // throws unless the chat is booked
+    return { url: `/mentor-room/${encodeURIComponent(mentorToken(seekerId, mentorId))}` };
+  },
+
+  // ---- Mentor room (/mentor-room/<token>): the token is the key, no session ----
+  "/api/mentor/room": async ({ t }) => {
+    const { f, mentorId } = await mentorRoomTarget(t);
+    return mentorRoomView(f, mentorId);
+  },
+  "/api/mentor/room/turn": async ({ t, kind, history, end }) => {
+    if (kind !== "interview" && kind !== "feedback") throw new BadRequest("kind is interview or feedback");
+    if (!turnsOk(history, 40)) throw new BadRequest("history must be a list of up to 40 {role, text} turns");
+    const { f, mentorId } = await mentorRoomTarget(t);
+    const view = mentorRoomView(f, mentorId);
+    if (kind === "feedback" && view.status !== "met") throw new BadRequest("the feedback opens after the call");
+    let out: { reply: string; done: boolean } | null = null;
+    let mode = "script";
+    if (hasKey) {
+      const mentor = await findMentor(mentorId);
+      const context = [
+        mentor ? `Their path in our data: ${mentor.stages.map((x) => x.title).join(" → ")}.` : "",
+        `The person they ${kind === "interview" ? "will talk" : "talked"} with starts as ${view.seeker.startsAs || "someone in another field"} and wants to reach ${view.seeker.goal || "a new job"}.`,
+        view.seeker.question ? `Their question for the mentor: «${view.seeker.question}».` : "",
+      ].filter(Boolean).join(" ");
+      try { out = await mentorRoomTurn(kind, history, context, !!end); mode = "claude"; }
+      catch (err) { console.warn(`[caminos] mentor room via Claude failed, using fixed questions: ${codeOf(err)}`); }
+    }
+    out ??= mentorScriptTurn(kind, history, !!end);
+    let g = recordMentorTurns(f, mentorId, kind, [...history, { role: "agent", text: out.reply }], out.done);
+    if (out.done) {
+      // The card is rewritten after each finished conversation, so it gathers both.
+      const side = g.requests!.find((x) => x.mentorId === mentorId)!.mentorSide!;
+      const path = (await findMentor(mentorId))?.stages.map((x) => x.title) ?? [];
+      let card = templateMentorCard(side, path);
+      if (hasKey) {
+        try { card = await mentorCard({ path, interview: side.interview, feedback: side.feedback }); }
+        catch (err) { console.warn(`[caminos] mentor card via Claude failed, using their words: ${codeOf(err)}`); }
+      }
+      g = recordMentorCard(g, mentorId, card);
+    }
+    await putSeeker(g);
+    return { ...out, mode, room: mentorRoomView(g, mentorId) };
+  },
+
   "/api/meeting/transcript": async ({ seekerId, mentorId, transcript }) => {
     const f = recordTranscript(await getSeeker(seekerId), mentorId, transcript);
     await putSeeker(f);
@@ -889,6 +969,10 @@ http
       if (req.method === "GET" && req.url === "/vendor/elevenlabs-client.js") {
         const lib = path.resolve(here, "../node_modules/@elevenlabs/client/dist/lib.iife.js");
         return send(res, 200, fs.readFileSync(lib, "utf8"), "text/javascript; charset=utf-8");
+      }
+      // The mentor room: the mentor's interview, their feedback after the call and what the seeker shared (web/mentor-room.html).
+      if (req.method === "GET" && /^\/mentor-room\/[^/?]+(\?.*)?$/.test(req.url!)) {
+        return send(res, 200, fs.readFileSync(path.resolve(here, "../web/mentor-room.html"), "utf8"), "text/html; charset=utf-8");
       }
       // DEPRECATED: the old mentor page (legacy requests only).
       if (req.method === "GET" && (req.url === "/mentor" || req.url!.startsWith("/mentor?"))) {

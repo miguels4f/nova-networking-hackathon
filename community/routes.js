@@ -237,6 +237,7 @@ function routesBody() {
   return `<div class="chatTop row rtTop">
     <span class="rtMark small">${rtLogo(28)}</span>
     <span class="identity"><strong>Routes agent</strong><small>${who ? (who.demo ? 'Demo mode' : esc((who.name || '').split(' ')[0] + ' · ' + who.email)) : 'Sign in to start'}</small></span>
+    ${who && rt.phase !== 'signin' ? '<button class="link" data-act="rjProfile">My profile</button>' : ''}
     ${who ? '<button class="link" data-act="rSignOut">Sign out</button>' : ''}
   </div>
   ${

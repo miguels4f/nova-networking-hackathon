@@ -86,6 +86,21 @@ export type IntroRequest = {
   scheduledFor?: string; // pool: the approved slot (ISO)
   meetingUrl?: string; // pool: the meeting page (/reunion/<token>)
   cancelledBy?: "mentor" | "seeker"; // pool: who cancelled the booked call (status "cancelled")
+  mentorSide?: MentorSide; // the mentor's own conversations with the agent (mentor room: /mentor-room/<token>)
+  shared?: boolean; // the seeker chose to show the mentor how it went (next steps and advice), after the analysis
+};
+/** The mentor's side of one request: an interview about their path (any time after accepting) and their feedback after the call. */
+export type MentorSide = { interview: Turn[]; interviewDone?: boolean; feedback: Turn[]; feedbackDone?: boolean; card?: MentorCard };
+/** What the agent concludes from the mentor's two conversations: their profile card for this chat. */
+export type MentorCard = {
+  path: string; // their move, in one sentence
+  turningPoints: string[]; // what made the move work (max 4)
+  helpsWith: string[]; // what they can help people with (max 4)
+  adviceStyle: string; // how they like to help, one sentence
+  aboutTheChat: string; // how the chat went for them; "" before their feedback
+  seekerReady: string; // what they think the person needs next; "" before their feedback
+  meetAgain: "yes" | "maybe" | "no" | "";
+  by: "claude" | "template";
 };
 export type RequestStatus = "sent" | "accepted" | "scheduled" | "declined" | "optout" | "met" | "cancelled";
 /** What the seeker may see of a request's status: never a decline or an opt-out. A cancelled call is shown (the seeker must learn of it). */

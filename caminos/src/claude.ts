@@ -5,7 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Match, Mentor, Reason, Seeker } from "./types";
 import { reasonIsGrounded } from "./match";
-import type { Intake, MeetingAnalysis, Turn } from "./interview";
+import type { Intake, MeetingAnalysis, MentorCard, Turn } from "./interview";
 import { DRIVERS, DRIVER_KEYS } from "./workstyle";
 
 // The only module that calls Claude. Model ids live here (AGENTS.md: one Claude module).
@@ -718,4 +718,86 @@ export async function recommendMember(context: unknown, candidates: { id: number
   const value = textOf(result);
   if (result.stop_reason !== "end_turn" || !/^\d+$/.test(value)) return null;
   return candidates.find((c) => c.id === Number(value))?.id ?? null;
+}
+
+// ---- Mentor room: the mentor's interview about their path, their feedback after the call, and their card ----------------
+const MENTOR_INTERVIEW_SYSTEM = `You are the Routes agent. You arranged a short career chat between a mentor (the person you are talking to) and someone who wants to make the move the mentor already made. The mentor said yes. Present yourself as an agent, never as a person.
+
+Before the chat, interview the mentor about their own path, as warmly and briefly as a good journalist: one question per turn, two sentences at most, plain and spoken.
+Cover, following their answers rather than reading a list: where they started and where they are now; what made the move work (a decision, a person, a skill); the hardest part; what kind of person they can help most and how they like to help.
+About 4 questions; close earlier if they already covered it. When you have enough, thank them and set done = true. Don't ask for names of people or companies, health, family or money.`;
+
+const MENTOR_FEEDBACK_SYSTEM = `You are the Routes agent. The mentor you are talking to just had a career chat you arranged with someone who wants to make the move the mentor made. Present yourself as an agent, never as a person.
+
+Ask how it went from their side, one question per turn, two sentences at most, plain and spoken: how the chat went; what they think the person needs next to make the move; whether it was worth their time and whether they'd meet them or someone like them again.
+Three questions at most; skip one they already answered. Then thank them, tell them they'll see in their room what the person did with their advice if the person shares it, and set done = true.`;
+
+/** One turn of the mentor room (interview before the call, feedback after). Throws on API problems; the caller uses fixed questions. */
+export async function mentorRoomTurn(kind: "interview" | "feedback", history: Turn[], context: string, wantsToEnd = false): Promise<{ reply: string; done: boolean }> {
+  const system = kind === "interview" ? MENTOR_INTERVIEW_SYSTEM : MENTOR_FEEDBACK_SYSTEM;
+  const messages: Anthropic.MessageParam[] = [{ role: "user", content: `(Context for you, not said by the mentor: ${context})` }];
+  for (const t of history) messages.push({ role: t.role === "agent" ? "assistant" : "user", content: t.text });
+  if (wantsToEnd) {
+    const cue = '(The mentor pressed "Done". Thank them and close with done = true.)';
+    const last = messages[messages.length - 1];
+    if (last.role === "user") last.content = `${last.content}\n\n${cue}`;
+    else messages.push({ role: "user", content: cue });
+  }
+  const res = await new Anthropic().messages.create({
+    model: CHAT_MODEL,
+    max_tokens: 4000,
+    output_config: { effort: FEEDBACK_EFFORT, format: { type: "json_schema", schema: FEEDBACK_SCHEMA } },
+    system,
+    messages,
+  });
+  if (res.stop_reason !== "end_turn") throw new Error(`Claude stopped with ${res.stop_reason}`);
+  const out = JSON.parse(res.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("")) as { reply: string; done: boolean };
+  if (!out.reply?.trim()) throw new Error("empty reply");
+  if (wantsToEnd) out.done = true;
+  return out;
+}
+
+const MENTOR_CARD_SYSTEM = `You write the profile card of a mentor from their conversations with the Routes agent: an interview about their career path and, if there is one, their feedback after a chat with someone who wants to make the same move. Use only what they said; leave a field "" (or an empty list) when they didn't say it. English, short and concrete. No names of people or companies, no health, family or money details.
+- path: their move in one sentence (from what to what, and how long it took if they said).
+- turningPoints: what made the move work (max 4 short items).
+- helpsWith: what they can help people with (max 4 short items).
+- adviceStyle: how they like to help, one sentence.
+- aboutTheChat: how the chat went for them, one sentence ("" without feedback).
+- seekerReady: what they think the person needs next, one sentence ("" without feedback).
+- meetAgain: "yes", "maybe" or "no" if they said whether they'd meet again, else "".`;
+
+const MENTOR_CARD_SCHEMA = {
+  type: "object",
+  properties: {
+    path: { type: "string" },
+    turningPoints: { type: "array", items: { type: "string" } },
+    helpsWith: { type: "array", items: { type: "string" } },
+    adviceStyle: { type: "string" },
+    aboutTheChat: { type: "string" },
+    seekerReady: { type: "string" },
+    meetAgain: { type: "string", enum: ["yes", "maybe", "no", ""] },
+  },
+  required: ["path", "turningPoints", "helpsWith", "adviceStyle", "aboutTheChat", "seekerReady", "meetAgain"],
+  additionalProperties: false,
+} as const;
+
+/** The mentor's card from their two conversations (no names go in: the transcript of the room only). */
+export async function mentorCard(input: { path: string[]; interview: Turn[]; feedback: Turn[] }): Promise<MentorCard> {
+  const talk = (turns: Turn[]) => turns.map((t) => `${t.role === "agent" ? "Agent" : "Mentor"}: ${t.text}`).join("\n");
+  const content = [
+    input.path.length ? `Their path in our data: ${input.path.join(" → ")}` : "",
+    input.interview.length ? `Interview:\n${talk(input.interview)}` : "",
+    input.feedback.length ? `Feedback after the chat:\n${talk(input.feedback)}` : "",
+  ].filter(Boolean).join("\n\n");
+  const res = await new Anthropic().messages.create({
+    model: CHAT_MODEL,
+    max_tokens: 4000,
+    output_config: { effort: "low", format: { type: "json_schema", schema: MENTOR_CARD_SCHEMA } },
+    system: MENTOR_CARD_SYSTEM,
+    messages: [{ role: "user", content }],
+  });
+  if (res.stop_reason !== "end_turn") throw new Error(`Claude stopped with ${res.stop_reason}`);
+  const out = JSON.parse(res.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join(""));
+  const list = (x: unknown) => (Array.isArray(x) ? x.map(String).filter(Boolean).slice(0, 4) : []);
+  return { path: String(out.path ?? ""), turningPoints: list(out.turningPoints), helpsWith: list(out.helpsWith), adviceStyle: String(out.adviceStyle ?? ""), aboutTheChat: String(out.aboutTheChat ?? ""), seekerReady: String(out.seekerReady ?? ""), meetAgain: ["yes", "maybe", "no"].includes(out.meetAgain) ? out.meetAgain : "", by: "claude" };
 }

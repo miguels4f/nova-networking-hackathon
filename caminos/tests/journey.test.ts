@@ -3,7 +3,8 @@ import { describe, expect, it } from "vitest";
 import { emptyIntake, recordRequest, statusOf, type SeekerFile } from "../src/interview";
 import {
   JourneyError, addPost, answerRequest, communityFeed, feedbackScriptTurn, joinCommunity, markMet, markSwapped, mentorSlots,
-  pendingSwaps, recordFeedback, recordTranscript, seekerView, syncFromPool, templateAnalysis,
+  pendingSwaps, recordFeedback, recordTranscript, seekerView, syncFromPool, templateAnalysis, autoMet,
+  mentorRoomView, mentorScriptTurn, recordAnalysis, recordMentorTurns, shareWithMentor, templateMentorCard, recordMentorCard,
 } from "../src/journey";
 import { groundAdvice } from "../src/claude";
 import { mentorToken, readMentorToken } from "../src/auth";
@@ -157,5 +158,58 @@ describe("demo mode: the mentor's yes and the booking, simulated", () => {
     const { demoAccept } = await import("../src/journey");
     const real = recordRequest({ id: "demo-12345678", profile: emptyIntake(), sessions: [] }, { ...req("P8"), via: "pool", poolRequestId: "r_1" });
     expect(seekerView(demoAccept(real, "P8"))[0].status).toBe("sent");
+  });
+});
+
+describe("autoMet: the real app knows the chat took place", () => {
+  const at = "2026-12-14T08:30:00.000Z";
+  const scheduled = (): SeekerFile => ({ ...base(), requests: base().requests!.map((r) => ({ ...r, via: "pool" as const, poolRequestId: "r_1", status: "scheduled" as const, scheduledFor: at })) });
+  it("leaves a call alone until its 30 minutes are over", () => {
+    const f = scheduled();
+    expect(autoMet(f, new Date("2026-12-14T08:59:00Z"))).toBe(f);
+  });
+  it("marks it met once the call is over, with no feedback yet", () => {
+    const r = autoMet(scheduled(), new Date("2026-12-14T09:00:00Z")).requests![0];
+    expect(r.status).toBe("met");
+    expect(r.meeting).toEqual({ metAt: "2026-12-14T09:00:00.000Z", feedback: [] });
+  });
+  it("never touches a request that is not scheduled", () => {
+    const f = base();
+    expect(autoMet(f, new Date("2030-01-01T00:00:00Z"))).toBe(f);
+  });
+});
+
+describe("the mentor room", () => {
+  const accepted = (): SeekerFile => ({ ...base(), requests: base().requests!.map((r) => ({ ...r, status: "accepted" as const })) });
+  const metFile = (): SeekerFile => markMet(accepted(), "R001", new Date("2026-12-14T10:00:00Z"));
+  it("is closed to a request nobody accepted", () => {
+    expect(() => mentorRoomView(base(), "R001")).toThrow(JourneyError);
+  });
+  it("the interview opens once accepted; the feedback only after the call", () => {
+    const f = recordMentorTurns(accepted(), "R001", "interview", [{ role: "agent", text: "Hi" }, { role: "seeker", text: "I started in nursing" }], false);
+    expect(mentorRoomView(f, "R001")).toMatchObject({ status: "accepted", interview: [{ text: "Hi" }, { text: "I started in nursing" }], interviewDone: false });
+    expect(() => recordMentorTurns(accepted(), "R001", "feedback", [], false)).toThrow(JourneyError);
+    expect(mentorRoomView(recordMentorTurns(metFile(), "R001", "feedback", [{ role: "seeker", text: "Great" }], true), "R001").feedbackDone).toBe(true);
+  });
+  it("shows the seeker's results only after they share them, and never their own notes", () => {
+    const a = templateAnalysis(accepted().requests![0], "Clinical research", ["Nurse", "CRA"]);
+    let f = recordAnalysis(recordFeedback(metFile(), "R001", [{ role: "seeker", text: "my private note" }], true), "R001", { ...a, nextSteps: ["Rewrite my CV"] });
+    expect(mentorRoomView(f, "R001").outcome).toBeNull();
+    f = shareWithMentor(f, "R001");
+    const view = mentorRoomView(f, "R001");
+    expect(view.outcome).toMatchObject({ nextSteps: ["Rewrite my CV"] });
+    expect(JSON.stringify(view)).not.toContain("my private note");
+    expect(mentorRoomView(shareWithMentor(f, "R001", false), "R001").outcome).toBeNull();
+  });
+  it("cannot share before the analysis", () => {
+    expect(() => shareWithMentor(metFile(), "R001")).toThrow(JourneyError);
+  });
+  it("fixed questions close after the last answer, and the template card keeps their words", () => {
+    expect(mentorScriptTurn("interview", []).done).toBe(false);
+    const four = Array.from({ length: 4 }, (_, i) => [{ role: "agent" as const, text: "q" }, { role: "seeker" as const, text: `answer ${i}` }]).flat();
+    expect(mentorScriptTurn("interview", four).done).toBe(true);
+    const card = templateMentorCard({ interview: four, feedback: [] }, ["Nurse", "CRA"]);
+    expect(card).toMatchObject({ path: "Nurse → CRA", turningPoints: ["answer 1", "answer 2"], helpsWith: ["answer 3"], by: "template" });
+    expect(mentorRoomView(recordMentorCard(accepted(), "R001", card), "R001").card).toEqual(card);
   });
 });
