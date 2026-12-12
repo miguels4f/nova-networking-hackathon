@@ -14,7 +14,6 @@ export function prepPayload(intake: Partial<Intake>, mentor: Mentor | undefined)
       destinationHint: intake.destinationHint ?? "",
       motivation: intake.motivation ?? "",
       worries: intake.worries ?? "",
-      constraints: intake.constraints ?? "",
       question: intake.question ?? "",
     },
     mentor: mentor

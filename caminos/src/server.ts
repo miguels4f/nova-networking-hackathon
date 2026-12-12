@@ -64,6 +64,11 @@ const googleClientId = process.env.GOOGLE_CLIENT_ID ?? "";
 const hasKey = !!(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN);
 
 class BadRequest extends Error {}
+/** The pool database for the call routes; without it (kit only) there are no calls: a 400, not a 500. */
+const meetingsDb = () => {
+  if (!process.env.DATABASE_URL || process.env.POOL_DISABLED === "1") throw new BadRequest("no calls without the database");
+  return sharedDb();
+};
 class Unauthorized extends Error {}
 
 function check(b: any, path: string) {
@@ -320,7 +325,7 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
     };
   },
   "/api/meetings/prep": async ({ seekerId, requestId }) => {
-    const db = await sharedDb();
+    const db = await meetingsDb();
     const m = await getMeeting(db, requestId);
     if (!m || m.seekerId !== seekerId) throw new BadRequest("no call booked for this request");
     if (m.prep) return m.prep;
@@ -335,7 +340,7 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
     return savePrep(db, requestId, { ...text, by });
   },
   "/api/meetings/feedback": async ({ seekerId, requestId, rating, learned, secondTalk }) => {
-    const db = await sharedDb();
+    const db = await meetingsDb();
     const m = await getMeeting(db, requestId);
     if (!m || m.seekerId !== seekerId) throw new BadRequest("no call booked for this request");
     try { await recordFeedback(db, requestId, "seeker", readFeedback({ rating, learned, secondTalk })); }

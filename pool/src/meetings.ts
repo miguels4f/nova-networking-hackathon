@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { checkSlot } from "./booking";
 import { all, clock, get, logEvent, run, tx, type Db } from "./db";
 import { recordMeeting } from "./requests";
+import { personOptedOut } from "./suppression";
 
 // The call between a seeker and a mentor who accepted the request (docs/IDEA.md, "Cómo funciona" 4-5).
 // The mentor picks a slot on the accept page; both sides get a Jitsi link and a Google Calendar template
@@ -108,11 +109,11 @@ export const feedbackOpen = (m: Pick<Meeting, "scheduledFor">, at: Date = clock(
 
 export type SeekerMeeting = { requestId: string; mentorId: string; meeting: Meeting | null };
 
-/** The seeker's accepted requests, newest first, with the booked call if there is one. Declined, expired and open requests never show. */
+/** The seeker's accepted requests, newest first, with the booked call if there is one. Declined, expired and open requests never show, nor mentors who opted out since. */
 export async function seekerMeetings(db: Db, seekerId: string): Promise<SeekerMeeting[]> {
   const rows = await all<{ id: string; mentor_id: string }>(db, "SELECT id, mentor_id FROM pool_request WHERE seeker_id = ? AND status = 'accepted' ORDER BY answered_at DESC, created_at DESC LIMIT 10", seekerId);
   const out: SeekerMeeting[] = [];
-  for (const r of rows) out.push({ requestId: r.id, mentorId: r.mentor_id, meeting: await getMeeting(db, r.id) });
+  for (const r of rows) if (!(await personOptedOut(db, r.mentor_id))) out.push({ requestId: r.id, mentorId: r.mentor_id, meeting: await getMeeting(db, r.id) });
   return out;
 }
 

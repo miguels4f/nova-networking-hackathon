@@ -85,6 +85,8 @@ dbDescribe("meetings", () => {
     list = await seekerMeetings(db, "g-1");
     expect(list[0].meeting?.scheduledFor).toBe(MON_9);
     expect(await seekerMeetings(db, "g-2")).toEqual([]);
+    await optOut(db, { personId: mentorId }, "manual"); // the mentor opted out after accepting: the card goes
+    expect(await seekerMeetings(db, "g-1")).toEqual([]);
   });
 
   it("keeps the first brief", async () => {
