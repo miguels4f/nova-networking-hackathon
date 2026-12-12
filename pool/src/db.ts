@@ -11,7 +11,8 @@ import mysql from "mysql2/promise";
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const POOL_DIR = path.resolve(here, "..");
 export const REPO_ROOT = path.resolve(POOL_DIR, "..");
-export const DATA_DIR = path.join(REPO_ROOT, "data");
+// POOL_DATA_DIR points the Nova reader at another data folder (a git worktree has none of its own).
+export const DATA_DIR = process.env.POOL_DATA_DIR ? path.resolve(process.env.POOL_DATA_DIR) : path.join(REPO_ROOT, "data");
 
 export type Param = string | number | boolean | null;
 export type RunResult = { insertId: number; affectedRows: number };
