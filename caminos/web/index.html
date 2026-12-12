@@ -13,6 +13,8 @@
   .chat { background:#fff; border:1px solid var(--line); border-radius:14px; padding:16px; min-height:260px; }
   .msg { margin: 8px 0; max-width: 85%; padding: 10px 14px; border-radius: 14px; }
   .agent { background:#eef1fb; } .seeker { background:#f1f1f3; margin-left:auto; }
+  .msg.agent { position:relative; margin-left:40px; }
+  .msg.agent::before { content:"R"; position:absolute; left:-38px; top:2px; width:30px; height:30px; border-radius:50%; background:radial-gradient(circle at 35% 30%, #91a7ff, #3b5bdb); color:#fff; display:grid; place-items:center; font-weight:700; font-size:14px; }
   .controls { display:flex; gap:8px; margin-top:12px; }
   input[type=text] { flex:1; padding:12px 14px; border:1px solid var(--line); border-radius:10px; font:inherit; }
   button { padding:12px 16px; border-radius:10px; border:1px solid var(--line); background:#fff; font:inherit; cursor:pointer; }
@@ -102,10 +104,10 @@
     <div id="mentorList" style="margin-top:10px"></div>
   </section>
 </main>
-<button id="guideBtn" title="Pregunta lo que no entiendas"><span class="avatar">?</span><span>Pregúntame lo que no entiendas<br><span class="k">qué es un puesto, cómo se llega…</span></span></button>
+<button id="guideBtn" title="Pregunta lo que no entiendas"><span class="avatar">R</span><span>Pregúntame lo que no entiendas<br><span class="k">qué es un puesto, cómo se llega…</span></span></button>
 <div id="guide" aria-label="Guía de carreras">
-  <header><span class="avatar">R</span><div><b>Guía de Routes</b><span class="k">Te explico puestos y caminos</span></div><button id="guideClose" title="Cerrar">✕</button></header>
-  <div id="guideLog"><div class="a">Hola. Si ves un puesto o una sigla que no conoces, pulsa sobre ella o pregúntame aquí. También puedo explicarte por qué alguien pasó por un paso intermedio.</div></div>
+  <header><span class="avatar">R</span><div><b>Tu agente de Routes</b><span class="k">El mismo de la entrevista: pregúntame dudas</span></div><button id="guideClose" title="Cerrar">✕</button></header>
+  <div id="guideLog"><div class="a">Soy el mismo agente con el que hablas en la entrevista, así que ya sé lo que me has contado. Si ves un puesto o una sigla que no conoces, pulsa sobre ella o pregúntame aquí. También puedo explicarte por qué alguien pasó por un paso intermedio.</div></div>
   <div class="sugg" id="guideSugg"></div>
   <form id="guideForm"><input type="text" id="guideText" placeholder="Por ejemplo: ¿qué es un BDR?" maxlength="500" /><button class="primary">Enviar</button></form>
 </div>
@@ -350,7 +352,7 @@ async function ask(q) {
   const ad = document.createElement("div"); ad.className = "a"; ad.textContent = "…"; log.appendChild(ad); ad.scrollIntoView({ block: "nearest" });
   try {
     const routes = shownRoutes.map((it) => ({ destination: it.destination, paths: (it.paths || []).map((p) => ({ steps: p.steps })) }));
-    const r = await post("/api/ask", { question: q, history: guideHistory.slice(-20), intake, routes });
+    const r = await post("/api/ask", { question: q, history: guideHistory.slice(-20), intake, routes, seekerId, sessionId });
     ad.textContent = r.answer;
     guideHistory.push({ role: "user", text: q }, { role: "guide", text: r.answer });
   } catch (e) { ad.textContent = "No he podido responder: " + e.message; }

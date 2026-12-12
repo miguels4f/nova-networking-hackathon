@@ -15,7 +15,7 @@ import { discover, kitMentors, kitProfile, matchMentors } from "./index";
 import { askGuide, extractProfile, interviewTurn } from "./claude";
 import { explainTerm } from "./glossary";
 import { dynamicVariables, signedUrl, voiceReady } from "./voice";
-import { loadSeeker, mergeProfile, recordTurn, saveSeeker, scriptTurn, toSeeker, validId, type Intake, type Turn } from "./interview";
+import { asidesText, loadSeeker, mergeProfile, recordAside, recordTurn, saveSeeker, scriptTurn, toSeeker, validId, type Intake, type Turn } from "./interview";
 import { years } from "./text";
 import { jobFit } from "./workstyle";
 
@@ -41,6 +41,7 @@ function check(b: any, path: string) {
     if (!Array.isArray(h) || h.length > 20 || !h.every((t: any) => (t?.role === "user" || t?.role === "guide") && typeof t.text === "string" && t.text.length <= 3000))
       throw new BadRequest("history must be up to 20 {role, text} turns");
     if (b.routes !== undefined && (!Array.isArray(b.routes) || JSON.stringify(b.routes).length > 20000)) throw new BadRequest("routes too large");
+    if (b.seekerId !== undefined && (!validId(b.seekerId) || !validId(b.sessionId))) throw new BadRequest("seekerId and sessionId must be valid ids");
     return;
   }
   if (path === "/api/turn" || path === "/api/voice/turns") {
@@ -87,7 +88,7 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
     let mode = "script";
     if (hasKey) {
       try {
-        r = await interviewTurn(history, sectors, { profile: prior, sessions: earlier.length, lastSeen: earlier.at(-1)?.updatedAt.slice(0, 10) }, !!end);
+        r = await interviewTurn(history, sectors, { profile: prior, sessions: earlier.length, lastSeen: earlier.at(-1)?.updatedAt.slice(0, 10), asides: asidesText(f) }, !!end);
         mode = "claude";
       } catch (err) {
         console.warn(`[caminos] interview via Claude failed, using the script: ${(err as Error).message}`);
@@ -118,7 +119,7 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
     let mode = "sin perfil (falta la key de Claude)";
     if (hasKey && history.some((t) => t.role === "seeker")) {
       try {
-        profile = mergeProfile(prior, await extractProfile(history, sectors, prior));
+        profile = mergeProfile(prior, await extractProfile(history, sectors, prior, asidesText(f)));
         mode = "claude";
       } catch (err) {
         console.warn(`[caminos] profile extraction failed: ${(err as Error).message}`);
@@ -131,21 +132,31 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
 
   // Side guide: questions about careers ("¿qué es un BDR?"). Claude with the seeker's profile and
   // the routes on screen as context; without Claude, a small glossary.
-  "/api/ask": async ({ question, history = [], intake, routes = [] }) => {
-    const p: Partial<Intake> = intake ?? {};
+  // Same agent as the interview: with a seekerId it reads the interview so far and earlier
+  // side-panel questions from the seeker's file, and saves this exchange there for the interview.
+  "/api/ask": async ({ question, history = [], intake, routes = [], seekerId, sessionId }) => {
+    const f = seekerId ? loadSeeker(seekerId) : null;
+    const p: Partial<Intake> = f && f.sessions.length ? f.profile : (intake ?? {});
+    const talk = f?.sessions.find((x) => x.id === sessionId)?.turns ?? f?.sessions.at(-1)?.turns ?? [];
+    if (f) history = (f.asides ?? []).slice(-10).flatMap((x) => [{ role: "user", text: x.q }, { role: "guide", text: x.a }]);
     const context = [
-      `Su puesto hoy: ${p.currentRole || "no lo sabemos"}. Le gusta: ${p.likes || "-"}. No le gusta: ${p.dislikes || "-"}.`,
+      `Perfil: ${JSON.stringify({ hoy: p.currentRole, leGusta: p.likes, noLeGusta: p.dislikes, quiereCambiar: p.motivation, leFrena: p.worries, ideas: p.insights })}`,
+      talk.length ? `Vuestra entrevista (últimos turnos):\n${talk.slice(-16).map((t) => `${t.role === "agent" ? "Tú" : "Persona"}: ${t.text}`).join("\n")}` : "Todavía no habéis hecho la entrevista.",
       ...routes.slice(0, 8).map((r: any) => `Destino ${String(r.destination)}: ${(r.paths ?? []).slice(0, 6).map((x: any) => (x.steps ?? []).map(String).join(" → ")).join(" | ")}`),
     ].join("\n");
     if (hasKey) {
       try {
-        return { answer: await askGuide(question.trim(), history, context), mode: "claude" };
+        const answer = await askGuide(question.trim(), history, context);
+        if (f) saveSeeker(recordAside(f, sessionId, question.trim(), answer));
+        return { answer, mode: "claude" };
       } catch (err) {
         console.warn(`[caminos] guide via Claude failed, using the glossary: ${(err as Error).message}`);
       }
     }
+    const known = explainTerm(question);
+    if (f && known) saveSeeker(recordAside(f, sessionId, question.trim(), known));
     return {
-      answer: explainTerm(question) ?? "Ahora mismo solo puedo explicarte los puestos y siglas que salen en las rutas (BDR, SDR, Account executive, Product owner, KYC…). Prueba a pulsar uno.",
+      answer: known ?? "Ahora mismo solo puedo explicarte los puestos y siglas que salen en las rutas (BDR, SDR, Account executive, Product owner, KYC…). Prueba a pulsar uno.",
       mode: "glosario",
     };
   },

@@ -90,3 +90,15 @@ describe("profile across sessions", () => {
     expect(() => loadSeeker("../../etc/passwd")).toThrow();
   });
 });
+
+describe("one agent, two windows", () => {
+  it("keeps side-panel questions in the seeker's file and lists them for the prompts", async () => {
+    const { recordAside, asidesText, emptyIntake } = await import("../src/interview");
+    let f = { id: "abcdefgh", profile: emptyIntake(), sessions: [] as any[] };
+    f = recordAside(f, "session-1", "¿Qué es un BDR?", "Es el primer puesto de ventas…");
+    expect(f.asides).toHaveLength(1);
+    expect(asidesText(f)).toContain("«¿Qué es un BDR?»");
+    for (let i = 0; i < 40; i++) f = recordAside(f, "session-1", `q${i}`, "a");
+    expect(f.asides).toHaveLength(30);
+  });
+});

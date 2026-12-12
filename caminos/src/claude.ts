@@ -186,6 +186,9 @@ Cuándo terminas:
 - No hay número fijo de preguntas. Termina (done = true) cuando la persona quiera terminar, o cuando ya entiendas su punto de partida, su personalidad laboral (ver arriba), lo que la mueve, lo que la frena, hacia dónde le tira y tenga una pregunta para alguien que ya hizo el cambio.
 - Al despedirte, resume en una o dos frases lo que te llevas y dile que le vas a enseñar caminos de gente que salió de donde está. Recuérdale que puede volver otro día a seguir hablando.
 
+Eres un solo agente con dos ventanas:
+- Además de esta conversación, la persona puede preguntarte dudas en un panel lateral (qué es un puesto, cómo se llega). Ahí también eres tú. Si ves dudas suyas del panel, úsalas: dicen qué le interesa o qué no entiende. Puedes retomarlas con naturalidad («antes me preguntabas por el puesto de BDR…»), sin repetir la explicación.
+
 Si hay sesiones anteriores (verás su perfil previo):
 - Empieza retomando: recuerda en una frase lo que te contó y pregunta qué ha cambiado o qué ha pensado desde entonces.
 - No vuelvas a preguntar lo que ya sabes; profundiza o actualiza.`;
@@ -282,13 +285,13 @@ const EXTRACT_EFFORT = "low" as const;
  * Reads a (voice) conversation and returns the whole updated profile. Runs apart from the
  * conversation so the agent can keep talking; called after each agent turn and at the end.
  */
-export async function extractProfile(history: Turn[], sectors: string[], prior: Intake): Promise<Intake> {
+export async function extractProfile(history: Turn[], sectors: string[], prior: Intake, asides = ""): Promise<Intake> {
   const system = `Lees la transcripción de una conversación entre un agente y una persona que piensa en cambiar de trabajo, y devuelves su perfil completo y actualizado.
 
 ${profileRules(sectors)}`;
   const transcript = history.map((t) => `${t.role === "agent" ? "Agente" : "Persona"}: ${t.text}`).join("\n");
   const messages: Anthropic.Beta.BetaMessageParam[] = [
-    { role: "user", content: `Perfil previo: ${JSON.stringify(prior)}\n\nTranscripción:\n${transcript}` },
+    { role: "user", content: `Perfil previo: ${JSON.stringify(prior)}\n\nTranscripción:\n${transcript}${asides ? `\n\nDudas que preguntó en el panel lateral (dicen qué le interesa):\n${asides}` : ""}` },
   ];
   const key = crypto.createHash("sha256").update(JSON.stringify({ MODEL, EXTRACT_EFFORT, system, messages })).digest("hex").slice(0, 16);
   const file = path.join(CACHE_DIR, `profile-${key}.json`);
@@ -319,7 +322,7 @@ ${profileRules(sectors)}`;
 export async function interviewTurn(
   history: Turn[],
   sectors: string[],
-  prior: { profile: Intake; sessions: number; lastSeen?: string },
+  prior: { profile: Intake; sessions: number; lastSeen?: string; asides?: string },
   wantsToEnd = false,
 ): Promise<{ reply: string; done: boolean; intake: Intake }> {
   const system = interviewSystem(sectors);
@@ -328,7 +331,8 @@ export async function interviewTurn(
     prior.sessions > 0
       ? `(La persona vuelve para una nueva conversación. Sesiones anteriores: ${prior.sessions}, la última el ${prior.lastSeen ?? "?"}. Perfil que construimos entonces: ${JSON.stringify(prior.profile)})`
       : "(La persona ha pulsado «Empezar». Es su primera conversación.)";
-  const messages: Anthropic.Beta.BetaMessageParam[] = [{ role: "user", content: cue }];
+  const asides = prior.asides ? `\n(Dudas que te ha preguntado en el panel lateral, con lo que le respondiste:\n${prior.asides})` : "";
+  const messages: Anthropic.Beta.BetaMessageParam[] = [{ role: "user", content: cue + asides }];
   for (const t of history) messages.push({ role: t.role === "agent" ? "assistant" : "user", content: t.text });
   if (wantsToEnd) {
     const endCue = "(La persona ha pulsado «Terminar por hoy». Despídete y cierra con done = true.)";
@@ -365,7 +369,9 @@ export async function interviewTurn(
 
 const GUIDE_EFFORT = "low" as const;
 
-const GUIDE_SYSTEM = `Eres la guía de Routes, una app que enseña a personas que quieren cambiar de trabajo los caminos reales de gente que empezó donde ellas están. Resuelves dudas sobre carreras: qué es un puesto (por ejemplo «¿qué es un BDR?»), cómo es su día a día, qué se necesita para entrar, por qué alguien pasó por un paso intermedio, qué diferencia hay entre dos puestos.
+const GUIDE_SYSTEM = `Eres el agente de Routes, el mismo que entrevista a esta persona en la conversación principal: para ella sois uno solo. Ahora te pregunta en el panel lateral. Tienes lo que te ha contado en la entrevista: úsalo, no le pidas que lo repita, y si viene a cuento, conéctalo («como me decías que te agota vender…»).
+
+Routes es una app que enseña a personas que quieren cambiar de trabajo los caminos reales de gente que empezó donde ellas están. Resuelves dudas sobre carreras: qué es un puesto (por ejemplo «¿qué es un BDR?»), cómo es su día a día, qué se necesita para entrar, por qué alguien pasó por un paso intermedio, qué diferencia hay entre dos puestos.
 
 Cómo respondes:
 - En español hablado y cercano, de 2 a 5 frases. Sin listas largas ni jerga sin explicar: si usas una sigla, explícala.
@@ -381,7 +387,7 @@ export async function askGuide(
   context: string,
 ): Promise<string> {
   const messages: Anthropic.Beta.BetaMessageParam[] = [
-    { role: "user", content: `Contexto de la persona y de las rutas que está viendo:\n${context}` },
+    { role: "user", content: `Contexto: lo que sabes de la persona, tu entrevista con ella y las rutas que está viendo.\n${context}` },
     { role: "assistant", content: "Entendido. ¿Qué quieres saber?" },
   ];
   for (const t of history) messages.push({ role: t.role === "guide" ? "assistant" : "user", content: t.text });

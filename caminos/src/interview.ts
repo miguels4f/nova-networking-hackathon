@@ -40,7 +40,27 @@ export type Session = {
 };
 
 /** Everything we keep about one seeker: their sessions and the profile they add up to. */
-export type SeekerFile = { id: string; profile: Intake; sessions: Session[] };
+export type SeekerFile = { id: string; profile: Intake; sessions: Session[]; asides?: Aside[] };
+
+/**
+ * A question asked in the side panel. The side panel and the interview are the same agent: each
+ * sees what was said in the other (the interview prompt gets the asides, the side panel gets the
+ * interview), so the person never has to repeat themselves.
+ */
+export type Aside = { at: string; sessionId: string; q: string; a: string };
+
+export function recordAside(f: SeekerFile, sessionId: string, q: string, a: string): SeekerFile {
+  const asides = [...(f.asides ?? []), { at: new Date().toISOString(), sessionId, q, a }].slice(-30);
+  return { ...f, asides };
+}
+
+/** The side-panel exchanges, as lines for a prompt (most recent last). */
+export function asidesText(f: SeekerFile, max = 10): string {
+  return (f.asides ?? [])
+    .slice(-max)
+    .map((x) => `- Preguntó: «${x.q}». Le respondiste: «${x.a}»`)
+    .join("\n");
+}
 
 export const emptyIntake = (): Intake => ({
   currentRole: "", sector: "", education: "", city: "", likes: "", dislikes: "", motivation: "", worries: "",
