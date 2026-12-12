@@ -24,16 +24,16 @@ Shared instructions for every coding agent (Claude Code, Codex, Cursor) and ever
   3. Nothing published (public repo, deploy, social post) without the whole team agreeing.
 
 ## Stack
-- App: `caminos/`, TypeScript + `node:http` (no framework). Decided Sat 12 Dec, see `docs/DECISIONS.md`.
+- App: `caminos/`, TypeScript + `node:http` (no framework), one page in `caminos/web/index.html`, `tsx` to run, `vitest` to test. Decided Sat 12 Dec, see `docs/DECISIONS.md`. The Next.js starter (removed Fri 11 Dec) is still in git history (commit `b3dedbc`).
 - Data: MySQL 9 on Railway (project `nova-networking`, service `MySQL`, region eu-west Amsterdam, owner Mario), driver `mysql2` with TLS. All app state goes in MySQL, not in files: the app container loses its files on every deploy and restart. Path queries use `WITH RECURSIVE`.
 - Hosting: Railway, same project as MySQL (private network, `DATABASE_URL` from the MySQL service). Auto-deploy on every push to the chosen branch; deploys and logs also through the Railway CLI or its MCP server. The server listens on `0.0.0.0` and the `PORT` env var. Mentor emails go through an HTTP email API (no SMTP; check Railway's plan limits).
-- Sign-in: Google Identity Services; the server checks the ID token and signs its own session token.
+- Sign-in: Google Identity Services (GIS) on the entry screen; the server checks the ID token with Google (`caminos/src/auth.ts`), signs its own session token and uses `g-<Google sub>` as the seeker id. Without `GOOGLE_CLIENT_ID` the entry screen runs a visible demo mode.
 - Nova profiles may be stored in the cloud database (never in the repo, screenshots or posts: red line 2 still holds). The first public deploy needs the whole team's OK (red line 3).
 - Claude API via `@anthropic-ai/sdk`: keep the client and model ids in one module (default `claude-opus-5-5`). Stream long outputs; always check `stop_reason`.
 
 ## Commands
 - `caminos/` (voice intake interview + career stories + mentor match, parts 1-2 of IDEA.md): `cd caminos && npm install && npm run build`; web demo `npm run dev` (http://localhost:5173); CLI `npm run demo -- R034 --destino "Tecnología"`.
-Environment (`.env.local`, never committed; on Railway as service variables): `ANTHROPIC_API_KEY`, `DATABASE_URL` (Railway MySQL: on Railway use the private `MYSQL_URL`; on laptops use the public TCP proxy `tokaido.proxy.rlwy.net:31203` with the same user and password, read with `railway variables --service MySQL` after Mario adds you to the project). Natural voice in `caminos/` (optional): `ELEVENLABS_API_KEY`, then `npm run voice:setup` writes `ELEVENLABS_AGENT_ID`; optional `ELEVENLABS_VOICE_ID`, `ELEVENLABS_LLM`.
+Environment (`.env.local` at the repo root, never committed; on Railway as service variables): `ANTHROPIC_API_KEY`; `GOOGLE_CLIENT_ID` (OAuth web client id; authorised JavaScript origins `http://localhost:5173` and the Railway URL; empty = demo sign-in); `SESSION_SECRET` (keeps users signed in across server restarts); `DATABASE_URL` (Railway MySQL: on Railway use the private `MYSQL_URL`; on laptops use the public TCP proxy `tokaido.proxy.rlwy.net:31203` with the same user and password, read with `railway variables --service MySQL` after Mario adds you to the project). Natural voice in `caminos/` (optional): `ELEVENLABS_API_KEY`, then `npm run voice:setup` writes `ELEVENLABS_AGENT_ID`; optional `ELEVENLABS_VOICE_ID`, `ELEVENLABS_LLM`.
 Railway MCP: `railway` in `.mcp.json` (remote server, OAuth: run `/mcp` and sign in with your Railway account). CLI: `npm i -g @railway/cli`, then `railway login` and `railway link`. Nova has no API key: Nova Recruiter is reached through its MCP with OAuth (see below). Add any new key here when it appears (for example, the email provider for the mentor emails).
 
 ## Layout

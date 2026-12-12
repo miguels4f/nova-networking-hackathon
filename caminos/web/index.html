@@ -65,11 +65,47 @@
   .sugg { display:flex; flex-wrap:wrap; gap:6px; padding:0 14px 8px; } .sugg button { padding:5px 10px; font-size:12.5px; border-radius:999px; }
   #guide form { display:flex; gap:6px; padding:12px 14px; border-top:1px solid var(--line); }
   #guide form input { padding:10px 12px; font-size:14px; }
+
+  /* Entry screen (prototype v1 "Minima"): sign in with Google, or demo mode without a client id. */
+  .entry { --e-line:#e4e3de; --e-muted:#5f5f5a; --e-focus:#2a6df4; --e-error:#b3261e;
+    min-height:100vh; min-height:100dvh; display:flex; align-items:center; justify-content:center; padding:16px; }
+  .entry[hidden], main[hidden] { display:none; }
+  .entry-card { width:100%; max-width:480px; background:#fff; border:1px solid var(--e-line); border-radius:16px;
+    box-shadow:0 1px 2px rgba(0,0,0,.04), 0 8px 32px rgba(0,0,0,.05); padding:32px; display:flex; flex-direction:column; gap:24px; }
+  .entry h1 { font-size:28px; line-height:1.2; font-weight:600; margin:0; letter-spacing:-.01em; }
+  .entry .lead { color:var(--e-muted); margin:0; }
+  .entry .gbtn { display:inline-flex; align-items:center; justify-content:center; gap:12px; height:44px; padding:0 16px; width:100%;
+    background:#fff; color:#3c4043; border:1px solid #dadce0; border-radius:22px; font:500 15px/1 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; cursor:pointer; }
+  .entry .gbtn:hover { background:#f8f9fa; border-color:#d2e3fc; }
+  .entry .gbtn:disabled { opacity:.6; cursor:default; }
+  .entry .gbtn:focus-visible, .who button:focus-visible { outline:3px solid var(--e-focus); outline-offset:2px; }
+  .entry .gbtn svg { width:18px; height:18px; }
+  #gis { display:flex; justify-content:center; min-height:44px; }
+  #gis[hidden], .entry .gbtn[hidden], .entry .demo[hidden] { display:none; }
+  .entry .demo { font-size:13px; color:var(--e-muted); text-align:center; margin:0; }
+  .entry .demo.err { color:var(--e-error); }
+  .who { display:flex; align-items:center; gap:8px; font-size:14px; color:var(--muted); margin:0 0 16px; }
+  .who .dot { width:24px; height:24px; border-radius:50%; background:#eef1fb; color:var(--accent); display:flex; align-items:center; justify-content:center; font-weight:600; font-size:13px; flex:none; }
+  .who button { margin-left:auto; padding:8px 12px; font-size:14px; }
+  @media (max-width: 480px) { .entry-card { padding:24px; } .entry h1 { font-size:24px; } }
 </style>
 </head>
 <body>
-<main>
+<div class="entry" id="entry">
+  <section class="entry-card" aria-labelledby="entryTitle">
+    <h1 id="entryTitle">Encuentra a quien ya hizo tu camino</h1>
+    <p class="lead">Entra con tu cuenta de Google y cuéntanos adónde quieres llegar.</p>
+    <div id="gis" hidden></div>
+    <button class="gbtn" id="demoBtn" type="button" hidden>
+      <svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.5 5.8c4.4-4.1 7.1-10.1 7.1-17.5z"/><path fill="#FBBC05" d="M10.5 28.7A14.5 14.5 0 0 1 9.5 24c0-1.6.3-3.2.8-4.7l-7.9-6.1A24 24 0 0 0 0 24c0 3.9.9 7.5 2.6 10.8l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.5-5.8c-2.1 1.4-4.9 2.3-8.4 2.3-6.3 0-11.6-4.1-13.5-9.8l-7.9 6.1C6.5 42.6 14.6 48 24 48z"/></svg>
+      <span id="demoBtnText">Continuar con Google (demo)</span>
+    </button>
+    <p class="demo" id="entryNote" role="status" hidden></p>
+  </section>
+</div>
+<main hidden>
   <div>
+    <p class="who"><span class="dot" id="avatar" aria-hidden="true"></span><span id="whoText"></span><button type="button" id="signOut">Salir</button></p>
     <h1>Routes</h1>
     <p class="sub">Cuéntale al agente dónde estás, sin prisa. Te enseña los caminos reales de gente que salió de ahí. Puedes volver otro día a seguir hablando.</p>
     <p class="note" id="sessions"></p>
@@ -112,16 +148,23 @@
 <script>
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" })[c]);
-// One id per browser for the demo (a real app would use the seeker's account).
-const seekerId = localStorage.getItem("caminos.seekerId") || crypto.randomUUID();
-localStorage.setItem("caminos.seekerId", seekerId);
+// The seeker id lives in the server's session token (Google account or demo id), not in the page.
+const store = {
+  get: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
+  set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} },
+};
+let auth = null;
+try { auth = JSON.parse(store.get("caminos.auth") || "null"); } catch {}
 let sessionId = crypto.randomUUID();
 let history = [];
 let intake = null, chosen = null;
 
 async function post(url, data) {
-  const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(data) });
+  const headers = { "content-type": "application/json" };
+  if (auth) headers.authorization = "Bearer " + auth.token;
+  const r = await fetch(url, { method: "POST", headers, body: JSON.stringify(data) });
   const j = await r.json().catch(() => ({}));
+  if (r.status === 401 && !url.startsWith("/api/auth/")) { signOut("Tu sesión ha caducado. Vuelve a entrar."); throw new Error("sesión caducada"); }
   if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
   return j;
 }
@@ -189,7 +232,7 @@ let endNow = false;
 async function turn() {
   setBusy(true);
   let r;
-  try { r = await post("/api/turn", { seekerId, sessionId, history, end: endNow }); }
+  try { r = await post("/api/turn", { sessionId, history, end: endNow }); }
   catch (e) { fail(e); setBusy(false); return; }
   history.push({ role: "agent", text: r.reply });
   add("agent", r.reply); speak(r.reply);
@@ -285,7 +328,7 @@ async function syncVoice(end = false) {
     do {
       syncAgain = false;
       try {
-        const r = await post("/api/voice/turns", { seekerId, sessionId, history, end: endPending });
+        const r = await post("/api/voice/turns", { sessionId, history, end: endPending });
         intake = r.intake; showProfile(intake);
       } catch (e) { fail(e); }
     } while (syncAgain);
@@ -299,7 +342,7 @@ async function startVoice() {
   try {
     await navigator.mediaDevices.getUserMedia({ audio: true });
     await loadVoiceLib();
-    const s = await post("/api/voice/start", { seekerId });
+    const s = await post("/api/voice/start", {});
     if (!s.ready) throw new Error("la voz natural no está configurada");
     conv = await ElevenLabsClient.Conversation.startSession({
       signedUrl: s.signedUrl,
@@ -374,19 +417,79 @@ $("again").onclick = () => {
 let voiceOn = false;
 async function loadSeeker() {
   try {
-    const f = await post("/api/seeker", { seekerId });
+    const f = await post("/api/seeker", {});
     const n = f.sessions.filter((s) => s.turns > 1).length;
     voiceOn = !!f.voice; $("voice").hidden = !voiceOn || history.length > 0;
     if (n) { showProfile(f.profile); intake = f.profile; $("start").textContent = "Seguir hablando"; }
     $("sessions").textContent = n ? `Has hablado ${n} ${n === 1 ? "vez" : "veces"} con el agente. Se acuerda de lo que le contaste.` : "";
   } catch (e) { fail(e); }
 }
-loadSeeker();
 $("send").onclick = answer;
 $("text").onkeydown = (e) => { if (e.key === "Enter") answer(); };
 $("mic").onclick = listen;
 $("useClaude").onchange = showMentors;
 if (!SR) $("mode").textContent = "Este navegador no reconoce voz: escribe las respuestas.";
+
+// --- Entry screen: Google Sign In (GIS) when the server has GOOGLE_CLIENT_ID, demo mode otherwise ---
+function enterInterview() {
+  const first = (auth.account.name || auth.account.email || "").split(" ")[0];
+  $("avatar").textContent = auth.account.demo ? "D" : (first[0] || "?").toUpperCase();
+  $("whoText").textContent = auth.account.demo ? "Modo demo · sin cuenta de Google" : `Hola, ${first} · ${auth.account.email}`;
+  $("entry").hidden = true; document.querySelector("main").hidden = false;
+  loadSeeker();
+  $("start").focus();
+}
+async function signIn(url, data) {
+  try {
+    const r = await post(url, data);
+    auth = { token: r.token, account: r.account };
+    store.set("caminos.auth", JSON.stringify(auth));
+    if (r.account.demo) store.set("caminos.demoId", r.account.seekerId);
+    enterInterview();
+  } catch (e) {
+    entryNote("No se ha podido entrar: " + e.message + ". Vuelve a intentarlo.", true);
+    $("demoBtn").disabled = false; $("demoBtnText").textContent = "Continuar con Google (demo)";
+  }
+}
+// Sign out (or an expired session): forget the token and reload to a clean entry screen.
+function signOut(msg) {
+  auth = null; store.set("caminos.auth", null);
+  try { msg ? sessionStorage.setItem("caminos.msg", msg) : sessionStorage.removeItem("caminos.msg"); } catch {}
+  if (window.google?.accounts?.id) google.accounts.id.disableAutoSelect();
+  location.reload();
+}
+function entryNote(text, error = false) {
+  $("entryNote").hidden = false; $("entryNote").textContent = text; $("entryNote").classList.toggle("err", error);
+}
+function demoMode(note) { $("gis").hidden = true; $("demoBtn").hidden = false; entryNote(note); }
+$("demoBtn").onclick = () => {
+  $("demoBtn").disabled = true; $("demoBtnText").textContent = "Entrando…";
+  signIn("/api/auth/demo", { demoId: store.get("caminos.demoId") });
+};
+$("signOut").onclick = () => signOut();
+
+async function startEntry() {
+  if (auth?.token && auth.account) return enterInterview();
+  auth = null; store.set("caminos.auth", null);
+  let msg = null;
+  try { msg = sessionStorage.getItem("caminos.msg"); sessionStorage.removeItem("caminos.msg"); } catch {}
+  let cfg = { googleClientId: "" };
+  try { cfg = await (await fetch("/api/config")).json(); } catch {}
+  if (!cfg.googleClientId) demoMode("Modo demo: no se conecta con Google (falta GOOGLE_CLIENT_ID).");
+  else {
+    $("gis").hidden = false;
+    const s = document.createElement("script");
+    s.src = "https://accounts.google.com/gsi/client"; s.async = true;
+    s.onload = () => {
+      google.accounts.id.initialize({ client_id: cfg.googleClientId, callback: (r) => signIn("/api/auth/google", { credential: r.credential }) });
+      google.accounts.id.renderButton($("gis"), { type: "standard", theme: "outline", size: "large", text: "continue_with", shape: "pill", locale: "es", width: 320 });
+    };
+    s.onerror = () => demoMode("No se ha podido cargar Google. Modo demo.");
+    document.head.appendChild(s);
+  }
+  if (msg) entryNote(msg, true);
+}
+startEntry();
 </script>
 </body>
 </html>

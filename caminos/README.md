@@ -24,6 +24,22 @@ Owner: Miguel. Framework-free TypeScript module; the app imports `caminos/src/in
 
 The reasons are also the seeker's brief and the "why we're writing to you" line of the mentor email.
 
+## Entry screen and sign-in
+
+The page opens on the entry card (prototype v1 "Mínima"). With `GOOGLE_CLIENT_ID` in `.env.local` it shows
+Google's own button (Google Identity Services); the browser sends Google's ID token to `POST /api/auth/google`,
+`src/auth.ts` checks it with Google's tokeninfo endpoint (audience, issuer, expiry, verified email) and the seeker
+id becomes `g-<Google sub>`. Without a client id, or when Google's script does not load, the card shows a demo
+button and says "Modo demo"; the demo id (`demo-<random>`) stays in the browser so a returning demo user keeps
+their sessions. Both return a session token (HMAC, 7 days; secret `SESSION_SECRET` or random per server start),
+and `/api/seeker` and `/api/turn` take the seeker id only from that token. "Salir" signs out.
+
+Google client id: Google Cloud console > APIs & Services > Credentials > Create credentials > OAuth client ID >
+Web application; Authorised JavaScript origins: `http://localhost:5173` and `http://localhost`. Put it in the
+repo root `.env.local` as `GOOGLE_CLIENT_ID=...` and restart `npm run dev`. Open the app at `http://localhost:5173`,
+not `127.0.0.1` (Google checks the origin). The demo button stays available on the server on purpose: it is the
+fallback when Google's script does not load (venue wifi).
+
 ## Intake interview (part 1 of IDEA.md, the step before Caminos)
 
 `npm run dev` serves a one-page demo at http://localhost:5173 (localhost only). The agent talks with
@@ -49,7 +65,7 @@ the seeker by voice (the browser's Web Speech API, es-ES; Chrome, Edge or Safari
 - **Many sessions**: every turn is saved to `data/interviews/<seekerId>.json` (git-ignored: these
   are personal answers). A returning seeker gets their profile back; the next session opens by
   recalling it and asking what changed, and Claude returns the whole revised profile (new answers
-  win). The demo keeps one seeker id per browser (`localStorage`).
+  win). Each seeker is their signed-in account (Google) or, in demo mode, one id per browser.
 - **Without Claude** (no key, or the call fails): a fixed 11-question script (drivers read from likes/dislikes by keywords); on later sessions it
   asks only what is still missing.
 - `toSeeker(intake)` feeds `discover()` (destination in mind and likes first, avoided sectors
