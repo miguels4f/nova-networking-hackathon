@@ -29,6 +29,7 @@ Shared instructions for every coding agent (Claude Code, Codex, Cursor) and ever
 
 ## Commands
 None yet: add install, dev and build commands here with the new app.
+- `pool/` (the mentor pool: every mentor database in one local store, completed with levels B and C, exported as caminos' `Mentor[]`): `cd pool && npm install && npm run build`; synthetic demo data `npm run mock`; load every source `npm run ingest`; counts `npm run status`. Needs Node 22.13+ (`node:sqlite`). Optional `POOL_SECRET` in `.env.local` (opt-out hashing).
 Environment (`.env.local`, never committed): `ANTHROPIC_API_KEY`. Nova has no API key: Nova Recruiter is reached through its MCP with OAuth (see below). Add any new key here when it appears (for example, the email provider for the mentor emails).
 
 ## Layout

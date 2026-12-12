@@ -1,0 +1,133 @@
+# pool: the mentor pool (databases and mentor completion)
+
+Owner: Pablo (Drakit0). Framework-free TypeScript, like `caminos/`. The app imports `pool/src/index.ts`.
+
+## What it does
+
+Every source of mentors (the organisers' kit, Nova Recruiter results, a university alumni export, a
+colegio de ingenieros list, a mentor's own answers) lands in one local SQLite store with its
+provenance. The pool normalises it so matching is cheap, says per person what is missing, completes
+the missing part with the mentor (level B or C below), and hands `caminos` a clean `Mentor[]`.
+
+```
+sources (kit, community exports, saved Nova results)
+  -> import (mapping per source, dedup on hard keys, opt-out check)
+  -> normalise (Claude Haiku, cached per distinct string: area, sector, role family, canonical degree)
+  -> completeness (level per person: ready, B or C, and the missing fields)
+  -> completion (B: confirm page, no AI; C: short conversation with the agent, then extraction)
+  -> poolMentors(): Mentor[] for caminos (only people complete enough to match)
+```
+
+## Levels (who needs what)
+
+| Level | When | What happens | AI call |
+|---|---|---|---|
+| ready | Matching fields complete and the mentor confirmed their answers | Requests go straight to accept or decline (request flow, not this module) | No |
+| B | Matching fields complete, the three onboarding answers missing or unconfirmed | One page: what we already know, plus the three questions as controls, prefilled where a source has them | No |
+| C | A matching field is missing (no current job, no dates, no degree, no city) | A short conversation with the agent, by text or voice, asking only for the missing fields and the three answers; Claude turns it into fields; the mentor confirms the card | Yes |
+
+Matching fields: at least one education entry, every stage with title, area and start month (a past
+stage also needs its end month: caminos would read a missing end as today), at least one current job
+(25 kit people hold two at once), and a city. Outreach also needs an email that is not opted out. A person at level C
+is not in `poolMentors()` until completed: matching never sees invented values.
+
+The three onboarding answers (`docs/IDEA.md`): what they can help with (help types from kit P22,
+minus "Mentoría en mi campo", which all 200 ticked, plus a one-line topic), calls per month (1, 2, 3,
+5, or 0 = paused), and whom they prefer to help (same university, same degree, same origin sector,
+same city, same language, career changers, students and recent graduates, anyone).
+
+## Contract with caminos
+
+`poolMentors()` returns `Mentor[]` exactly as `caminos/src/types.ts` defines it ("The mentor pool
+contract" in `caminos/README.md`). Until caminos is on `main`, `src/contract.ts` holds a copy of
+those types; when it lands, that file becomes a re-export. Mapping:
+
+| Mentor field | From |
+|---|---|
+| `id` | `person.id` |
+| `source` | `kit`, `nova`, or `alumni` for any community (caminos does not read it) |
+| `education` | canonical degrees with university, joined with " + " |
+| `city` | `person.city` |
+| `stages` | stages of the highest-precedence source that has a trajectory (two or more stages): mentor, then Nova, then community, then kit; a source with only a current job is used only when no source has a trajectory; oldest first; `to: null` for the current job |
+| `canHelpWith` | topic, then help types |
+| `inboundPerMonth` | kit P24 bucket |
+| `requestsThisMonth` | not onboarded: open requests from the last 30 days (an unanswered one expires); onboarded: requests in the last 30 days, pending included |
+| `capPerMonth` | not onboarded: 1; onboarded: 2 x calls per month; paused: 0 |
+| `optedOut` | the person or any of their emails is in the opt-out list |
+
+Each stage also carries `sector` (a finer tag than the kit's 15 areas: aerospace, motorsport,
+defence...). Caminos ignores it today; see "Open with Miguel".
+
+Names and contacts never go in `Mentor`: `mentorCard(id)` gives them to the UI and the email sender.
+
+## Rules this module enforces
+
+- Real data stays in `data/` (git-ignored): the store `data/pool/pool.sqlite`, community exports
+  `data/communities/`, saved Nova results `data/nova/`, the Claude cache `data/cache/pool/`.
+- Claude gets titles, descriptions, dates, areas, degrees and company kinds. Never a name, email,
+  phone or company name of a person.
+- Merge two records only on a hard key: the same normalised email or phone, the same source key, or
+  an explicit link column. Name plus university plus year is never enough. A row whose link column
+  points at a person not in the store yet (the kit is missing) waits: it is counted as "link
+  pending" and imported by a later ingest.
+- Titles go to Claude without the employer: the pool removes the stage's own company from the title
+  (also "... en Indra", "... at Indra"). A title or degree that looks like an email or phone is
+  skipped by normalisation (counted as skipped).
+- A mentor's confirmed answers are written as given: an empty help list or topic clears the old value.
+- Opt-out is global: an HMAC of the normalised email (one secret, `POOL_SECRET`), checked at import
+  (the row is skipped), at export (`optedOut`) and before any send. It survives deleting the person.
+- Every source records its legal basis: `synthetic` (kit and mock files), `consent` (the mentor's
+  own answers), `community_agreement` (an export under a data agreement), `legitimate_interest`
+  (Nova, with the Art. 14 notice in the first email).
+
+## Sources
+
+- **Kit** (`src/sources/kit.ts`): `data/kit_hackathon_networking/json`. Synthetic, all 200.
+- **Community exports** (`src/sources/table.ts`): any CSV or JSON array, described by a mapping file
+  in `pool/mappings/<community>.json` (committed, no data): the file path under `data/`, the
+  community (kind, name, provides mentors, seekers or both), the legal basis, and which column holds
+  each field. Excel: save as CSV first.
+- **Nova** (`src/sources/nova.ts`): JSON saved from Nova Recruiter MCP searches run in Claude Code
+  (the MCP needs OAuth, so the app does not call it live). Provisional field names until someone
+  checks the real shape.
+- **Mock files** (`src/mock.ts`, `npm run mock`): seeded, writes synthetic exports into `data/`: a
+  fictional university's alumni (part overlaid on kit people, part new people with only a current
+  job, so level C), a fictional colegio list with no jobs (level C), a few complete mentors for the
+  demo paths (iMAT to FDE, iMAT to consulting, aerospace to motorsport or defence), and an empty
+  `team.csv` for the teammate who plays the accepting mentor. Emails use `example.com`.
+
+## Commands
+
+```bash
+cd pool && npm install
+npm run mock     # synthetic community files into data/
+npm run ingest   # import every source found, normalise (Claude only if ANTHROPIC_API_KEY is set)
+npm run status   # counts by source, level and missing field (no names)
+npm run build    # typecheck + tests (no API key needed)
+npx tsx src/cli.ts mentors 10        # ids, cities and current jobs of the first exported mentors
+npx tsx src/cli.ts optout <email>    # add an address to the opt-out list
+```
+
+Needs Node 22.13 or later (`node:sqlite`). Environment (`.env.local`): `ANTHROPIC_API_KEY`,
+`POOL_SECRET` (any long random string; without it a local one is created in `data/pool/`).
+
+## Teammate file (`data/communities/team.csv`)
+
+The teammate who plays the accepting mentor can give a full trajectory in the `trayectoria` column
+(JSON array of stages, like the alumni file); with only a current job caminos cannot build a story
+for a title or area origin. `area_actual` must be one of the 15 kit areas, spelled with accents
+(for example `Industria y energía`), or the mentor is not matchable until normalisation fills it.
+
+## Open with Miguel (caminos)
+
+- Destinations stay on the kit's 15 broad areas, as caminos does (Pablo, 12 Dec: seekers without a
+  clear interest need broad options). The pool still fills `sector` as extra data; caminos ignores it.
+- caminos only shows a move when the area changes. A seeker who wants to stay in their field (inside
+  "Industria y energía", e.g. aerospace to F1 or defence) or to go up in the same job gets no path
+  today. That needs a change in caminos (Miguel's lane); the pool will tag seniority per stage so a
+  promotion is visible in the data. Today the demo shows the iMAT paths (to FDE: Tecnología 3 of 5;
+  to consulting: Derecho y consultoría 2 of 5; caminos `discover()` on the mock store, 12 Dec).
+- `Mentor.source` lists `kit | nova | alumni`; colegios and companies come as `alumni` until it is
+  widened.
+- The seeker's degree should go through `normalizeEducation()` so "iMAT" meets "Ingeniería
+  Matemática e Inteligencia Artificial".

@@ -1,0 +1,15 @@
+{
+  "community": { "id": "colegio-ejemplo", "kind": "colegio", "name": "Colegio de Ingenieros Ejemplo", "provides": "mentors" },
+  "file": "data/communities/colegio-ejemplo.csv",
+  "format": "csv",
+  "legalBasis": "synthetic",
+  "membershipKind": "colegiado",
+  "columns": {
+    "key": "num_colegiado",
+    "name": "nombre",
+    "email": "email",
+    "degree": "especialidad",
+    "year": "alta"
+  },
+  "constants": { "city": "Madrid", "languages": ["es"] }
+}
