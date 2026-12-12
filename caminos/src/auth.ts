@@ -7,7 +7,7 @@
 import crypto from "node:crypto";
 import { validId } from "./interview";
 
-export type Account = { seekerId: string; name: string; email: string; demo: boolean };
+export type Account = { seekerId: string; name: string; email: string; demo: boolean; givenName?: string };
 export type GoogleClaims = { aud?: string; iss?: string; sub?: string; email?: string; email_verified?: string | boolean; name?: string; given_name?: string; exp?: string | number };
 
 const ISSUERS = ["accounts.google.com", "https://accounts.google.com"];
@@ -23,7 +23,9 @@ export function accountFromClaims(c: GoogleClaims, clientId: string, nowSec = Da
   if (c.email_verified !== true && c.email_verified !== "true") throw new Error("email not verified");
   const seekerId = `g-${c.sub}`;
   if (!validId(seekerId)) throw new Error("token has no account id");
-  return { seekerId, name: c.name || c.given_name || c.email || "", email: c.email || "", demo: false };
+  const account: Account = { seekerId, name: c.name || c.given_name || c.email || "", email: c.email || "", demo: false };
+  if (c.given_name) account.givenName = c.given_name;
+  return account;
 }
 
 /** Asks Google to check an ID token (signature and expiry), then checks the claims. */
@@ -62,4 +64,20 @@ export function readSession(token: unknown, nowMs = Date.now()): string | null {
   if (got.length !== want.length || !crypto.timingSafeEqual(got, want)) return null;
   if (Number(exp) < nowMs / 1000 || !validId(seekerId)) return null;
   return seekerId;
+}
+
+/**
+ * Signature of an intro draft the server wrote (seeker, mentor, subject, text and cited reasons), so /api/request can
+ * tell that the page sends back exactly what /api/draft produced. Same secret as the session; the parts are
+ * length-prefixed, so ["ab", "c"] and ["a", "bc"] sign differently.
+ */
+export function signDraft(parts: string[]): string {
+  return mac(`draft:${parts.map((p) => `${p.length}:${p}`).join("|")}`);
+}
+
+export function checkDraft(parts: string[], sig: unknown): boolean {
+  if (typeof sig !== "string" || !parts.every((p) => typeof p === "string")) return false;
+  const want = Buffer.from(signDraft(parts));
+  const got = Buffer.from(sig);
+  return got.length === want.length && crypto.timingSafeEqual(got, want);
 }

@@ -73,8 +73,8 @@
   .draft { background:#fff; border:1px solid var(--line); border-radius:22px; padding:16px; box-shadow:0 3px 8px #183a7906; }
   .draft .subject { margin:6px 0 10px; font-weight:630; }
   .draft .body { white-space:pre-wrap; font-size:15px; line-height:1.45; margin:0 0 12px; }
-  .draft textarea { width:100%; margin:6px 0 12px; padding:10px 14px; border:1px solid #d5e1fc; border-radius:16px; background:var(--tint); font:inherit; font-size:15px; resize:vertical; }
-  .draft textarea:focus-visible { outline:2px solid var(--blue); outline-offset:1px; }
+  .draft .note { margin:0 0 12px; }
+  .draft button { margin-right:8px; }
   .fit { margin-top:6px; font-size:13px; color:#1e6b34; }
   @media (max-width: 560px) { .rich { margin-left:0; } .top .k { display:none; } }
   .node, .route .mid { cursor:help; }
@@ -368,8 +368,12 @@ async function mentorsFor(chosen) {
   });
 }
 
-// Step 4 of IDEA.md: the agent writes to the mentor in the seeker's name. Here it is only a draft:
-// nothing is sent. The question box is the seeker's own words, carried as is.
+// Step 4 of IDEA.md: the agent writes to the mentor in the seeker's name. The seeker writes nothing: they read the draft
+// and press "Enviar". The server signs the draft (sig) and only sends exactly that. Whatever happens, the agent says the same
+// words and never a count; a decline never reaches this page.
+const SENT_MSG = "Estoy contactando con perfiles. Te aviso en cuanto alguien responda.";
+const CAP_MSG = "Ya tienes 10 charlas con fecha en las últimas dos semanas. En unos días podrás pedir más.";
+const UNAVAILABLE_MSG = "Ahora mismo esta persona no puede recibir solicitudes. Prueba con otra persona del camino.";
 async function draftFor(m, dest) {
   add("seeker", `Quiero hablar con ${m.firstName}.`);
   const wait = add("agent", `Preparo el email para ${m.firstName}…`); wait.classList.add("typing");
@@ -377,20 +381,101 @@ async function draftFor(m, dest) {
   try { d = await post("/api/draft", { intake, destination: dest.destination, bridge: dest.bridge?.title, mentorId: m.id, reasons: m.reasons }); }
   catch (e) { wait.classList.remove("typing"); wait.textContent = "No he podido preparar el email ahora mismo (" + e.message + "). Vuelve a pulsar «Pedirle una charla»."; return; }
   wait.classList.remove("typing");
-  wait.textContent = d.question
-    ? `Este es el email que le escribiría a ${d.to || "esta persona"}. Tu pregunta va tal cual la dijiste; puedes cambiarla aquí.`
-    : `Este es el email que le escribiría a ${d.to || "esta persona"}. Falta tu pregunta: escríbela con tus palabras, le llegará tal cual.`;
+  wait.textContent = `Este es el email que le escribiré a ${d.to || "esta persona"}. Tú no tienes que escribir nada: lo redacto con lo que me contaste.`;
   const card = addRich(`
     <div class="draft">
-      <div class="k">Borrador · no se envía todavía</div>
       <div class="subject"><span class="k">Asunto:</span> ${esc(d.subject)}</div>
       <div class="body">${esc(d.top)}</div>
-      <label class="k" for="q-${m.id}">Su pregunta para ti, tal cual la escribió:</label>
-      <textarea id="q-${m.id}" rows="3" maxlength="500" placeholder="¿Qué te gustaría preguntarle?">${esc(d.question)}</textarea>
+      <ul class="reasons">${(d.cited || []).map((c) => `<li>${esc(c.text)}</li>`).join("")}</ul>
       <div class="body">${esc(d.bottom)}</div>
-      <button type="button" class="primary" disabled title="En esta demo no se envía nada">Enviar (aún no disponible)</button>
+      <p class="note">Al enviarlo añado los enlaces para aceptar o rechazar y para darse de baja.</p>
+      <button type="button" class="primary send-req">Enviar</button>
     </div>`);
-  card.querySelector("textarea").oninput = (e) => { intake.question = e.target.value; };
+  const btn = card.querySelector(".send-req");
+  btn.onclick = async () => {
+    btn.disabled = true;
+    let r;
+    try { r = await post("/api/request", { mentorId: m.id, subject: d.subject, top: d.top, bottom: d.bottom, cited: d.cited, sig: d.sig }); }
+    catch (e) { btn.disabled = false; add("agent", "No he podido enviar el email (" + e.message + "). Vuelve a pulsar «Enviar»."); return; }
+    if (r.ok || r.reason === "already_asked") { btn.textContent = "Enviado"; add("agent", SENT_MSG); }
+    else if (r.reason === "seeker_cap") { btn.disabled = false; add("agent", CAP_MSG); }
+    else { btn.textContent = "No disponible"; add("agent", UNAVAILABLE_MSG); }
+  };
+}
+
+// Updates: the agent tells the seeker only when someone accepts. The server returns only accepted requests; each one is shown once.
+const whenText = (iso) => new Intl.DateTimeFormat("es-ES", { timeZone: "Europe/Madrid", weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(iso));
+const shownUpdates = new Set(); // "a:<id>" accepted announced, "p:<id>" proposal card shown, "s:<id>" scheduled shown
+let updatesBusy = false, updatesTimer = null;
+function addAgentHtml(html) {
+  const d = document.createElement("div");
+  d.className = "msg agent"; d.innerHTML = html;
+  $("chat").appendChild(d); d.scrollIntoView({ block: "nearest" });
+  return d;
+}
+const meetingLinkHtml = (url) => url ? ` <a href="${esc(url)}" target="_blank" rel="noopener">Abrir la charla</a>` : "";
+async function checkUpdates() {
+  if (!auth?.token || updatesBusy) return;
+  updatesBusy = true;
+  try {
+    const list = await post("/api/updates", {});
+    for (const u of list) showUpdate(u);
+  } catch {} finally { updatesBusy = false; } // a failed poll is silent: the next one tries again
+}
+function showUpdate(u) {
+  const name = u.mentorFirstName || "Una persona";
+  if (u.scheduledFor) {
+    if (shownUpdates.has("s:" + u.requestId)) return;
+    shownUpdates.add("s:" + u.requestId); shownUpdates.add("a:" + u.requestId); shownUpdates.add("p:" + u.requestId);
+    addAgentHtml(`Tu charla con ${esc(u.mentorFirstName || "esta persona")}: ${esc(whenText(u.scheduledFor))}.${meetingLinkHtml(u.meetingUrl)}`);
+    return;
+  }
+  const slots = Array.isArray(u.slots) ? u.slots : [];
+  if (!slots.length || shownUpdates.has("p:" + u.requestId)) return;
+  shownUpdates.add("p:" + u.requestId);
+  if (!shownUpdates.has("a:" + u.requestId)) { shownUpdates.add("a:" + u.requestId); add("agent", `¡${name} ha aceptado hablar contigo!`); }
+  let i = 0;
+  const card = addRich(`
+    <div class="draft">
+      <div class="subject">Te propone: <span class="when"></span></div>
+      <p class="note">Al aprobar, compartimos tu nombre y tu email con esta persona.</p>
+      <button type="button" class="primary approve">Aprobar</button>
+      ${slots.length > 1 ? '<button type="button" class="other">Otra hora</button>' : ""}
+    </div>`);
+  const paint = () => { card.querySelector(".when").textContent = whenText(slots[i]); };
+  paint();
+  const buttons = card.querySelectorAll("button");
+  const lock = (on) => buttons.forEach((x) => { x.disabled = on; });
+  const other = card.querySelector(".other");
+  if (other) other.onclick = () => { i = (i + 1) % slots.length; paint(); };
+  card.querySelector(".approve").onclick = async () => {
+    lock(true);
+    let r;
+    try { r = await post("/api/schedule", { requestId: u.requestId, when: slots[i] }); }
+    catch { lock(false); add("agent", "No he podido reservar la charla ahora mismo. Inténtalo de nuevo en un momento."); return; }
+    if (r.ok) {
+      shownUpdates.add("s:" + u.requestId);
+      card.querySelector(".draft").innerHTML = `<div class="body">Hecho: la charla está reservada. Os llegará un email con la hora y el enlace. La charla será aquí, en Routes.${meetingLinkHtml(r.meetingUrl)}</div>`;
+    } else if (r.reason === "bad_slot") {
+      shownUpdates.delete("p:" + u.requestId); // checkUpdates shows a fresh card with the slots that are left
+      card.querySelector(".draft").innerHTML = `<div class="body">Esa hora ya no vale; elige otra.</div>`;
+      add("agent", "Esa hora ya no vale; elige otra.");
+      checkUpdates();
+    } else if (r.reason === "not_found" || r.reason === "unavailable") {
+      // The talk is gone (the person stepped back, or it is not ours): no buttons, no retry.
+      card.querySelector(".draft").innerHTML = `<div class="body">Esta charla ya no está disponible.</div>`;
+    } else if (r.reason === "already_scheduled") {
+      // Another tab or an earlier click already booked it: the refreshed updates show the scheduled message. No retry.
+      card.querySelector(".draft").innerHTML = `<div class="body">Esta charla ya está reservada.</div>`;
+      checkUpdates();
+    } else if (r.reason === "seeker_cap") { lock(false); add("agent", CAP_MSG); }
+    else { lock(false); add("agent", "No he podido reservar la charla ahora mismo. Inténtalo de nuevo en un momento."); }
+  };
+}
+function startUpdates() {
+  checkUpdates();
+  if (updatesTimer) return;
+  updatesTimer = setInterval(() => { if (document.visibilityState === "visible") checkUpdates(); }, 15000);
 }
 
 // Natural voice: ElevenLabs Agents runs the call (listening, turn-taking, interruptions, voice);
@@ -521,6 +606,7 @@ function enterInterview() {
   $("whoText").textContent = auth.account.demo ? "Modo demo · sin cuenta de Google" : `${first} · ${auth.account.email}`;
   $("entry").hidden = true; document.querySelector("main").hidden = false;
   loadSeeker();
+  startUpdates();
   $("start").focus();
 }
 async function signIn(url, data) {

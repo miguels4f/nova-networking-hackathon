@@ -9,7 +9,16 @@
 //   POST /api/turn     { seekerId, sessionId, history, end? }    -> next line + revised profile (saved)
 //   POST /api/caminos  { intake: Intake }                         -> destinations (itineraries)
 //   POST /api/mentors  { intake, destination, bridge?, claude? }  -> mentors with grounded reasons
-//   POST /api/draft    { intake, destination, bridge?, mentorId, reasons? } -> intro email draft (nothing is sent)
+//   POST /api/draft    { destination, bridge?, mentorId } -> { to, subject, top, bottom, by, cited, sig }: the intro
+//                      email the agent writes (the seeker writes nothing); nothing is sent. sig signs what the server wrote.
+//   POST /api/request  { mentorId, subject, top, bottom, cited, sig } -> { ok: true } | { ok: false, reason: already_asked | seeker_cap | unavailable }
+//                      records the request and emails the mentor (400 if the draft was changed); the seeker sees the same on any mail outcome;
+//                      { ok: true } with nothing recorded for a kit mentor or without DATABASE_URL (a dry run)
+//   POST /api/updates  {}                                         -> [{ requestId, mentorFirstName, slots, proposal, scheduledFor, meetingUrl }]
+//                      only requests a mentor accepted (a decline or a pending request never shows); [] without DATABASE_URL
+//   POST /api/schedule { requestId, when }                        -> { ok: true, scheduledFor, meetingUrl } | { ok: false, reason: ScheduleError code }
+//                      the seeker approves one offered slot; each side gets its own email with the date and the link
+//   GET  /mentor/..., /reunion/<token>                            -> mentor pages and the meeting page (pool/, need DATABASE_URL)
 //   POST /api/ask      { question, history?, intake?, routes? }  -> side guide answer about careers
 //   POST /api/voice/start { seekerId }                           -> signed URL for an ElevenLabs voice call
 //   POST /api/voice/turns { seekerId, sessionId, history, end? } -> transcript saved + profile extracted
@@ -17,11 +26,13 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { discover, kitMentors, kitProfile, matchMentors, scoreMentor } from "./index";
-import { appMentors, displayName, handleMentor, warmMentors } from "../../pool/src/index";
-import { composeIntro, groundedReasons, introPayload, templateWhy } from "./intro";
+import { discover, kitMentors, kitProfile, matchMentors } from "./index";
+import { appMentors, displayName, handleMeeting, handleMentor, sharedDb, warmMentors } from "../../pool/src/index";
+import { buildDraft } from "./draft";
+import { BadRequest, loggable } from "./errors";
 import { askGuide, draftIntroWhy, extractProfile, interviewTurn } from "./claude";
-import { demoAccount, issueSession, readSession, verifyGoogleToken } from "./auth";
+import { checkDraft, demoAccount, issueSession, readSession, signDraft, verifyGoogleToken } from "./auth";
+import { approveSchedule, introDryRun, requestIntro, seekerUpdatesView } from "./outreach";
 import { explainTerm } from "./glossary";
 import { dynamicVariables, signedUrl, voiceReady } from "./voice";
 import { asidesText, mergeProfile, recordAside, recordTurn, scriptTurn, toSeeker, validId, type Intake, type Turn } from "./interview";
@@ -59,15 +70,30 @@ const sectors = [...new Set(kit.flatMap((m) => m.stages.map((s) => s.area)))].fi
 const googleClientId = process.env.GOOGLE_CLIENT_ID ?? "";
 const hasKey = !!(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN);
 
-class BadRequest extends Error {}
+// Routes that read or write the signed-in seeker's own data: the id comes from the session token.
+const SEEKER_ROUTES = ["/api/seeker", "/api/turn", "/api/voice/start", "/api/voice/turns"];
+
 class Unauthorized extends Error {}
 
 function check(b: any, path: string) {
   if (path.startsWith("/api/auth/")) return; // the auth module checks its own input
-  if (["/api/seeker", "/api/turn", "/api/voice/start", "/api/voice/turns"].includes(path)) {
+  if (SEEKER_ROUTES.includes(path) || path === "/api/draft" || path === "/api/request" || path === "/api/updates" || path === "/api/schedule") {
     if (!validId(b?.seekerId)) throw new BadRequest("seekerId is required");
   }
-  if (path === "/api/seeker" || path === "/api/voice/start") return;
+  if (path === "/api/seeker" || path === "/api/voice/start" || path === "/api/updates") return;
+  if (path === "/api/request") {
+    const text = (v: unknown, max: number) => typeof v === "string" && v.length > 0 && v.length <= max;
+    const cited = b.cited;
+    if (!text(b.mentorId, 191) || !text(b.subject, 200) || !text(b.top, 5000) || !text(b.bottom, 5000) || !text(b.sig, 200)) throw new BadRequest("mentorId, subject, top, bottom and sig are required text");
+    if (!Array.isArray(cited) || cited.length > 3 || !cited.every((c: any) => c && typeof c === "object" && text(c.text, 1000) && text(c.field, 100) && typeof c.value === "string" && c.value.length <= 3000))
+      throw new BadRequest("cited must be up to 3 {text, field, value} reasons");
+    return;
+  }
+  if (path === "/api/schedule") {
+    if (typeof b.requestId !== "string" || !b.requestId || b.requestId.length > 191) throw new BadRequest("requestId is required");
+    if (typeof b.when !== "string" || !b.when || b.when.length > 40) throw new BadRequest("when is required");
+    return;
+  }
   if (path === "/api/ask") {
     if (typeof b?.question !== "string" || !b.question.trim() || b.question.length > 500) throw new BadRequest("question (1-500 chars) is required");
     const h = b.history ?? [];
@@ -84,11 +110,12 @@ function check(b: any, path: string) {
     if (!Array.isArray(h) || h.length > max || !h.every((t: any) => (t?.role === "agent" || t?.role === "seeker") && typeof t.text === "string" && t.text.length <= 2000))
       throw new BadRequest(`history must be a list of up to ${max} {role, text} turns`);
   } else {
-    if (!b?.intake || typeof b.intake !== "object") throw new BadRequest("intake is required");
+    // /api/draft reads the profile from the seeker's stored file: it takes no intake from the page.
+    if (path !== "/api/draft" && (!b?.intake || typeof b.intake !== "object")) throw new BadRequest("intake is required");
     if ((path === "/api/mentors" || path === "/api/draft") && typeof b.destination !== "string") throw new BadRequest("destination is required");
     // Whether the mentor exists is checked by the route, against the pool or the kit (async).
     if (path === "/api/draft" && (typeof b.mentorId !== "string" || !b.mentorId || b.mentorId.length > 191)) throw new BadRequest("mentorId is required");
-    if (path === "/api/mentors" || path === "/api/draft") {
+    if (path === "/api/mentors") {
       const i = b.intake;
       const strings = ["currentRole", "sector", "education", "city", "likes", "dislikes", "motivation", "worries", "constraints", "destinationHint", "question"];
       if (strings.some((k) => i[k] !== undefined && typeof i[k] !== "string")) throw new BadRequest("intake fields must be text");
@@ -120,13 +147,24 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
     let account;
     try { account = await verifyGoogleToken(credential, googleClientId); }
     catch (err) { throw new Unauthorized((err as Error).message); }
-    return { token: issueSession(account.seekerId), account };
+    const { givenName, ...shown } = account;
+    // The address and first name are kept in the seeker's file, only to email them the call's date (best effort: sign-in never waits on it).
+    const firstName = givenName || account.name.trim().split(/\s+/)[0] || "";
+    if (account.email) {
+      try {
+        const f = await getSeeker(account.seekerId);
+        if (f.contact?.email !== account.email || f.contact.firstName !== firstName) await putSeeker({ ...f, contact: { email: account.email, firstName } });
+      } catch (err) {
+        console.warn(`[caminos] could not store the seeker's contact: ${(err as { code?: string }).code ?? "error"}`);
+      }
+    }
+    return { token: issueSession(account.seekerId), account: shown };
   },
   "/api/auth/demo": async ({ demoId }) => {
     // With Google sign-in configured, demo accounts would let anyone mint a session and spend credits.
     if (googleClientId && process.env.ALLOW_DEMO !== "1") throw new Unauthorized("demo sign-in is off");
     const account = demoAccount(demoId);
-    return { token: issueSession(account.seekerId), account };
+    return { token: issueSession(account.seekerId), account }; // a demo account stores no contact
   },
 
   // Earlier sessions and the profile they built, so the page can greet a returning seeker.
@@ -271,24 +309,40 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
     })));
   },
 
-  // Intro email to one mentor, as a draft in the chat. The seeker's question goes in verbatim.
-  "/api/draft": async ({ intake, destination, bridge, mentorId, reasons }) => {
-    const seeker = toSeeker(intake);
-    const mentor = (await mentorPool()).find((m) => m.id === mentorId);
-    if (!mentor) throw new BadRequest("this mentor is no longer available");
-    const match = scoreMentor(seeker, mentor, { destination, bridge });
-    if (!match) throw new BadRequest("this mentor does not match this destination");
-    const who = { role: intake.currentRole || seeker.origin.title || seeker.origin.area || "alguien que quiere cambiar", city: intake.city || undefined, destination };
-    const why = groundedReasons(mentor, reasons, match.reasons);
-    let text = templateWhy(match, destination, who.role);
-    let by: "claude" | "template" = "template";
-    if (hasKey) {
-      try { text = await draftIntroWhy(introPayload({ ...who, motivation: String(intake.motivation ?? "") }, mentor, match, why)); by = "claude"; }
-      catch (err) { console.warn(`[caminos] intro draft via Claude failed, using the template: ${(err as Error).message}`); }
-    }
-    // The greeting carries only a name the seeker may see (kit or a mentor who signed up); otherwise none.
-    const shown = await firstNameOf(mentorId);
-    return composeIntro(shown === NEUTRAL_NAME ? "" : shown, who, text, String(intake.question ?? ""), by);
+  // Intro email to one mentor, as a draft in the chat. The seeker writes nothing: the agent writes it from the seeker's
+  // stored interview and the chosen path (never from what the page sends), see draft.ts. Nothing is sent here; sig lets
+  // /api/request check that the page returns exactly this draft.
+  "/api/draft": async ({ seekerId, destination, bridge, mentorId }) => {
+    const d = await buildDraft(
+      { seekerId, destination, bridge, mentorId },
+      {
+        getSeeker,
+        mentors: mentorPool,
+        // The greeting carries only a name the seeker may see (kit or a mentor who signed up); otherwise none.
+        shownName: async (id) => { const n = await firstNameOf(id); return n === NEUTRAL_NAME ? "" : n; },
+        claude: hasKey ? draftIntroWhy : null,
+        log: console.warn,
+      },
+    );
+    return { ...d, sig: signDraft([seekerId, mentorId, d.subject, d.top, d.bottom, JSON.stringify(d.cited)]) };
+  },
+
+  // The seeker pressed "Enviar": record the request and email the mentor. The answer is the same whether the mail went or not.
+  "/api/request": async ({ seekerId, mentorId, subject, top, bottom, cited, sig }) => {
+    if (!checkDraft([seekerId, mentorId, subject, top, bottom, JSON.stringify(cited)], sig)) throw new BadRequest("the draft changed, ask for it again");
+    // Nothing to record (no database, or a kit mentor): the demo must not dead-end on it, so it answers ok like a request that went.
+    if (introDryRun({ mentorId, hasDatabase: !!process.env.DATABASE_URL, kitIds })) return { ok: true };
+    return requestIntro(await sharedDb(), { seekerId, mentorId, subject, top, bottom, cited });
+  },
+
+  // What the seeker may hear: the mentors who accepted, with the slots they offered. Nothing about the rest.
+  "/api/updates": async ({ seekerId }) => (process.env.DATABASE_URL ? seekerUpdatesView(await sharedDb(), seekerId) : []),
+
+  // The seeker approves one of the offered slots: each side gets its own email with the date and the link to the meeting page.
+  "/api/schedule": async ({ seekerId, requestId, when }) => {
+    if (!process.env.DATABASE_URL) return { ok: false, reason: "unavailable" };
+    const seekerContact = (await getSeeker(seekerId)).contact;
+    return approveSchedule(await sharedDb(), { seekerId, requestId, when, seekerContact });
   },
 };
 
@@ -296,6 +350,7 @@ http
   .createServer(async (req, res) => {
     try {
       if (await handleMentor(req, res)) return; // the mentor pages, /mentor/... (pool/)
+      if (await handleMeeting(req, res)) return; // the meeting page, /reunion/<token> (pool/)
       if (req.method === "GET" && (req.url === "/" || req.url === "/index.html")) {
         return send(res, 200, fs.readFileSync(path.resolve(here, "../web/index.html"), "utf8"), "text/html; charset=utf-8");
       }
@@ -324,7 +379,7 @@ http
       if (!req.url!.startsWith("/api/auth/")) {
         const seekerId = readSession(req.headers.authorization?.replace(/^Bearer /, ""));
         if (!seekerId) throw new Unauthorized("sign in first");
-        const seekerRoutes = ["/api/seeker", "/api/turn", "/api/voice/start", "/api/voice/turns"];
+        const seekerRoutes = [...SEEKER_ROUTES, "/api/draft", "/api/request", "/api/updates", "/api/schedule"];
         // The side guide shares the interview's context only when the page asks for it (it sends a sessionId).
         if (seekerRoutes.includes(req.url!) || (req.url === "/api/ask" && b.sessionId !== undefined)) b.seekerId = seekerId;
         else delete b.seekerId;
@@ -334,7 +389,7 @@ http
     } catch (err) {
       if (err instanceof Unauthorized) return send(res, 401, { error: (err as Error).message });
       if (err instanceof BadRequest || err instanceof SyntaxError) return send(res, 400, { error: (err as Error).message });
-      console.error(err);
+      console.error(loggable(err)); // a database error is reduced to its code: its SQL and message can hold names and addresses
       return send(res, 500, { error: "server error" });
     }
   })

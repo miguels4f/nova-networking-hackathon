@@ -32,13 +32,12 @@ describe("mentor signals from the kit's own words", () => {
 });
 
 describe("intro email draft", () => {
-  it("carries the seeker's question exactly as written and presents itself as an agent", () => {
-    const q = "  ¿Cómo explicaste en la entrevista que venías de banca?  ";
-    const d = composeIntro("Lucía", { role: "gestora de banca", city: "Madrid", destination: "Tecnología" }, templateWhy(match, "Tecnología", "Gestora de banca"), q, "template");
-    expect(d.question).toBe(q.trim());
+  it("presents itself as an agent, greets by name and has no question of the seeker's", () => {
+    const d = composeIntro("Lucía", { role: "gestora de banca", city: "Madrid", destination: "Tecnología" }, templateWhy(match, "Tecnología", "Gestora de banca"), "template");
+    expect(d).not.toHaveProperty("question");
     expect(d.top).toMatch(/Soy el agente de Routes/);
     expect(d.top).toContain("Hola, Lucía");
-    expect(d.top + d.bottom).not.toContain(q.trim()); // the question lives only in its own field
+    expect(composeIntro("", { role: "gestora", destination: "Tecnología" }, templateWhy(match, "Tecnología", "Gestora"), "template").top).toMatch(/^Hola:/);
   });
 
   it("builds the template from the mentor's path", () => {

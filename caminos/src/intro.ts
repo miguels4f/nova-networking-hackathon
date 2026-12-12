@@ -3,14 +3,13 @@ import { reasonIsGrounded } from "./match";
 import { years } from "./text";
 
 // The intro email the agent writes to a mentor on the seeker's behalf (docs/IDEA.md, step 4):
-// it presents itself as an agent, says why it writes and what the two have in common, and carries
-// the seeker's question exactly as they wrote it. In this MVP nothing is sent: the page shows a draft.
+// it presents itself as an agent and says why it writes and what the two have in common. The seeker
+// writes nothing. The page shows the draft and /api/request sends it once the seeker presses "Enviar".
 
 export type IntroDraft = {
   to: string; // mentor's first name (invented, from the synthetic kit)
   subject: string;
   top: string; // greeting, who we are, why you
-  question: string; // the seeker's own words, never rewritten; "" if they have none yet
   bottom: string; // the ask and the no-pressure way out
   by: "claude" | "template";
 };
@@ -61,7 +60,7 @@ export function templateWhy(match: Match, destination: string, seekerRole: strin
 
 const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
-export function composeIntro(to: string, seeker: IntroSeeker, why: { subject: string; why: string }, question: string, by: IntroDraft["by"]): IntroDraft {
+export function composeIntro(to: string, seeker: IntroSeeker, why: { subject: string; why: string }, by: IntroDraft["by"]): IntroDraft {
   const who = `una persona que hoy es ${lower(seeker.role)}${seeker.city ? `, en ${seeker.city}` : ""}`;
   return {
     to,
@@ -71,7 +70,6 @@ export function composeIntro(to: string, seeker: IntroSeeker, why: { subject: st
       `Soy el agente de Routes, un asistente con IA que pone en contacto a quien quiere cambiar de trabajo con quien ya hizo ese camino. ` +
       `Te escribo en nombre de ${who}, que quiere llegar a ${lower(seeker.destination)}.\n\n` +
       why.why.trim(),
-    question: question.trim(),
     bottom:
       `¿Te apetece una charla de 20 minutos? Si aceptas, os pongo en contacto y buscamos un hueco que te venga bien. ` +
       `Si ahora no puedes, no pasa nada: esta persona no recibe ningún rechazo y no te volveré a escribir por esta solicitud.\n\n` +

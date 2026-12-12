@@ -39,8 +39,9 @@ export type Session = {
   priorProfile: Intake; // the profile when this session started
 };
 
-/** Everything we keep about one seeker: their sessions and the profile they add up to. */
-export type SeekerFile = { id: string; profile: Intake; sessions: Session[]; asides?: Aside[] };
+/** Everything we keep about one seeker: their sessions and the profile they add up to. `contact` is the Google account's address and first name,
+ *  kept only to send the seeker the email with the call's date; it never goes to Claude. */
+export type SeekerFile = { id: string; profile: Intake; sessions: Session[]; asides?: Aside[]; contact?: { email: string; firstName: string } };
 
 /**
  * A question asked in the side panel. The side panel and the interview are the same agent: each
