@@ -6,15 +6,31 @@ import { years } from "./text";
 // it presents itself as an agent and says why it writes and what the two have in common. The seeker
 // writes nothing. The page shows the draft and /api/request sends it once the seeker presses "Enviar".
 
+/** Who is asking, as the mentor sees them in the mail and the seeker sees them in the chat preview. */
+export type IntroCard = {
+  firstName: string | null; // the seeker's Google first name; null without one (demo accounts)
+  picture: string | null; // Google profile picture URL (https, *.googleusercontent.com) or null
+  line: string; // "<role> · <city>", whatever is known
+  studies: string | null;
+  destination: string;
+};
+
 export type IntroDraft = {
   to: string; // mentor's first name (invented, from the synthetic kit)
   subject: string;
-  top: string; // greeting, who we are, why you
-  bottom: string; // the ask and the no-pressure way out
+  intro: string; // one sentence: who writes and who wants to talk
+  why: string; // why you: the mentor's path against the seeker's
+  ask: string; // the 20 minutes and the no-pressure way out
+  seeker: IntroCard;
   by: "claude" | "template";
 };
 
 export type IntroSeeker = { role: string; city?: string; destination: string };
+/** What the draft shows of the seeker. Only IntroSeeker's fields can reach introPayload: a name or picture never goes to Claude. */
+export type IntroPerson = IntroSeeker & { firstName?: string | null; picture?: string | null; studies?: string | null };
+
+export const SUBJECT_MAX = 200;
+const ASK = "¿Le dedicas 20 minutos? Si aceptas, os pongo en contacto y buscamos un hueco; si no, no pasa nada y no recibirá ningún rechazo.";
 
 /** What goes to Claude for the "why you" paragraph: no names, only what the intro needs. */
 // Of the interview, only the motivation goes: worries and limits (family, money, health) stay out of the email.
@@ -60,20 +76,21 @@ export function templateWhy(match: Match, destination: string, seekerRole: strin
 
 const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
-export function composeIntro(to: string, seeker: IntroSeeker, why: { subject: string; why: string }, by: IntroDraft["by"]): IntroDraft {
-  const who = `una persona que hoy es ${lower(seeker.role)}${seeker.city ? `, en ${seeker.city}` : ""}`;
+export function composeIntro(to: string, seeker: IntroPerson, why: { subject: string; why: string }, by: IntroDraft["by"]): IntroDraft {
+  const name = seeker.firstName || null;
   return {
     to,
-    subject: why.subject,
-    top:
-      `${to ? `Hola, ${to}:` : "Hola:"}\n\n` +
-      `Soy el agente de Routes, un asistente con IA que pone en contacto a quien quiere cambiar de trabajo con quien ya hizo ese camino. ` +
-      `Te escribo en nombre de ${who}, que quiere llegar a ${lower(seeker.destination)}.\n\n` +
-      why.why.trim(),
-    bottom:
-      `¿Te apetece una charla de 20 minutos? Si aceptas, os pongo en contacto y buscamos un hueco que te venga bien. ` +
-      `Si ahora no puedes, no pasa nada: esta persona no recibe ningún rechazo y no te volveré a escribir por esta solicitud.\n\n` +
-      `Un saludo,\nEl agente de Routes`,
+    subject: (name ? `${name}, de ${lower(seeker.role)} a ${lower(seeker.destination)}: ¿20 minutos?` : why.subject).slice(0, SUBJECT_MAX),
+    intro: `Soy el agente de Routes, un asistente con IA. ${name ? `${name} quiere` : "Una persona quiere"} hablar contigo.`,
+    why: why.why.trim(),
+    ask: ASK,
+    seeker: {
+      firstName: name,
+      picture: seeker.picture || null,
+      line: [seeker.role, seeker.city].filter(Boolean).join(" · "),
+      studies: seeker.studies || null,
+      destination: seeker.destination,
+    },
     by,
   };
 }

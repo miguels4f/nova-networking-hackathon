@@ -9,6 +9,7 @@ import {
   RequestRefused, ScheduleError, logEvent, meetingLink, mentorContact, mentorLink, recordRequest, requestLink, scheduleRequest, seekerUpdates, stopLink, type MentorContact,
 } from "../../pool/src/index";
 import { sendMail } from "./mail";
+import type { IntroCard } from "./intro";
 import { introEmail, scheduleEmail, type Rendered } from "./mailText";
 
 export type OutreachDeps = {
@@ -28,7 +29,7 @@ const real: OutreachDeps = { recordRequest, mentorContact, requestLink, mentorLi
 const withDeps = (d: Partial<OutreachDeps>): OutreachDeps => ({ ...real, ...d });
 
 export type Cited = { text: string; field: string; value: string };
-export type IntroRequest = { seekerId: string; mentorId: string; subject: string; top: string; bottom: string; cited: Cited[] };
+export type IntroRequest = { seekerId: string; mentorId: string; subject: string; intro: string; why: string; ask: string; seeker: IntroCard; cited: Cited[] };
 export type IntroResult = { ok: true } | { ok: false; reason: "already_asked" | "seeker_cap" | "unavailable" };
 
 // An unknown, opted-out or full mentor all look the same to the seeker: this person cannot receive a request now.
@@ -74,8 +75,10 @@ async function sendIntro(d: OutreachDeps, db: Db, a: IntroRequest, requestId: st
   const r = introEmail({
     mentorFirstName: c.firstName,
     subject: a.subject,
-    top: a.top,
-    bottom: a.bottom,
+    intro: a.intro,
+    why: a.why,
+    ask: a.ask,
+    seeker: a.seeker,
     cited: a.cited,
     acceptUrl: await d.requestLink(db, requestId, "accept"),
     declineUrl: await d.requestLink(db, requestId, "decline"),
@@ -104,7 +107,7 @@ export async function requestIntro(db: Db, a: IntroRequest, deps: Partial<Outrea
   const d = withDeps(deps);
   let requestId: string;
   try {
-    requestId = await d.recordRequest(db, { seekerId: a.seekerId, mentorId: a.mentorId, message: [a.subject, a.top, a.bottom].join("\n\n"), cited: a.cited });
+    requestId = await d.recordRequest(db, { seekerId: a.seekerId, mentorId: a.mentorId, message: [a.subject, a.intro, a.why, a.ask].join("\n\n"), cited: a.cited });
   } catch (err) {
     if (err instanceof RequestRefused) return { ok: false, reason: REFUSAL[err.reason] };
     throw err;
@@ -166,7 +169,7 @@ export type ScheduleResult =
  */
 export async function approveSchedule(
   db: Db,
-  a: { seekerId: string; requestId: string; when: string; seekerContact?: { email: string; firstName: string } | null },
+  a: { seekerId: string; requestId: string; when: string; seekerContact?: { email: string; firstName: string; picture?: string } | null },
   deps: Partial<OutreachDeps> = {},
 ): Promise<ScheduleResult> {
   const d = withDeps(deps);

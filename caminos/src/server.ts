@@ -9,9 +9,10 @@
 //   POST /api/turn     { seekerId, sessionId, history, end? }    -> next line + revised profile (saved)
 //   POST /api/caminos  { intake: Intake }                         -> destinations (itineraries)
 //   POST /api/mentors  { intake, destination, bridge?, claude? }  -> mentors with grounded reasons
-//   POST /api/draft    { destination, bridge?, mentorId } -> { to, subject, top, bottom, by, cited, sig }: the intro
-//                      email the agent writes (the seeker writes nothing); nothing is sent. sig signs what the server wrote.
-//   POST /api/request  { mentorId, subject, top, bottom, cited, sig } -> { ok: true } | { ok: false, reason: already_asked | seeker_cap | unavailable }
+//   POST /api/draft    { destination, bridge?, mentorId } -> { to, subject, intro, why, ask, seeker, by, cited, sig }: the intro
+//                      email the agent writes (the seeker writes nothing); nothing is sent. seeker is the card the mentor sees
+//                      { firstName, picture, line, studies, destination }. sig signs what the server wrote (every field but `to` and `by`).
+//   POST /api/request  { mentorId, subject, intro, why, ask, seeker, cited, sig } -> { ok: true } | { ok: false, reason: already_asked | seeker_cap | unavailable }
 //                      records the request and emails the mentor (400 if the draft was changed); the seeker sees the same on any mail outcome;
 //                      { ok: true } with nothing recorded for a kit mentor or without DATABASE_URL (a dry run)
 //   POST /api/updates  {}                                         -> [{ requestId, mentorFirstName, slots, proposal, scheduledFor, meetingUrl }]
@@ -28,10 +29,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { discover, kitMentors, kitProfile, matchMentors } from "./index";
 import { appMentors, displayName, handleMeeting, handleMentor, sharedDb, warmMentors } from "../../pool/src/index";
-import { buildDraft } from "./draft";
+import { buildDraft, draftSigParts, validateIntroRequest } from "./draft";
 import { BadRequest, loggable } from "./errors";
 import { askGuide, draftIntroWhy, extractProfile, interviewTurn } from "./claude";
-import { checkDraft, demoAccount, issueSession, readSession, signDraft, verifyGoogleToken } from "./auth";
+import { checkDraft, contactOf, demoAccount, issueSession, readSession, sameContact, signDraft, verifyGoogleToken } from "./auth";
 import { approveSchedule, introDryRun, requestIntro, seekerUpdatesView } from "./outreach";
 import { explainTerm } from "./glossary";
 import { dynamicVariables, signedUrl, voiceReady } from "./voice";
@@ -82,11 +83,7 @@ function check(b: any, path: string) {
   }
   if (path === "/api/seeker" || path === "/api/voice/start" || path === "/api/updates") return;
   if (path === "/api/request") {
-    const text = (v: unknown, max: number) => typeof v === "string" && v.length > 0 && v.length <= max;
-    const cited = b.cited;
-    if (!text(b.mentorId, 191) || !text(b.subject, 200) || !text(b.top, 5000) || !text(b.bottom, 5000) || !text(b.sig, 200)) throw new BadRequest("mentorId, subject, top, bottom and sig are required text");
-    if (!Array.isArray(cited) || cited.length > 3 || !cited.every((c: any) => c && typeof c === "object" && text(c.text, 1000) && text(c.field, 100) && typeof c.value === "string" && c.value.length <= 3000))
-      throw new BadRequest("cited must be up to 3 {text, field, value} reasons");
+    validateIntroRequest(b);
     return;
   }
   if (path === "/api/schedule") {
@@ -147,13 +144,14 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
     let account;
     try { account = await verifyGoogleToken(credential, googleClientId); }
     catch (err) { throw new Unauthorized((err as Error).message); }
-    const { givenName, ...shown } = account;
-    // The address and first name are kept in the seeker's file, only to email them the call's date (best effort: sign-in never waits on it).
-    const firstName = givenName || account.name.trim().split(/\s+/)[0] || "";
-    if (account.email) {
+    const { givenName, picture, ...shown } = account;
+    // The address, first name and Google picture are kept in the seeker's file, to email them the call's date and to show the mentor
+    // who is asking (best effort: sign-in never waits on it). A changed or missing picture replaces the old one.
+    const contact = contactOf(account);
+    if (contact) {
       try {
         const f = await getSeeker(account.seekerId);
-        if (f.contact?.email !== account.email || f.contact.firstName !== firstName) await putSeeker({ ...f, contact: { email: account.email, firstName } });
+        if (!sameContact(f.contact, contact)) await putSeeker({ ...f, contact });
       } catch (err) {
         console.warn(`[caminos] could not store the seeker's contact: ${(err as { code?: string }).code ?? "error"}`);
       }
@@ -324,15 +322,15 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
         log: console.warn,
       },
     );
-    return { ...d, sig: signDraft([seekerId, mentorId, d.subject, d.top, d.bottom, JSON.stringify(d.cited)]) };
+    return { ...d, sig: signDraft(draftSigParts(seekerId, mentorId, d)) };
   },
 
   // The seeker pressed "Enviar": record the request and email the mentor. The answer is the same whether the mail went or not.
-  "/api/request": async ({ seekerId, mentorId, subject, top, bottom, cited, sig }) => {
-    if (!checkDraft([seekerId, mentorId, subject, top, bottom, JSON.stringify(cited)], sig)) throw new BadRequest("the draft changed, ask for it again");
+  "/api/request": async ({ seekerId, mentorId, subject, intro, why, ask, seeker, cited, sig }) => {
+    if (!checkDraft(draftSigParts(seekerId, mentorId, { subject, intro, why, ask, seeker, cited }), sig)) throw new BadRequest("the draft changed, ask for it again");
     // Nothing to record (no database, or a kit mentor): the demo must not dead-end on it, so it answers ok like a request that went.
     if (introDryRun({ mentorId, hasDatabase: !!process.env.DATABASE_URL, kitIds })) return { ok: true };
-    return requestIntro(await sharedDb(), { seekerId, mentorId, subject, top, bottom, cited });
+    return requestIntro(await sharedDb(), { seekerId, mentorId, subject, intro, why, ask, seeker, cited });
   },
 
   // What the seeker may hear: the mentors who accepted, with the slots they offered. Nothing about the rest.

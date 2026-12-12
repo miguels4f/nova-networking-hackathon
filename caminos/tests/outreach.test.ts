@@ -34,7 +34,11 @@ function fakes(over: Partial<OutreachDeps> = {}) {
 }
 const logged = (log: ReturnType<typeof vi.fn>) => log.mock.calls.map((c) => String(c[0])).join("\n");
 
-const ask = { seekerId: "g-1", mentorId: "m1", subject: "De A a B", top: "Hola, Lucía:\n\nSoy el agente de Routes.", bottom: "¿Te apetece?", cited: [{ text: "Empezó como gestor", field: "stages", value: "Gestor" }] };
+const PIC = "https://lh3.googleusercontent.com/a/ACg8ocJ_x=s96-c";
+const seekerCard = { firstName: "Pepe", picture: PIC, line: "Gestor de banca · Madrid", studies: "Grado en ADE", destination: "Tecnología" };
+const ask = {
+  seekerId: "g-1", mentorId: "m1", subject: "Pepe, de gestor a tecnología: ¿20 minutos?", intro: "Soy el agente de Routes, un asistente con IA. Pepe quiere hablar contigo.",
+  why: "Te escribo porque empezaste como gestor.", ask: "¿Le dedicas 20 minutos?", seeker: seekerCard, cited: [{ text: "Empezó como gestor", field: "stages", value: "Gestor" }] };
 
 describe("requestIntro", () => {
   it.each([
@@ -49,7 +53,7 @@ describe("requestIntro", () => {
   it("records the message and the cited reasons, then mails the mentor once with the answer links", async () => {
     const { deps, events } = fakes({ mentorContact: vi.fn(async () => contact({ firstTime: true })) } as Partial<OutreachDeps>);
     expect(await requestIntro(db, ask, deps)).toEqual({ ok: true });
-    expect(deps.recordRequest).toHaveBeenCalledWith(db, { seekerId: "g-1", mentorId: "m1", message: [ask.subject, ask.top, ask.bottom].join("\n\n"), cited: ask.cited });
+    expect(deps.recordRequest).toHaveBeenCalledWith(db, { seekerId: "g-1", mentorId: "m1", message: [ask.subject, ask.intro, ask.why, ask.ask].join("\n\n"), cited: ask.cited });
     expect(deps.sendMail).toHaveBeenCalledTimes(1);
     const mail = deps.sendMail.mock.calls[0][0] as { to: string[]; tag: string; subject: string; text: string };
     expect(mail.to).toEqual([MENTOR_EMAIL]);
@@ -59,6 +63,11 @@ describe("requestIntro", () => {
     expect(mail.text).toContain("?a=decline");
     expect(mail.text).toContain("https://app.test/mentor/tok-m"); // first time: the onboarding link
     expect(mail.text).toContain("/optout");
+    // The card goes to the mail: the seeker's first name and photo, as the seeker saw them in the chat.
+    const html = (deps.sendMail.mock.calls[0][0] as { html: string }).html;
+    expect(html).toContain(`<img src="${PIC}"`);
+    expect(html).toContain("Quiere llegar a Tecnología");
+    expect(mail.text).toContain("Pepe\nGestor de banca · Madrid\nGrado en ADE");
     expect(events).toEqual([{ type: "mail_sent", personId: "m1", data: { requestId: "r_1" } }]);
   });
 
@@ -113,6 +122,10 @@ describe("requestIntro", () => {
     const all = logged(log) + JSON.stringify(events);
     expect(all).not.toContain(MENTOR_EMAIL);
     expect(all).not.toContain("Lucía");
+    // Nor the seeker's name or picture.
+    expect(all).not.toContain("Pepe");
+    expect(all).not.toContain("googleusercontent");
+    expect(JSON.stringify(deps.recordRequest.mock.calls)).not.toContain(PIC); // the pool keeps the text, not the picture URL
   });
 });
 
@@ -178,8 +191,8 @@ describe("approveSchedule", () => {
     expect(toMentor.text).toContain("le llegará a Pepe");
     expect(toMentor.text).not.toContain("/mentor/");
     expect(toMentor.html).not.toContain("/mentor/");
-    expect(toMentor.text.startsWith("Hola, Lucía:")).toBe(true);
-    expect(toSeeker.text.startsWith("Hola, Pepe:")).toBe(true);
+    expect(toMentor.text.startsWith("Routes\n\nHola, Lucía:")).toBe(true);
+    expect(toSeeker.text.startsWith("Routes\n\nHola, Pepe:")).toBe(true);
     expect(toSeeker.text).toContain("le llegará a Lucía");
     // The seeker never gets a mentor token: no /mentor/ url, no stop link, in text or html.
     expect(toSeeker.text).not.toContain("/mentor/");

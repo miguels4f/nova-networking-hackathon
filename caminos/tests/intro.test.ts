@@ -32,12 +32,31 @@ describe("mentor signals from the kit's own words", () => {
 });
 
 describe("intro email draft", () => {
-  it("presents itself as an agent, greets by name and has no question of the seeker's", () => {
-    const d = composeIntro("Lucía", { role: "gestora de banca", city: "Madrid", destination: "Tecnología" }, templateWhy(match, "Tecnología", "Gestora de banca"), "template");
+  const person = { role: "Gestora de banca", city: "Madrid", destination: "Tecnología", firstName: "Ana", picture: "https://lh3.googleusercontent.com/a/abc=s96-c", studies: "Grado en ADE" };
+  const why = () => templateWhy(match, "Tecnología", "Gestora de banca");
+
+  it("is structured: intro, why, ask and the seeker card, with no question of the seeker's", () => {
+    const d = composeIntro("Lucía", person, why(), "template");
     expect(d).not.toHaveProperty("question");
-    expect(d.top).toMatch(/Soy el agente de Routes/);
-    expect(d.top).toContain("Hola, Lucía");
-    expect(composeIntro("", { role: "gestora", destination: "Tecnología" }, templateWhy(match, "Tecnología", "Gestora"), "template").top).toMatch(/^Hola:/);
+    expect(d).not.toHaveProperty("top");
+    expect(d.to).toBe("Lucía");
+    expect(d.subject).toBe("Ana, de gestora de banca a tecnología: ¿20 minutos?");
+    expect(d.intro).toBe("Soy el agente de Routes, un asistente con IA. Ana quiere hablar contigo.");
+    expect(d.why).toBe(why().why.trim());
+    expect(d.ask).toBe("¿Le dedicas 20 minutos? Si aceptas, os pongo en contacto y buscamos un hueco; si no, no pasa nada y no recibirá ningún rechazo.");
+    expect(d.seeker).toEqual({ firstName: "Ana", picture: person.picture, line: "Gestora de banca · Madrid", studies: "Grado en ADE", destination: "Tecnología" });
+    expect(d.by).toBe("template");
+  });
+
+  it("without a name: 'Una persona', the template's subject and no picture", () => {
+    const d = composeIntro("", { role: "Gestora", destination: "Tecnología" }, why(), "template");
+    expect(d.intro).toBe("Soy el agente de Routes, un asistente con IA. Una persona quiere hablar contigo.");
+    expect(d.subject).toBe(why().subject);
+    expect(d.seeker).toEqual({ firstName: null, picture: null, line: "Gestora", studies: null, destination: "Tecnología" });
+  });
+
+  it("keeps the subject at 200 characters at most", () => {
+    expect(composeIntro("", { ...person, role: "x".repeat(300) }, why(), "template").subject.length).toBeLessThanOrEqual(200);
   });
 
   it("builds the template from the mentor's path", () => {
@@ -54,10 +73,15 @@ describe("intro email draft", () => {
     expect(groundedReasons(mentor, "nope", match.reasons)).toEqual(match.reasons.slice(0, 3));
   });
 
-  it("sends Claude no names", () => {
-    const p = JSON.stringify(introPayload({ role: "gestora", destination: "Tecnología" }, mentor, match, match.reasons));
+  it("sends Claude no names and no picture, even when the person has both", () => {
+    const named = { ...person, firstName: "Marisol", motivation: "quiero crear producto" }; // a caller that hands over more than it should
+    const p = JSON.stringify(introPayload(named, mentor, match, match.reasons));
     expect(p).not.toContain("Lucía");
+    expect(p).not.toContain("Marisol");
+    expect(p).not.toContain("googleusercontent");
+    expect(p).not.toContain("Grado en ADE"); // the studies stay out too: only role, city, destination and motivation go
     expect(p).not.toMatch(/"id"/);
     expect(p).not.toContain(match.reasons[0].text); // only grounded field/value pairs, not free text
+    expect(p).toContain("Gestora de banca");
   });
 });

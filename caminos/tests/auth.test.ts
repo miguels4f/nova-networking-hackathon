@@ -1,6 +1,6 @@
 // Tests for the entry-screen sign-in: Google claim checks, demo ids and session tokens.
 import { describe, expect, it } from "vitest";
-import { accountFromClaims, demoAccount, issueSession, readSession, verifyGoogleToken } from "../src/auth";
+import { accountFromClaims, contactOf, demoAccount, sameContact, issueSession, readSession, verifyGoogleToken } from "../src/auth";
 
 const CLIENT = "123-abc.apps.googleusercontent.com";
 const now = 1_800_000_000;
@@ -31,6 +31,43 @@ describe("Google ID token claims", () => {
     const fakeFetch = (async () => { called = true; return new Response("{}"); }) as typeof fetch;
     await expect(verifyGoogleToken("nope", CLIENT, fakeFetch)).rejects.toThrow();
     expect(called).toBe(false);
+  });
+});
+
+describe("Google picture at sign-in", () => {
+  const PIC = "https://lh3.googleusercontent.com/a/ACg8ocJ_x=s96-c";
+  it("keeps an https googleusercontent.com picture of at most 500 characters", () => {
+    expect(accountFromClaims({ ...good, picture: PIC }, CLIENT, now).picture).toBe(PIC);
+    const edge = `https://lh3.googleusercontent.com/${"a".repeat(500 - "https://lh3.googleusercontent.com/".length)}`;
+    expect(edge).toHaveLength(500);
+    expect(accountFromClaims({ ...good, picture: edge }, CLIENT, now).picture).toBe(edge);
+  });
+  it.each([
+    ["another host", "https://evil.example.com/a.png"],
+    ["a look-alike host", "https://lh3.googleusercontent.com.evil.example/a"],
+    ["the bare domain", "https://googleusercontent.com/a"],
+    ["plain http", "http://lh3.googleusercontent.com/a"],
+    ["credentials in the url", "https://x:y@lh3.googleusercontent.com/a"],
+    ["a markup character", "https://lh3.googleusercontent.com/a\"onerror=\"x"],
+    ["a data url", "data:image/png;base64,AAAA"],
+    ["501 characters", `https://lh3.googleusercontent.com/${"a".repeat(501 - "https://lh3.googleusercontent.com/".length)}`],
+    ["not a string", 42],
+  ])("drops a picture with %s: the account has none", (_, picture) => {
+    const a = accountFromClaims({ ...good, picture: picture as string }, CLIENT, now);
+    expect(a).not.toHaveProperty("picture");
+    expect(contactOf(a)).not.toHaveProperty("picture");
+  });
+  it("the seeker file's contact is { email, firstName, picture? }; a demo account stores nothing", () => {
+    expect(contactOf(accountFromClaims({ ...good, picture: PIC, given_name: "Ana" }, CLIENT, now))).toEqual({ email: "ana@example.com", firstName: "Ana", picture: PIC });
+    expect(contactOf(accountFromClaims(good, CLIENT, now))).toEqual({ email: "ana@example.com", firstName: "Ana" }); // first word of the name
+    expect(contactOf(demoAccount("demo-1234abcd-0000"))).toBeNull();
+  });
+  it("a changed or removed picture counts as a change of the stored contact", () => {
+    const c = { email: "a@b.es", firstName: "Ana", picture: PIC };
+    expect(sameContact(c, { ...c })).toBe(true);
+    expect(sameContact(c, { email: "a@b.es", firstName: "Ana" })).toBe(false);
+    expect(sameContact({ email: "a@b.es", firstName: "Ana" }, c)).toBe(false);
+    expect(sameContact(undefined, c)).toBe(false);
   });
 });
 

@@ -4,8 +4,9 @@
 import { assertNoContact, redactContact } from "../../pool/src/guard";
 import { BadRequest } from "./errors";
 import { scoreMentor } from "./match";
-import { composeIntro, introPayload, templateWhy, type IntroDraft } from "./intro";
+import { composeIntro, introPayload, templateWhy, type IntroCard, type IntroDraft } from "./intro";
 import { toSeeker, type SeekerFile } from "./interview";
+import { googlePicture } from "./text";
 import type { Mentor } from "./types";
 
 export type DraftDeps = {
@@ -18,13 +19,16 @@ export type DraftDeps = {
   log: (line: string) => void;
 };
 
-export type Draft = IntroDraft & { cited: { text: string; field: string; value: string }[] };
+export type Cited = { text: string; field: string; value: string };
+export type Draft = IntroDraft & { cited: Cited[] };
+
+const NAME_MAX = 40;
 
 /** One line, no emails or phone numbers, at most `max` characters. */
 const oneLine = (s: unknown, max: number): string => redactContact(String(s ?? "").replace(/\s+/g, " ").trim()).slice(0, max);
 
 export async function buildDraft(a: { seekerId: string; destination: string; bridge?: string | null; mentorId: string }, d: DraftDeps): Promise<Draft> {
-  const profile = (await d.getSeeker(a.seekerId)).profile;
+  const { profile, contact } = await d.getSeeker(a.seekerId);
   if (!profile.currentRole?.trim() && !profile.sector?.trim() && !profile.education?.trim()) throw new BadRequest("finish the interview first");
   const seeker = toSeeker(profile);
   const mentor = (await d.mentors()).find((m) => m.id === a.mentorId);
@@ -36,6 +40,14 @@ export async function buildDraft(a: { seekerId: string; destination: string; bri
     role: oneLine(profile.currentRole || seeker.origin.title || seeker.origin.area, 80) || "alguien que quiere cambiar",
     city: oneLine(profile.city, 80) || undefined,
     destination: a.destination,
+  };
+  // The card the mentor sees: the Google first name and picture kept at sign-in (demo accounts have none), the stored studies.
+  // Free text is redacted and capped like the rest; none of this goes to Claude (introPayload picks its own fields from `who`).
+  const person = {
+    ...who,
+    firstName: oneLine(contact?.firstName, NAME_MAX) || null,
+    picture: googlePicture(contact?.picture),
+    studies: oneLine(profile.education, 80) || null,
   };
   const cited = match.reasons.slice(0, 3).map(({ text, field, value }) => ({ text, field, value }));
   const template = templateWhy(match, a.destination, who.role);
@@ -54,16 +66,47 @@ export async function buildDraft(a: { seekerId: string; destination: string; bri
     }
   }
   // Nothing with an email or phone leaves in a draft, whoever wrote it: Claude's text gets one more try as the template.
-  let draft = composeIntro(shown, who, why, by);
+  // The picture is a checked Google URL, not free text: it stays out of this scan (a long id in it could look like a number).
+  const scan = (x: Draft | IntroDraft) => assertNoContact({ to: x.to, subject: x.subject, intro: x.intro, why: x.why, ask: x.ask, seeker: { ...x.seeker, picture: null } });
+  let draft = composeIntro(shown, person, why, by);
   try {
-    assertNoContact({ subject: draft.subject, top: draft.top, bottom: draft.bottom });
+    scan(draft);
   } catch {
-    draft = composeIntro(shown, who, template, "template");
+    draft = composeIntro(shown, person, template, "template");
     try {
-      assertNoContact({ subject: draft.subject, top: draft.top, bottom: draft.bottom });
+      scan(draft);
     } catch {
       throw new BadRequest("this draft cannot be sent");
     }
   }
   return { ...draft, cited };
+}
+
+/** What /api/draft signs and /api/request checks: every field the mail shows, in a fixed order. `to` and `by` are not part of the mail. */
+export function draftSigParts(seekerId: string, mentorId: string, d: { subject: string; intro: string; why: string; ask: string; seeker: IntroCard; cited: Cited[] }): string[] {
+  const s = d.seeker;
+  return [
+    seekerId, mentorId, d.subject, d.intro, d.why, d.ask,
+    JSON.stringify([s.firstName, s.picture, s.line, s.studies, s.destination]),
+    JSON.stringify(d.cited.map((c) => [c.text, c.field, c.value])),
+  ];
+}
+
+export type IntroBody = { mentorId: string; subject: string; intro: string; why: string; ask: string; seeker: IntroCard; cited: Cited[]; sig: string };
+
+/** The /api/request body: types and lengths. Throws BadRequest. (The signature is checked apart: it also proves the server wrote it.) */
+export function validateIntroRequest(b: any): IntroBody {
+  const text = (v: unknown, max: number): v is string => typeof v === "string" && v.length > 0 && v.length <= max;
+  const orNull = (v: unknown, max: number) => v === null || text(v, max);
+  if (!b || typeof b !== "object") throw new BadRequest("body must be an object");
+  if (!text(b.mentorId, 191) || !text(b.subject, 200) || !text(b.intro, 500) || !text(b.why, 5000) || !text(b.ask, 1000) || !text(b.sig, 200))
+    throw new BadRequest("mentorId, subject, intro, why, ask and sig are required text");
+  const s = b.seeker;
+  if (!s || typeof s !== "object" || Array.isArray(s) || !orNull(s.firstName, NAME_MAX) || !orNull(s.studies, 200) || !text(s.line, 200) || !text(s.destination, 200))
+    throw new BadRequest("seeker must be { firstName, picture, line, studies, destination }");
+  if (s.picture !== null && googlePicture(s.picture) === null) throw new BadRequest("seeker.picture must be null or a Google picture URL");
+  const cited = b.cited;
+  if (!Array.isArray(cited) || cited.length > 3 || !cited.every((c: any) => c && typeof c === "object" && text(c.text, 1000) && text(c.field, 100) && typeof c.value === "string" && c.value.length <= 3000))
+    throw new BadRequest("cited must be up to 3 {text, field, value} reasons");
+  return b as IntroBody;
 }

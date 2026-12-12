@@ -1,10 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
-import { buildDraft, type DraftDeps } from "../src/draft";
+import { buildDraft, draftSigParts, validateIntroRequest, type DraftDeps } from "../src/draft";
+import { checkDraft, signDraft } from "../src/auth";
+import { introEmail } from "../src/mailText";
 import { BadRequest, loggable } from "../src/errors";
 import { emptyIntake, type Intake } from "../src/interview";
 import { scoreMentor } from "../src/match";
 import { toSeeker } from "../src/interview";
 import type { Mentor } from "../src/types";
+import type { SeekerFile } from "../src/interview";
 
 // Invented fixtures: no kit or Nova data needed to run these.
 const st = (title: string, area: string, from: string, to: string | null) => ({ title, area, companyKind: "Empresa", city: "Madrid", from, to });
@@ -17,11 +20,13 @@ const mentor: Mentor = {
 const stored: Intake = { ...emptyIntake(), currentRole: "Gestora de banca personal", sector: "Finanzas", city: "Madrid", motivation: "Quiero crear producto" };
 const ask = { seekerId: "g-1", destination: "Tecnología", mentorId: "A" };
 
-function deps(profile: Partial<Intake> = {}, over: Partial<DraftDeps> = {}) {
+const PIC = "https://lh3.googleusercontent.com/a/ACg8ocJ_x=s96-c";
+
+function deps(profile: Partial<Intake> = {}, over: Partial<DraftDeps> = {}, contact?: SeekerFile["contact"]) {
   const log = vi.fn();
   const claude = vi.fn(async (_payload: unknown) => ({ subject: "De gestora a producto: ¿una charla de 20 minutos?", why: "Te escribo porque hiciste un camino parecido." }));
   const d: DraftDeps = {
-    getSeeker: async (id) => ({ id, profile: { ...stored, ...profile }, sessions: [] }),
+    getSeeker: async (id) => ({ id, profile: { ...stored, ...profile }, sessions: [], ...(contact ? { contact } : {}) }),
     mentors: async () => [mentor],
     shownName: async () => "Lucía",
     claude,
@@ -38,7 +43,7 @@ describe("buildDraft: only what came from the interview and the server", () => {
     const draft = await buildDraft(sent as typeof ask, d);
     const everything = JSON.stringify([draft, claude.mock.calls]);
     expect(everything).not.toContain("INVENTAD");
-    expect(draft.top).toContain("una persona que hoy es gestora de banca personal, en Madrid");
+    expect(draft.seeker.line).toBe("Gestora de banca personal · Madrid");
     expect((claude.mock.calls[0][0] as { seeker: { startsAs: string } }).seeker.startsAs).toBe("Gestora de banca personal");
   });
 
@@ -56,17 +61,17 @@ describe("buildDraft: only what came from the interview and the server", () => {
     const draft = await buildDraft(ask, d);
     const everything = JSON.stringify([draft, claude.mock.calls]);
     for (const secret of ["ana.perez@example.com", "612 345 678", "612345678", "x@y.es"]) expect(everything).not.toContain(secret);
-    expect(draft.top).toContain("[contacto omitido]");
+    expect(draft.seeker.line).toContain("[contacto omitido]");
   });
 
   it("role and city are one line of at most 80 characters; the motivation for Claude is at most 300", async () => {
     const { d, claude } = deps({ currentRole: `Gestora\n\n  de   banca ${"x".repeat(200)}`, city: "Madrid\ny   alrededores".padEnd(200, "z"), motivation: "m".repeat(500) });
     const draft = await buildDraft(ask, d);
-    const who = /una persona que hoy es (.*), en (.*), que quiere llegar/.exec(draft.top)!;
-    expect(who[1].length).toBeLessThanOrEqual(80);
-    expect(who[2].length).toBeLessThanOrEqual(80);
-    expect(who[0]).not.toMatch(/\s{2,}/); // whitespace collapsed
-    expect(who[1]).toBe("gestora de banca " + "x".repeat(80 - "gestora de banca ".length));
+    const [role, city] = draft.seeker.line.split(" · ");
+    expect(role.length).toBeLessThanOrEqual(80);
+    expect(city.length).toBeLessThanOrEqual(80);
+    expect(draft.seeker.line).not.toMatch(/\s{2,}/); // whitespace collapsed
+    expect(role).toBe("Gestora de banca " + "x".repeat(80 - "gestora de banca ".length));
     const p = claude.mock.calls[0][0] as { seeker: { startsAs: string; city: string; motivation: string } };
     expect(p.seeker.startsAs.length).toBeLessThanOrEqual(80);
     expect(p.seeker.city.length).toBeLessThanOrEqual(80);
@@ -94,22 +99,124 @@ describe("buildDraft: only what came from the interview and the server", () => {
     const { d, log } = deps({}, { claude: vi.fn(async () => { throw new Error("api down"); }) });
     const failed = await buildDraft(ask, d);
     expect(failed.by).toBe("template");
-    expect(failed.top).toContain("Te escribo a ti porque empezaste como");
+    expect(failed.why).toContain("Te escribo a ti porque empezaste como");
     expect(log).toHaveBeenCalledTimes(1);
   });
 
-  it("checks subject, top and bottom before signing: Claude's text with an email is rebuilt with the template, and if that still fails it is a 400", async () => {
+  it("checks every text part before signing: Claude's text with an email is rebuilt with the template, and if that still fails it is a 400", async () => {
     const leaky = vi.fn(async () => ({ subject: "Asunto", why: "Escríbeme a ana.perez@example.com" }));
     const draft = await buildDraft(ask, deps({}, { claude: leaky }).d);
     expect(leaky).toHaveBeenCalledTimes(1);
     expect(draft.by).toBe("template");
     expect(JSON.stringify(draft)).not.toContain("ana.perez@example.com");
-    expect(draft.top).toContain("Te escribo a ti porque empezaste como");
+    expect(draft.why).toContain("Te escribo a ti porque empezaste como");
 
     // A greeting name with a phone number: the template cannot fix it.
     const err = await buildDraft(ask, deps({}, { shownName: async () => "Lucía 612345678" }).d).then(() => null, (e: unknown) => e);
     expect(err).toBeInstanceOf(BadRequest);
     expect((err as Error).message).toBe("this draft cannot be sent");
+  });
+});
+
+describe("buildDraft: the seeker card (name and Google picture)", () => {
+  const contact = { email: "ana.perez@example.com", firstName: "Ana", picture: PIC };
+
+  it("shows the stored first name, picture, line, studies and destination, in the structured shape", async () => {
+    const draft = await buildDraft(ask, deps({ education: "Grado en ADE" }, {}, contact).d);
+    expect(draft.seeker).toEqual({ firstName: "Ana", picture: PIC, line: "Gestora de banca personal · Madrid", studies: "Grado en ADE", destination: "Tecnología" });
+    expect(draft.intro).toBe("Soy el agente de Routes, un asistente con IA. Ana quiere hablar contigo.");
+    expect(draft.subject).toBe("Ana, de gestora de banca personal a tecnología: ¿20 minutos?");
+    expect(Object.keys(draft).sort()).toEqual(["ask", "by", "cited", "intro", "seeker", "subject", "to", "why"]);
+    expect(JSON.stringify(draft)).not.toContain("ana.perez@example.com"); // the address never goes in the draft
+  });
+
+  it("a demo account (no contact) has no name and no picture; studies are null when none is stored", async () => {
+    const draft = await buildDraft(ask, deps({ education: "" }).d);
+    expect(draft.seeker).toMatchObject({ firstName: null, picture: null, studies: null });
+    expect(draft.intro).toContain("Una persona quiere hablar contigo.");
+  });
+
+  it("redacts an email or phone in the name and keeps it to one line of at most 40 characters", async () => {
+    const leaky = await buildDraft(ask, deps({}, {}, { ...contact, firstName: "Ana ana.perez@example.com 612345678" }).d);
+    expect(JSON.stringify(leaky)).not.toMatch(/ana\.perez@example|612345678/);
+    expect(leaky.seeker.firstName).toContain("[contacto omitido]");
+    const long = await buildDraft(ask, deps({}, {}, { ...contact, firstName: `Ana\n\n  ${"b".repeat(100)}` }).d);
+    expect(long.seeker.firstName!.length).toBeLessThanOrEqual(40);
+    expect(long.seeker.firstName).not.toMatch(/\s{2,}|\n/);
+    expect(long.subject.length).toBeLessThanOrEqual(200);
+  });
+
+  it("drops a stored picture that is not a Google one (e.g. one stored before the rule)", async () => {
+    for (const bad of ["https://evil.example.com/a.png", "http://lh3.googleusercontent.com/a", "https://googleusercontent.com/a", `https://lh3.googleusercontent.com/${"a".repeat(500)}`]) {
+      expect((await buildDraft(ask, deps({}, {}, { ...contact, picture: bad }).d)).seeker.picture).toBeNull();
+    }
+  });
+
+  it("sends Claude no name and no picture", async () => {
+    const { d, claude } = deps({ education: "Grado en ADE" }, {}, { ...contact, firstName: "Marisol" });
+    await buildDraft(ask, d);
+    const sent = JSON.stringify(claude.mock.calls);
+    expect(sent).not.toContain("Marisol");
+    expect(sent).not.toContain("googleusercontent");
+    expect(sent).not.toContain("ana.perez");
+  });
+
+  it("the signature covers every field the mail shows: changing the name, picture or any text breaks it", async () => {
+    const draft = await buildDraft(ask, deps({ education: "Grado en ADE" }, {}, contact).d);
+    const sig = signDraft(draftSigParts("g-1", "A", draft));
+    expect(checkDraft(draftSigParts("g-1", "A", draft), sig)).toBe(true);
+    const changes = [
+      { seeker: { ...draft.seeker, firstName: "Otra" } },
+      { seeker: { ...draft.seeker, picture: "https://lh3.googleusercontent.com/a/other" } },
+      { seeker: { ...draft.seeker, picture: null } },
+      { seeker: { ...draft.seeker, line: "x" } },
+      { seeker: { ...draft.seeker, studies: "x" } },
+      { seeker: { ...draft.seeker, destination: "x" } },
+      { subject: "x" }, { intro: "x" }, { why: "x" }, { ask: "x" }, { cited: draft.cited.slice(1) },
+    ];
+    for (const c of changes) expect(checkDraft(draftSigParts("g-1", "A", { ...draft, ...c }), sig)).toBe(false);
+    expect(checkDraft(draftSigParts("g-2", "A", draft), sig)).toBe(false);
+    expect(checkDraft(draftSigParts("g-1", "B", draft), sig)).toBe(false);
+  });
+});
+
+describe("validateIntroRequest: /api/request body", () => {
+  const body = async () => {
+    const d = await buildDraft(ask, deps({ education: "Grado en ADE" }, {}, { email: "a@b.es", firstName: "Ana", picture: PIC }).d);
+    return { mentorId: "A", subject: d.subject, intro: d.intro, why: d.why, ask: d.ask, seeker: d.seeker, cited: d.cited, sig: "s" };
+  };
+  const refused = (b: unknown) => { try { validateIntroRequest(b); return null; } catch (e) { return e; } };
+
+  it("accepts what /api/draft returns, with or without a name, picture and studies", async () => {
+    const b = await body();
+    expect(refused(b)).toBeNull();
+    expect(refused({ ...b, seeker: { ...b.seeker, firstName: null, picture: null, studies: null } })).toBeNull();
+  });
+
+  it("refuses a picture that is not a Google one, with a 400", async () => {
+    const b = await body();
+    for (const bad of ["https://evil.example.com/a.png", "javascript:alert(1)", "http://lh3.googleusercontent.com/a", "https://lh3.googleusercontent.com/a\"onerror=\"x", 7, ""]) {
+      const e = refused({ ...b, seeker: { ...b.seeker, picture: bad } });
+      expect(e).toBeInstanceOf(BadRequest);
+      expect((e as Error).message).toContain("picture");
+    }
+  });
+
+  it("refuses wrong types and lengths", async () => {
+    const b = await body();
+    const bad: unknown[] = [
+      { ...b, top: undefined, intro: undefined }, { ...b, subject: "x".repeat(201) }, { ...b, why: "" }, { ...b, ask: 5 }, { ...b, seeker: null }, { ...b, seeker: "Ana" },
+      { ...b, seeker: { ...b.seeker, firstName: "x".repeat(41) } }, { ...b, seeker: { ...b.seeker, firstName: 5 } }, { ...b, seeker: { ...b.seeker, line: undefined } },
+      { ...b, seeker: { ...b.seeker, studies: "x".repeat(201) } }, { ...b, cited: "no" }, { ...b, cited: Array(4).fill(b.cited[0]) }, null,
+    ];
+    for (const x of bad) expect(refused(x)).toBeInstanceOf(BadRequest);
+  });
+
+  it("a mail rendered from a draft never carries a picture that is not Google's, whatever the input", async () => {
+    const b = await body();
+    const e = introEmail({ mentorFirstName: "Lucía", subject: b.subject, intro: b.intro, why: b.why, ask: b.ask, seeker: { ...b.seeker, picture: "https://evil.example.com/a.png" }, cited: b.cited, acceptUrl: "https://x.test/a", declineUrl: "https://x.test/d", onboardingUrl: null, contactOrigin: "o", stopUrl: "https://x.test/s" });
+    expect(e.html).not.toContain("evil.example.com");
+    expect(e.html).not.toContain("<img");
   });
 });
 

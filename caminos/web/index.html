@@ -74,6 +74,15 @@
   .draft .subject { margin:6px 0 10px; font-weight:630; }
   .draft .body { white-space:pre-wrap; font-size:15px; line-height:1.45; margin:0 0 12px; }
   .draft .note { margin:0 0 12px; }
+  .draft .intro { margin:0 0 12px; font-size:15px; line-height:1.45; }
+  /* The card the mentor sees at the top of the email: same content, same order as the mail (mailText.ts). */
+  .who-card { display:flex; gap:14px; align-items:flex-start; margin:0 0 12px; padding:14px; border-radius:18px; border:1px solid #d5e1fc; background:#f3f7ff; }
+  .who-card .face { width:64px; height:64px; border-radius:50%; flex:none; object-fit:cover; background:var(--tint); }
+  .who-card .initial { display:grid; place-items:center; background:var(--gold); color:var(--ink); font:normal 28px/1 var(--serif); }
+  .who-card .name { font:normal 22px/1.15 var(--serif); letter-spacing:-.025em; color:var(--ink); margin:0 0 4px; }
+  .who-card .meta { font-size:14px; line-height:1.4; color:var(--grey); }
+  .who-card .goal { font-size:14px; line-height:1.4; font-weight:600; color:var(--ink); margin-top:6px; }
+  .draft .common { margin:0 0 4px; font:17px/1.3 var(--serif); color:var(--ink); }
   .draft button { margin-right:8px; }
   .fit { margin-top:6px; font-size:13px; color:#1e6b34; }
   @media (max-width: 560px) { .rich { margin-left:0; } .top .k { display:none; } }
@@ -374,6 +383,19 @@ async function mentorsFor(chosen) {
 const SENT_MSG = "Estoy contactando con perfiles. Te aviso en cuanto alguien responda.";
 const CAP_MSG = "Ya tienes 10 charlas con fecha en las últimas dos semanas. En unos días podrás pedir más.";
 const UNAVAILABLE_MSG = "Ahora mismo esta persona no puede recibir solicitudes. Prueba con otra persona del camino.";
+// The same rule the server applies (text.ts googlePicture): only Google's own image host.
+const googlePic = (u) => { try { const x = new URL(u); return typeof u === "string" && u.length <= 500 && x.protocol === "https:" && !x.username && !x.password && x.hostname.endsWith(".googleusercontent.com") ? u : null; } catch { return null; } };
+function whoCardHtml(c) {
+  const pic = googlePic(c.picture);
+  const face = pic
+    ? `<img class="face" src="${esc(pic)}" alt="${esc(c.firstName || "Foto de perfil")}" referrerpolicy="no-referrer" width="64" height="64">`
+    : `<div class="face initial" aria-hidden="true">${esc((Array.from(c.firstName || "")[0] || "?").toUpperCase())}</div>`;
+  return `<div class="who-card">${face}<div>
+      <div class="name">${esc(c.firstName || "Una persona")}</div>
+      ${c.line ? `<div class="meta">${esc(c.line)}</div>` : ""}${c.studies ? `<div class="meta">${esc(c.studies)}</div>` : ""}
+      <div class="goal">Quiere llegar a ${esc(c.destination)}</div>
+    </div></div>`;
+}
 async function draftFor(m, dest) {
   add("seeker", `Quiero hablar con ${m.firstName}.`);
   const wait = add("agent", `Preparo el email para ${m.firstName}…`); wait.classList.add("typing");
@@ -382,20 +404,24 @@ async function draftFor(m, dest) {
   catch (e) { wait.classList.remove("typing"); wait.textContent = "No he podido preparar el email ahora mismo (" + e.message + "). Vuelve a pulsar «Pedirle una charla»."; return; }
   wait.classList.remove("typing");
   wait.textContent = `Este es el email que le escribiré a ${d.to || "esta persona"}. Tú no tienes que escribir nada: lo redacto con lo que me contaste.`;
+  // Demo accounts keep no name and no picture, so the mentor sees neither (and the note does not promise it).
+  const seesYou = !auth?.account?.demo && !!(d.seeker.firstName || d.seeker.picture);
   const card = addRich(`
     <div class="draft">
       <div class="subject"><span class="k">Asunto:</span> ${esc(d.subject)}</div>
-      <div class="body">${esc(d.top)}</div>
-      <ul class="reasons">${(d.cited || []).map((c) => `<li>${esc(c.text)}</li>`).join("")}</ul>
-      <div class="body">${esc(d.bottom)}</div>
-      <p class="note">Al enviarlo añado los enlaces para aceptar o rechazar y para darse de baja.</p>
+      <p class="intro">${d.to ? `Hola, ${esc(d.to)}:<br>` : ""}${esc(d.intro)}</p>
+      ${whoCardHtml(d.seeker)}
+      <div class="body">${esc(d.why)}</div>
+      ${(d.cited || []).length ? `<div class="common">En común</div><ul class="reasons">${d.cited.slice(0, 3).map((c) => `<li>${esc(c.text)}</li>`).join("")}</ul>` : ""}
+      <div class="body">${esc(d.ask)}</div>
+      <p class="note">${seesYou ? "Así le llegará el email. Verá tu nombre y tu foto de Google." : "Así le llegará el email."}</p>
       <button type="button" class="primary send-req">Enviar</button>
     </div>`);
   const btn = card.querySelector(".send-req");
   btn.onclick = async () => {
     btn.disabled = true;
     let r;
-    try { r = await post("/api/request", { mentorId: m.id, subject: d.subject, top: d.top, bottom: d.bottom, cited: d.cited, sig: d.sig }); }
+    try { r = await post("/api/request", { mentorId: m.id, subject: d.subject, intro: d.intro, why: d.why, ask: d.ask, seeker: d.seeker, cited: d.cited, sig: d.sig }); }
     catch (e) { btn.disabled = false; add("agent", "No he podido enviar el email (" + e.message + "). Vuelve a pulsar «Enviar»."); return; }
     if (r.ok || r.reason === "already_asked") { btn.textContent = "Enviado"; add("agent", SENT_MSG); }
     else if (r.reason === "seeker_cap") { btn.disabled = false; add("agent", CAP_MSG); }

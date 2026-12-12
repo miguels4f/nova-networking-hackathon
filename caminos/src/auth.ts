@@ -5,10 +5,11 @@
 // out its own session token (HMAC-signed seeker id), and the interview routes take the seeker id
 // from that token, never from the request body.
 import crypto from "node:crypto";
-import { validId } from "./interview";
+import { validId, type Contact } from "./interview";
+import { googlePicture } from "./text";
 
-export type Account = { seekerId: string; name: string; email: string; demo: boolean; givenName?: string };
-export type GoogleClaims = { aud?: string; iss?: string; sub?: string; email?: string; email_verified?: string | boolean; name?: string; given_name?: string; exp?: string | number };
+export type Account = { seekerId: string; name: string; email: string; demo: boolean; givenName?: string; picture?: string };
+export type GoogleClaims = { aud?: string; iss?: string; sub?: string; email?: string; email_verified?: string | boolean; name?: string; given_name?: string; picture?: string; exp?: string | number };
 
 const ISSUERS = ["accounts.google.com", "https://accounts.google.com"];
 const SESSION_DAYS = 7;
@@ -25,8 +26,19 @@ export function accountFromClaims(c: GoogleClaims, clientId: string, nowSec = Da
   if (!validId(seekerId)) throw new Error("token has no account id");
   const account: Account = { seekerId, name: c.name || c.given_name || c.email || "", email: c.email || "", demo: false };
   if (c.given_name) account.givenName = c.given_name;
+  const picture = googlePicture(c.picture); // only Google's own image host, at most 500 characters; anything else is dropped
+  if (picture) account.picture = picture;
   return account;
 }
+
+/** What the seeker's file keeps from a sign-in: the address, first name and picture. A demo account (or one without an address) keeps nothing. */
+export function contactOf(a: Account): Contact | null {
+  if (a.demo || !a.email) return null;
+  const firstName = a.givenName || a.name.trim().split(/\s+/)[0] || "";
+  return { email: a.email, firstName, ...(a.picture ? { picture: a.picture } : {}) };
+}
+
+export const sameContact = (a: Contact | undefined, b: Contact): boolean => !!a && a.email === b.email && a.firstName === b.firstName && (a.picture ?? null) === (b.picture ?? null);
 
 /** Asks Google to check an ID token (signature and expiry), then checks the claims. */
 export async function verifyGoogleToken(credential: string, clientId: string, fetchFn: typeof fetch = fetch): Promise<Account> {
@@ -67,7 +79,7 @@ export function readSession(token: unknown, nowMs = Date.now()): string | null {
 }
 
 /**
- * Signature of an intro draft the server wrote (seeker, mentor, subject, text and cited reasons), so /api/request can
+ * Signature of an intro draft the server wrote (seeker, mentor, subject, every text part, the seeker card and the cited reasons), so /api/request can
  * tell that the page sends back exactly what /api/draft produced. Same secret as the session; the parts are
  * length-prefixed, so ["ab", "c"] and ["a", "bc"] sign differently.
  */
