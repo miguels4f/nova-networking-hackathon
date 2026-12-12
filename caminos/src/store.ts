@@ -76,3 +76,50 @@ export async function communityMembers(name: string): Promise<SeekerFile[]> {
   );
   return rows.map((r) => ({ ...(typeof r.data === "string" ? JSON.parse(r.data) : r.data), id: r.id }) as SeekerFile);
 }
+
+// Recorded Claude answers for demo accounts (src/replay.ts): one row per exact request, so the demo
+// replays them instead of calling the API. In MySQL on Railway (files do not survive a deploy);
+// without DATABASE_URL, one file per answer in data/cache/demo-replay.
+const replayDir = () => process.env.DEMO_REPLAY_DIR ?? path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../data/cache/demo-replay");
+let replayReady: Promise<unknown> | null = null;
+function replayDb(): mysql.Pool | null {
+  const p = db();
+  if (p && !replayReady) {
+    replayReady = p.query(`CREATE TABLE IF NOT EXISTS demo_replay (
+      k CHAR(64) PRIMARY KEY,
+      content_type VARCHAR(100) NOT NULL,
+      body MEDIUMTEXT NOT NULL,
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`);
+  }
+  return p;
+}
+
+export async function getReplay(key: string): Promise<{ contentType: string; body: string } | null> {
+  const p = replayDb();
+  if (!p) {
+    try { return JSON.parse(fs.readFileSync(path.join(replayDir(), `${key}.json`), "utf8")); } catch { return null; }
+  }
+  await replayReady;
+  const [rows] = await p.query<mysql.RowDataPacket[]>("SELECT content_type, body FROM demo_replay WHERE k = ?", [key]);
+  return rows.length ? { contentType: rows[0].content_type, body: rows[0].body } : null;
+}
+
+export async function putReplay(key: string, contentType: string, body: string): Promise<void> {
+  const p = replayDb();
+  if (!p) {
+    fs.mkdirSync(replayDir(), { recursive: true });
+    fs.writeFileSync(path.join(replayDir(), `${key}.json`), JSON.stringify({ contentType, body }));
+    return;
+  }
+  await replayReady;
+  await p.query("INSERT INTO demo_replay (k, content_type, body) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE content_type = VALUES(content_type), body = VALUES(body)", [key, contentType, body]);
+}
+
+export async function countReplays(): Promise<number> {
+  const p = replayDb();
+  if (!p) { try { return fs.readdirSync(replayDir()).length; } catch { return 0; } }
+  await replayReady;
+  const [rows] = await p.query<mysql.RowDataPacket[]>("SELECT COUNT(*) AS n FROM demo_replay");
+  return Number(rows[0].n);
+}

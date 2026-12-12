@@ -60,6 +60,7 @@ import { buildDraft, draftSigParts, validateIntroRequest, type Draft, type Draft
 import { BadRequest, codeOf, loggable } from "./errors";
 import { analyzeMeeting, askCommunity, askGuide, draftIntroWhy, matchCommunityQuestion, recommendMember, extractProfile, feedbackTurn, interviewTurn, writePrep, mentorCard, mentorRoomTurn } from "./claude";
 import { prepPayload, templatePrep } from "./prep";
+import { inDemo, recording } from "./replay";
 import { checkDraft, contactOf, demoAccount, issueSession, mentorToken, readMentorToken, readSession, sameContact, signDraft, verifyGoogleToken } from "./auth";
 import { approveSchedule, introDryRun, requestIntro, seekerUpdatesView } from "./outreach";
 import { onMeetingCancelled, reminderGate, runReminders } from "./reminders";
@@ -73,7 +74,7 @@ import {
   MAX_ANSWERS, wrapUp, askForMissing, asidesText, missingFields, mergeProfile, rawStatus, settleAskedTwice, recordAside, recordRequest, recordTurn, scriptTurn, toSeeker, validId,
   type Intake, type IntroRequest, type SeekerFile, type Turn,
 } from "./interview";
-import { communityMembers, getSeeker, putSeeker, storeKind } from "./store";
+import { communityMembers, countReplays, getSeeker, putSeeker, storeKind } from "./store";
 import { years } from "./text";
 import { jobFit } from "./workstyle";
 
@@ -691,6 +692,8 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
     if (kind !== "interview" && kind !== "feedback") throw new BadRequest("kind is interview or feedback");
     if (!turnsOk(history, 40)) throw new BadRequest("history must be a list of up to 40 {role, text} turns");
     const { f, mentorId } = await mentorRoomTarget(t);
+    // A demo seeker's mentor room replays recorded Claude answers too (src/replay.ts).
+    return inDemo(isDemo(f.id), async () => {
     const view = mentorRoomView(f, mentorId);
     if (kind === "feedback" && view.status !== "met") throw new BadRequest("the feedback opens after the call");
     let out: { reply: string; done: boolean } | null = null;
@@ -724,6 +727,7 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
     const saved: SeekerFile = { ...fresh, requests: (fresh.requests ?? []).map((x) => (x.mentorId === mentorId ? { ...x, mentorSide } : x)) };
     await putSeeker(saved);
     return { ...out, mode, room: mentorRoomView(saved, mentorId) };
+    });
   },
 
   "/api/meeting/transcript": async ({ seekerId, mentorId, transcript }) => {
@@ -998,15 +1002,18 @@ http
       // Every route but sign-in needs a session: the app is public on Railway and the routes spend
       // Claude credits. The seeker id always comes from the session token, never from the body.
       // The old mentor page's routes carry their own key: the signed link.
+      let demoCall = false;
       if (!req.url!.startsWith("/api/auth/") && !req.url!.startsWith("/api/mentor/")) {
         const seekerId = readSession(req.headers.authorization?.replace(/^Bearer /, ""));
         if (!seekerId) throw new Unauthorized("sign in first");
+        demoCall = isDemo(seekerId);
         // The side guide shares the interview's context only when the page asks for it (it sends a sessionId).
         if (SEEKER_ROUTES.includes(req.url!) || (req.url === "/api/ask" && b.sessionId !== undefined)) b.seekerId = seekerId;
         else delete b.seekerId;
       }
       check(b, req.url!);
-      return send(res, 200, await route(b));
+      // A demo account replays recorded Claude answers and never calls the API (src/replay.ts).
+      return send(res, 200, await inDemo(demoCall, () => route(b)));
     } catch (err) {
       if (err instanceof Unauthorized) return send(res, 401, { error: (err as Error).message });
       if (err instanceof BadRequest || err instanceof SyntaxError || err instanceof JourneyError) return send(res, 400, { error: (err as Error).message });
@@ -1022,4 +1029,5 @@ http
       startReminders();
     }
     console.log(`caminos on http://${HOST}:${PORT} (store: ${storeKind()}; ${hasKey ? "Claude on" : "no API key: fixed script, rules order"}; natural voice ${voiceReady() ? "on" : "off"}; ${googleClientId ? "Google sign-in on" : "no GOOGLE_CLIENT_ID: demo sign-in"})`);
+    countReplays().then((n) => console.log(`[caminos] demo accounts: ${n} recorded Claude answers, ${recording() ? "recording new ones (DEMO_RECORD=1)" : "replay only, no API calls"}`), () => {});
   });

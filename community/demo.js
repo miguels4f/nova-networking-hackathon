@@ -48,7 +48,8 @@ function demoSteps() {
     { label: 'Ask the mentor for a chat', on: signedIn && !!demoMentor() && !rt.sentTo?.[demoMentor()], run: demoAsk },
     { label: 'Mentor says yes (simulated)', on: signedIn && !!id && !!rt.sentTo?.[id] && !r, run: demoYes },
     { label: 'Approve the time', on: signedIn && !!r && r.status === 'accepted' && !rt.sched?.[r.mentorId], run: () => rjApprove(r.mentorId) },
-    { label: 'The chat took place', on: signedIn && !!r && r.status === 'scheduled' && !rt.busy, run: () => rjStartFeedback(r.mentorId) },
+    // After the call the demo continues in Javi's after-call guide (/comunidad/stage?solo), same tab; Back returns here.
+    { label: 'The chat took place ↗ after the call', on: signedIn && !!r && r.status === 'scheduled' && !rt.busy, run: () => { location.href = '/comunidad/stage?solo' } },
     { label: 'Add a sample transcript', on: signedIn && !!r && r.status === 'met' && !r.meeting?.hasTranscript && !rt.analyses?.[r.mentorId] && !rt.busy, run: () => demoTranscript(r.mentorId) },
     { label: rt.fb && !rt.fb.history.some((t) => t.role === 'seeker') ? 'Give feedback' : 'Finish the feedback', on: signedIn && !!rt.fb && !rt.fb.done && !rt.busy, run: demoFeedback },
     { label: 'Share how it went with the mentor', on: signedIn && !!r && !!rt.analyses?.[r.mentorId] && !r.shared, run: () => rjAction('rjShare', r.mentorId) },
