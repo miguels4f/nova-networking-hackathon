@@ -144,3 +144,17 @@ body:has(#app.career) { background: radial-gradient(ellipse at 0% 0%, #ffffff 0%
 @media (prefers-reduced-motion: reduce) {
   .unifiedNav .waThread.slideIn { animation: none; }
 }
+
+/* Inside the iOS app the page runs behind the status bar (the shell keeps no band on top, so the entry and the talk
+   screens reach the top of the phone). The community starts below it, on every screen; the two screens that already
+   added that space themselves give it back. */
+#app.career {
+  padding-top: env(safe-area-inset-top, 0px);
+  background: var(--aurora-bg, #f8fffc);
+}
+#app.career .campus {
+  padding-top: 20px;
+}
+#app.career .qaTop {
+  padding-top: 12px;
+}
