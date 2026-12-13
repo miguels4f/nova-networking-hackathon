@@ -73,5 +73,5 @@ and during the hackathon every email goes to one team inbox.
 
 We built Routes over the hackathon weekend with Claude Code as the whole team's pair. [AGENTS.md](AGENTS.md) holds the
 shared instructions every session reads (product rules, red lines, commands). We used subagents for
-reviews before each push, and parallel agents for the wider pieces (web push, the calendar, the design
+reviews before pushing, and parallel agents for the wider pieces (web push, the calendar, the design
 pass), each followed by an independent check.
