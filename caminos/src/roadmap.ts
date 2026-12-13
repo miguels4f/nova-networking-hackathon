@@ -92,7 +92,7 @@ export function templateRoadmap(input: PersonalizeInput): GeneratedRoadmap {
       {
         id: "build",
         kind: "build",
-        label: "First Project",
+        label: "First project",
         phase: "Build",
         title: step1,
         summary: `Turn the main takeaway from your call with {{MENTOR}} into something concrete you can share.`,
@@ -105,7 +105,7 @@ export function templateRoadmap(input: PersonalizeInput): GeneratedRoadmap {
       {
         id: "learn",
         kind: "learn",
-        label: "Focused Learning",
+        label: "Focused learning",
         phase: "Learn",
         title: `Practical skills for ${target}`,
         summary: `Skip long degrees — focus only on the practical tools that directly help your move into ${target}.`,
@@ -118,7 +118,7 @@ export function templateRoadmap(input: PersonalizeInput): GeneratedRoadmap {
       {
         id: "profile",
         kind: "profile",
-        label: "Profile & Radar",
+        label: "Profile and radar",
         phase: "Position",
         title: `Reframe your profile for ${target}`,
         summary: `Highlight your ${from} background as a genuine advantage for ${target} teams.`,
@@ -138,7 +138,7 @@ export function templateRoadmap(input: PersonalizeInput): GeneratedRoadmap {
       {
         id: "community",
         kind: "community",
-        label: "Peer & Mentor",
+        label: "Peer and mentor",
         phase: "Connect",
         title: `Trade notes with {{PEER}} and stay in touch with {{MENTOR}}`,
         summary: `Bounce your first draft off {{PEER}} in your community and share an update with {{MENTOR}} whenever you're ready.`,
@@ -228,9 +228,18 @@ function writeDiskCache(key: string, data: { roadmap: GeneratedRoadmap; usedWebS
   }
 }
 
+/** Sentence case for a short label: the first word and real acronyms keep their capitals ("Ship Small Tools" ->
+ *  "Ship small tools", "AI Engineer" -> "AI engineer"). Applied before names are filled in, so a name keeps its own. */
+export const sentenceCase = (t: string) => t.trim().split(/\s+/).map((w, i) => (i > 0 && /^[A-Z][a-z]+$/.test(w) ? w.toLowerCase() : w)).join(" ");
+/** At most n characters, never cut inside a word ("What I learned as a forward-depl" was a label once). */
+export const fitWords = (t: string, n: number) => {
+  const s = t.trim();
+  if (s.length <= n) return s;
+  return s.slice(0, n + 1).replace(/\s+\S*$/, "") || s.slice(0, n);
+};
 /** "From aerospace engineer to AI engineer": the model's own line when it has exactly that form, ours otherwise. */
 export function plainHeadline(written: string, origin: string, destination: string): string {
-  const w = written.trim().replace(/\.$/, "");
+  const w = sentenceCase(written.trim().replace(/\.$/, ""));
   if (/^From \S.{1,40} to \S.{1,40}$/.test(w) && !/[,;:!?]/.test(w) && w.split(/\s+/).length <= 10) return w;
   const lower = (t: string) => t.trim().replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase()); // "Aerospace engineer" -> "aerospace engineer"; "AI engineer" stays
   return origin.trim() && destination.trim() ? `From ${lower(origin)} to ${lower(destination)}` : `Your route toward ${destination.trim() || "what comes next"}`;
@@ -247,7 +256,7 @@ export async function generateRoadmapForPerson(params: {
   refresh?: boolean;
 }): Promise<CareerRoadmap> {
   const { input, seekerFirst, mentorFirst, peerFirst, mentorJoined = false, mentorInviteUrl, hasKey, refresh } = params;
-  const hash = crypto.createHash("sha256").update("roadmap-v2:" + JSON.stringify(input)).digest("hex").slice(0, 24);
+  const hash = crypto.createHash("sha256").update("roadmap-v3:" + JSON.stringify(input)).digest("hex").slice(0, 24);
   let cached = refresh ? null : memCache.get(hash) ?? readDiskCache(hash);
   let source: CareerRoadmap["source"] = cached ? (cached.usedWebSearch ? "claude_web" : "claude") : "profile";
 
@@ -276,7 +285,7 @@ export async function generateRoadmapForPerson(params: {
     return {
       id: kind,
       kind,
-      label: sub(raw.label || fb.label).slice(0, 28),
+      label: fitWords(sub(sentenceCase(raw.label || fb.label)), 28),
       phase: sub(raw.phase || fb.phase).slice(0, 32),
       title: sub(raw.title || fb.title),
       summary: sub(raw.summary || fb.summary),
@@ -326,13 +335,13 @@ export async function generateRoadmapForPerson(params: {
   cards.forEach((card, i) => { if (!approved.has(i)) delete card.resource; });
 
   return {
-    originLabel: sub(g.originLabel || fallback.originLabel).slice(0, 40),
+    originLabel: fitWords(sub(sentenceCase(g.originLabel || fallback.originLabel)), 40),
     originSub: sub(g.originSub || fallback.originSub).slice(0, 50),
     callLabel: `Call with ${mentorFirst}`,
-    destinationLabel: sub(g.destinationLabel || fallback.destinationLabel).slice(0, 40),
+    destinationLabel: fitWords(sub(sentenceCase(g.destinationLabel || fallback.destinationLabel)), 40),
     // The line on top of the route says one plain thing, "From <job today> to <job they want>". Anything else the
     // model writes there (it used to turn poetic: "Your aerospace rigor, a calm path into AI") is replaced by ours.
-    headline: plainHeadline(sub(g.headline || ""), sub(g.originLabel || fallback.originLabel), sub(g.destinationLabel || fallback.destinationLabel)),
+    headline: plainHeadline(sub(g.headline || ""), sub(sentenceCase(g.originLabel || fallback.originLabel)), sub(sentenceCase(g.destinationLabel || fallback.destinationLabel))),
     mentorDraft: sub(g.mentorDraft || fallback.mentorDraft),
     mentorJoined,
     mentorInviteUrl,

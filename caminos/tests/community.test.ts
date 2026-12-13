@@ -72,3 +72,13 @@ test("the line on top of a person's route is a plain \"From ... to ...\"; anythi
   expect(plainHeadline("From aerospace precision to client-facing AI building, calmly", "Aerospace engineer", "AI engineer")).toBe("From aerospace engineer to AI engineer");
   expect(plainHeadline("", "", "AI engineer")).toBe("Your route toward AI engineer");
 });
+
+test("route labels are sentence case and never cut inside a word", async () => {
+  const { sentenceCase, fitWords, plainHeadline } = await import("../src/roadmap");
+  expect(sentenceCase("Ship Small Tools")).toBe("Ship small tools");
+  expect(sentenceCase("AI Engineer")).toBe("AI engineer");
+  expect(sentenceCase("Rewrite your LinkedIn Headline")).toBe("Rewrite your LinkedIn headline");
+  expect(fitWords("What I learned as a forward-deployed engineer", 32)).toBe("What I learned as a");
+  expect(fitWords("Talk to peers", 28)).toBe("Talk to peers");
+  expect(plainHeadline("From Aerospace Engineer to AI Engineer", "Aerospace engineer", "AI engineer")).toBe("From aerospace engineer to AI engineer");
+});
