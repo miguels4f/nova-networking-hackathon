@@ -6,3 +6,4 @@ Web research done before the challenge was revealed, with sources inline. Backgr
 - `event-and-judging.md`: the event, comparable Claude hackathons and their winners, October's edition.
 - `prior-art.md`: AI networking products, what failed, ideas judges have seen too often.
 - `linkedin-data.md`: why we do not scrape LinkedIn, and what we use instead.
+- `market.md`: TAM / SAM / SOM for the pitch (Sun 13 Dec), with sources and the slide box.
