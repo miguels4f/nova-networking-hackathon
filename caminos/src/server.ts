@@ -647,6 +647,17 @@ const HANDOFF_ID = /^[A-Za-z0-9_.-]{12,128}$/;
 const HANDOFF_MS = 10 * 60_000;
 const handoffs = new Map<string, { token: string; account: unknown; at: number }>();
 
+// How the two phones of a call find each other: public STUN, plus a TURN relay when TURN_URLS (comma-separated turn:/turns:
+// URLs), TURN_USERNAME and TURN_CREDENTIAL are set, so a call also connects on mobile data and strict networks. The relay
+// sees only encrypted media. Without them, the two phones must reach each other directly (the same Wi-Fi usually works).
+function callIceServers(): { urls: string[]; username?: string; credential?: string }[] {
+  const servers: { urls: string[]; username?: string; credential?: string }[] = [{ urls: ["stun:stun.l.google.com:19302", "stun:stun.cloudflare.com:3478"] }];
+  const urls = (process.env.TURN_URLS ?? "").split(",").map((u) => u.trim()).filter((u) => /^turns?:/.test(u));
+  if (urls.length && process.env.TURN_USERNAME && process.env.TURN_CREDENTIAL)
+    servers.push({ urls, username: process.env.TURN_USERNAME, credential: process.env.TURN_CREDENTIAL });
+  return servers;
+}
+
 const routes: Record<string, (b: any) => Promise<unknown>> = {
   // Sign-in: Google (the ID token is checked with Google) or demo. Both return a session token.
   "/api/auth/google": async ({ credential }) => {
@@ -1240,6 +1251,7 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
       notes: liveTextReady(),
       // A demo account has nobody to email the link to: the page offers it, to open the mentor's side on another device.
       invite: isDemo(c.seekerId) && c.side === "seeker" ? `/call/${encodeURIComponent(b.t)}?me=mentor` : undefined,
+      iceServers: callIceServers(),
     };
   },
   "/api/call/poll": async (b) => {

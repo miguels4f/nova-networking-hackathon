@@ -229,7 +229,9 @@
   }
 
   function newPc() {
-    const pc = new RTCPeerConnection({ iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }] })
+    // The server's list (/api/call/join: STUN, plus a TURN relay when one is configured, so calls also connect on mobile data).
+    const iceServers = S.info?.iceServers?.length ? S.info.iceServers : [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }]
+    const pc = new RTCPeerConnection({ iceServers })
     for (const track of S.stream.getTracks()) pc.addTrack(track, S.stream)
     pc.ontrack = (e) => {
       if (S.pc !== pc) return
