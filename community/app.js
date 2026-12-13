@@ -35,6 +35,8 @@ function selectAccount(code) {
   seeker = accounts[seekerId]
   state = accounts[me]
   root.classList.toggle('career', career)
+  // .deck: this app shows the professional circle in the deck blue and gold, not the green theme (style.css).
+  root.classList.add('deck')
   root.classList.toggle('uc3m', scenario === 2)
 }
 selectAccount(selected)
@@ -128,7 +130,8 @@ function brand() {
   if (circle === uc3m) return '<button class="schoolMark" data-act="page:Circles">UC3M</button>'
   if (!career)
     return '<img class="brand" alt="Comillas Universidad Pontificia" src="assets/comillas.svg">'
-  return `<button data-act="page:Circles" class="wordmark"><svg width="32" height="32" viewBox="0 0 34 34" fill="none" stroke-width="3.6" aria-hidden="true"><circle cx="13" cy="18" r="10.5" stroke="#159c85"/><circle cx="21" cy="15" r="10.5" stroke="#0f514c"/></svg>Circles</button>`
+  // The Routes mark (routes.png through .routesLogo), the same one as the sign-in screen and the voice chat.
+  return `<button data-act="page:Circles" class="wordmark" aria-label="Routes, all circles"><span class="routesLogo" aria-hidden="true"><img src="assets/routes.png" alt=""></span>Routes</button>`
 }
 function header() {
   const group = currentGroup()
