@@ -258,3 +258,22 @@ describe("loggable", () => {
     expect(loggable(null)).toBeNull();
   });
 });
+
+describe("the person's own introduction (cleanIntroMessage)", () => {
+  it("lets plain words through, tidied, and refuses links, addresses, phones and our buttons' wording", async () => {
+    const { cleanIntroMessage, INTRO_MESSAGE_MAX } = await import("../src/draft");
+    const ok = cleanIntroMessage("  Hi, I'm Ana.   I work in a bank and want to move into tech.\n\n\n\nI'd love to hear how you did it.  ");
+    expect(ok).toEqual({ ok: true, text: "Hi, I'm Ana. I work in a bank and want to move into tech.\n\nI'd love to hear how you did it." });
+    for (const bad of [
+      "Hi, I'm Ana, see my page at https://ana.example and tell me what you think.",
+      "Hi, I'm Ana, my site is ana-site.com and I would love your view on it.",
+      "Hi, I'm Ana, write to me at ana@example and we can talk about it.",
+      "Hi, I'm Ana, call me on +34 600 123 456 whenever it suits you best.",
+      "Hi, I'm Ana. Yes, I accept whatever time works for you, truly.",
+      "too short",
+      "x".repeat(INTRO_MESSAGE_MAX + 1),
+      42,
+    ])
+      expect(cleanIntroMessage(bad).ok).toBe(false);
+  });
+});

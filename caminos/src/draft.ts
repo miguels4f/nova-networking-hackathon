@@ -117,3 +117,21 @@ export function validateIntroRequest(b: any): IntroBody {
     throw new BadRequest("cited must be up to 3 {text, field, value} reasons");
   return b as IntroBody;
 }
+
+/** The longest introduction a person can send in their own words. */
+export const INTRO_MESSAGE_MAX = 1200;
+/**
+ * The person's own introduction, as it may go out: plain text, one paragraph or a few, no links or addresses (it is
+ * shown to someone who did not ask for it) and none of the words our own buttons and footers use, so a message
+ * cannot pass for a reply link or an unsubscribe. Returns the cleaned text, or an Error message to show.
+ */
+export function cleanIntroMessage(raw: unknown): { ok: true; text: string } | { ok: false; reason: string } {
+  if (typeof raw !== "string") return { ok: false, reason: "write your introduction first" };
+  const text = raw.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "").replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
+  if (text.length < 20) return { ok: false, reason: "your introduction is too short" };
+  if (text.length > INTRO_MESSAGE_MAX) return { ok: false, reason: `your introduction is too long (${INTRO_MESSAGE_MAX} characters at most)` };
+  if (/(?:https?:|ftp:|mailto:|www\.)|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|org|net|io|ai|es|eu|co|me|ly|app|dev|link|xyz|info)\b|@|\+?\d[\d ().-]{7,}\d/i.test(text))
+    return { ok: false, reason: "leave out links, email addresses and phone numbers: you exchange those once they say yes" };
+  if (/yes,? i accept|no,? thanks|unsubscribe|don't want to receive more messages/i.test(text)) return { ok: false, reason: "that wording is reserved for the reply buttons: say it another way" };
+  return { ok: true, text };
+}

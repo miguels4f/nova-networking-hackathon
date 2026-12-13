@@ -438,6 +438,23 @@ ${profileRules(sectors)}`;
 }
 
 /**
+ * A first version of how the person introduces themself to someone who already made their move: in the first person,
+ * from their interview, for them to edit before anything goes out. The request to that person then carries the
+ * person's own words, not a letter about them. Plain text, no greeting by name (the profile is anonymous to them).
+ */
+export async function selfIntro(p: Intake, destination: string): Promise<string> {
+  const res = await anthropic().messages.create({
+    model: CHAT_MODEL,
+    max_tokens: 1200,
+    output_config: { effort: "low" },
+    system: `You write how a person introduces themself, in the first person, to someone who already made the career move they want. It is their message: warm, plain, specific, 60 to 90 words, in English. Say who they are and what they do today, what they want to move towards and why, and end with the one thing they would love to hear about. Use only what the profile says, in their own terms; invent nothing. No greeting with a name, no sign-off, no links, no contact details, no mention of emails, apps or assistants. Only the message.`,
+    messages: [{ role: "user", content: `They want to move towards: ${destination}\nTheir profile: ${JSON.stringify({ today: p.currentRole, studied: p.education, city: p.city, likes: p.likes, dislikes: p.dislikes, wants: p.motivation, destinationInMind: p.destinationHint, theirQuestion: p.question })}` }],
+  });
+  if (res.stop_reason !== "end_turn") throw new Error(`Claude stopped with ${res.stop_reason}`);
+  return res.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("").trim().slice(0, 1200);
+}
+
+/**
  * English for what the profiles carry in Spanish (job titles, kinds of company, what a mentor can help with): the
  * app talks English, the dataset does not. Display only: matching, quotes checked against a profile and the emails
  * still use the profile's own words. One answer per string is kept (english.json in the cache), so a title is

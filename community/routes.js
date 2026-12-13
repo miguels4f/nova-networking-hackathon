@@ -282,6 +282,57 @@ function rtProfileLabel(id) {
   }
   return 'this profile'
 }
+// The last leaf of an open profile. First one button, "I'm interested". Then, in place: "How would you like to
+// introduce yourself?", with a first version Routes wrote from the interview, theirs to change, and one button to
+// send it. Nothing here looks like writing to a person by name: it is an introduction to a profile.
+function rtIntroLeaf(x, m, i) {
+  if (rt.requests.some((q) => q.mentorId === m.id) || rt.sentTo[m.id])
+    return `<li class="go sent">${icon('check', 17)}<span><b>Your introduction is with Profile ${i + 1}.</b> I’ll let you know as soon as someone replies.</span></li>`
+  if (x.intro !== m.id) return `<li class="go">${action('rIntro:' + m.id, 'I’m interested', 'arrow-right')}</li>`
+  const d = rt.drafts[m.id]
+  if (!d || d === 'loading') return `<li class="say"><b>How would you like to introduce yourself?</b><p class="fine rtTyping">Routes is writing a first version from what you told it…</p></li>`
+  if (!d.subject) return `<li class="say"><b>How would you like to introduce yourself?</b><p class="fine">${esc(d.error || 'I couldn’t write a first version.')}</p>${action('rIntro:' + m.id, 'Try again', 'arrow-right', 'secondary')}</li>`
+  return `<li class="say">
+    <b>How would you like to introduce yourself?</b>
+    <p class="fine">Routes wrote this from what you told it. Change anything you like: it goes in your words.</p>
+    <textarea name="introMessage" data-id="${esc(m.id)}" rows="7" maxlength="1200" aria-label="Your introduction">${esc(rt.intros[m.id] ?? '')}</textarea>
+    <p class="fine">No links or contact details: you exchange those once they say yes.</p>
+    ${action('rConfirm:' + m.id, 'Send my introduction', 'send')}
+  </li>`
+}
+// A plain first version when the server could not write one: only what can be said safely in the first person
+// (their job, their city, where they want to go); they add the rest themselves.
+function rtIntroFallback(d) {
+  const p = rt.intake || {}
+  const s = d.seeker || {}
+  const role = String(p.currentRole || '').trim()
+  const who = [s.firstName && `I’m ${s.firstName}`, role && `${s.firstName ? 'I work as' : 'I’m'} ${/^[aeiou]/i.test(role) ? 'an' : 'a'} ${role.toLowerCase()}`].filter(Boolean).join(' and ')
+  return [
+    `Hi${who ? ', ' + who : ''}${p.city ? ' in ' + p.city : ''}.`,
+    `I’d like to move towards ${rtEn(s.destination || '').toLowerCase() || 'something new'}, and you already made a move like that.`,
+    'I’d love to hear how you did it and what you would do in my place.',
+  ].join(' ')
+}
+function rtIntro(id) {
+  const block = rt.log.find((x) => x.kind === 'mentors' && x.ms.some((m) => m.id === id))
+  const entry = rt.mentors[id]
+  if (!block || !entry) return
+  block.intro = id
+  block.open = id
+  rt.intros ||= {}
+  if (!rt.drafts[id]?.subject && rt.drafts[id] !== 'loading') {
+    rt.drafts[id] = 'loading'
+    rtPost('/api/draft', { destination: entry.dest.destination, bridge: entry.dest.bridge?.title ?? null, mentorId: id })
+      .then((d) => {
+        rt.drafts[id] = d
+        rt.intros[id] ??= d.self || rtIntroFallback(d)
+      })
+      .catch((e) => (rt.drafts[id] = { error: 'I couldn’t write a first version: ' + e.message }))
+      .then(() => paintRoutes())
+  }
+  rt.stick = true
+  paintRoutes()
+}
 function rtMentorsBlock(x) {
   const ms = x.ms
   const dest = rt.mentors[ms[0]?.id]?.dest
@@ -302,13 +353,7 @@ function rtMentorsBlock(x) {
         ${open ? `<ul class="rtLeaves">
           ${steps.map((s, k) => `<li class="step"><small>${k === 0 ? 'Started as' : k === steps.length - 1 ? 'Today' : 'Then'}</small>${esc(rtEn(s))}</li>`).join('')}
           ${m.reasons.slice(0, 2).map((q) => `<li class="why">${esc(rtEn(q.text))}</li>`).join('')}
-          <li class="go">${
-            rt.requests.some((q) => q.mentorId === m.id)
-              ? action('rSaved:' + m.id, 'See what I sent', 'check', 'secondary')
-              : rt.sentTo[m.id]
-              ? `<button class="secondary" disabled>Sent${icon('check', 17)}</button>`
-              : action('routesAsk:' + m.id, 'I’m interested', 'arrow-right')
-          }</li>
+          ${rtIntroLeaf(x, m, i)}
         </ul>` : ''}
       </li>`
       })
@@ -1064,9 +1109,10 @@ async function rtConfirm(id) {
   let r
   try {
     // Exactly what the draft returned (the signature covers it); `to` and `by` are not part of the request.
-    r = await rtPost('/api/request', { mentorId: id, subject: d.subject, intro: d.intro, why: d.why, ask: d.ask, seeker: d.seeker, cited: d.cited, sig: d.sig })
+    const mine = (rt.intros?.[id] ?? '').trim()
+    r = await rtPost('/api/request', { mentorId: id, subject: d.subject, intro: d.intro, why: d.why, ask: d.ask, seeker: d.seeker, cited: d.cited, sig: d.sig, ...(mine ? { message: mine } : {}) })
   } catch (e) {
-    return notify('Could not send the request: ' + e.message) // the draft changed or the interview is not finished: the button stays usable
+    return notify('Not sent: ' + e.message) // the words need a change, the draft changed or the interview is not finished: the button stays usable
   } finally {
     rt.confirming = false
   }
@@ -1080,7 +1126,7 @@ async function rtConfirm(id) {
     if (r.ok && rt.auth?.account?.demo) rtSay('agent', '', { kind: 'demoYes', mentorId: id }) // demo mode: stand in for the mentor
   } else {
     sheet.close()
-    rtSay('agent', r.reason === 'seeker_cap' ? RT_CAP : "This person can't take requests right now. Try someone else on this route.")
+    rtSay('agent', r.reason === 'seeker_cap' ? RT_CAP : "This profile can't take introductions right now. Try another one on this route.")
   }
   render()
 }
@@ -1099,6 +1145,7 @@ function routesRequestRows() {
 function routesAction(act, id) {
   if (act === 'rMenu') return rtMenu(!rt.menu), true
   if (act === 'rType') return rtKeyboard(!rt.keyboard), true
+  if (act === 'rIntro') return rtIntro(id), true
   if (act === 'rProfile') {
     // A profile of the people tree: it opens (their path, why they fit, the next step) and the others close.
     const block = rt.log.find((x) => x.kind === 'mentors' && x.ms.some((m) => m.id === id))
@@ -1176,6 +1223,7 @@ function bindRoutes() {
     rtTap()
   })
   screenEl.addEventListener('input', (e) => {
+    if (e.target.name === 'introMessage') return void ((rt.intros ||= {})[e.target.dataset.id] = e.target.value)
     if (e.target.name !== 'routesText') return
     rt.text = e.target.value
     rtFit(e.target)

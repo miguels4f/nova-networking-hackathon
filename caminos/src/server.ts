@@ -66,9 +66,9 @@ import {
   recordFeedback as recordMeetingFeedback, savePrep, seekerMeetings, setOnMeetingCancelled, sharedDb, warmMentors, withTimeout,
   get as poolGet, getSecret, readToken,
 } from "../../pool/src/index";
-import { buildDraft, draftSigParts, validateIntroRequest, type Draft, type DraftDeps } from "./draft";
+import { buildDraft, cleanIntroMessage, draftSigParts, validateIntroRequest, type Draft, type DraftDeps } from "./draft";
 import { BadRequest, codeOf, loggable } from "./errors";
-import { analyzeMeeting, askCommunity, askGuide, draftIntroWhy, englishOf, matchCommunityQuestion, recommendMember, extractProfile, feedbackTurn, interviewTurn, writePrep, mentorCard, mentorRoomTurn } from "./claude";
+import { analyzeMeeting, askCommunity, askGuide, draftIntroWhy, englishOf, selfIntro, matchCommunityQuestion, recommendMember, extractProfile, feedbackTurn, interviewTurn, writePrep, mentorCard, mentorRoomTurn } from "./claude";
 import { prepPayload, templatePrep } from "./prep";
 import { inDemo, recording, replayStats } from "./replay";
 import { checkDraft, contactOf, demoAccount, issueSession, mentorToken, readMentorToken, readSession, sameContact, signDraft, verifyGoogleToken } from "./auth";
@@ -388,8 +388,15 @@ const seekerWithPool = async (seekerId: string) => {
 };
 
 /** The seeker presses "Send" on a signed draft: the pool records the request and the mentor gets the intro email. */
-async function poolRequest({ seekerId, mentorId, subject, intro, why, ask, seeker, cited, sig }: any) {
+async function poolRequest({ seekerId, mentorId, subject, intro, why, ask, seeker, cited, sig, message }: any) {
   if (!checkDraft(draftSigParts(seekerId, mentorId, { subject, intro, why, ask, seeker, cited }), sig)) throw new BadRequest("the draft changed, ask for it again");
+  // The person's own introduction, when they wrote or edited one: it takes the place of our paragraph about them,
+  // in their words and marked as theirs. Checked here (cleanIntroMessage): the signature only covers what we wrote.
+  if (message !== undefined) {
+    const mine = cleanIntroMessage(message);
+    if (!mine.ok) throw new BadRequest(mine.reason);
+    why = `${seeker?.firstName ? `${seeker.firstName} introduces themself` : "In their own words"}: “${mine.text}”`;
+  }
   const f = await getSeeker(seekerId);
   if (missingFields(f.profile).length) throw new BadRequest("finish your conversation with Routes first");
   const to = await shownName(mentorId);
@@ -680,7 +687,9 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
   // /api/request check that the page returns exactly this draft.
   "/api/draft": async ({ seekerId, destination, bridge, mentorId, intake }) => {
     const d = await buildDraft({ seekerId, destination, bridge, mentorId }, draftDeps);
-    const out = { ...d, sig: signDraft(draftSigParts(seekerId, mentorId, d)) };
+    // A first version of the person's own introduction, for them to edit ("" without Claude: the page writes a plain one).
+    const self = hasKey ? await selfIntro((await getSeeker(seekerId)).profile, d.seeker?.destination || destination).catch((err) => (console.warn(`[caminos] self intro failed: ${codeOf(err)}`), "")) : "";
+    const out = { ...d, self, sig: signDraft(draftSigParts(seekerId, mentorId, d)) };
     if (intake === undefined) return out;
     // DEPRECATED: the current Routes tab (it sends `intake`) previews top, question and bottom, with the question it edited.
     const question = typeof intake?.question === "string" ? intake.question.slice(0, 500) : (await getSeeker(seekerId)).profile.question;

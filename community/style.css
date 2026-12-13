@@ -2262,6 +2262,48 @@ img.avatar {
   margin-top: 0;
   min-height: 46px;
 }
+/* The introduction, written in place on the last leaf. */
+.rtLeaves .say b {
+  display: block;
+  font: 20px/1.15 var(--serif);
+  letter-spacing: -0.03em;
+  color: var(--ink);
+}
+.rtLeaves .say .fine {
+  margin: 6px 0 8px;
+}
+.rtLeaves .say textarea {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 13px 15px;
+  border: 1px solid rgb(255 255 255 / 0.94);
+  border-radius: 16px;
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 8px 22px rgb(6 103 86 / 0.1);
+  font: inherit;
+  font-size: 15px;
+  line-height: 1.45;
+  color: var(--ink);
+  resize: none;
+}
+.rtLeaves .say .primary,
+.rtLeaves .say .secondary {
+  margin-top: 4px;
+  min-height: 48px;
+}
+.rtLeaves .sent {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  color: var(--blue);
+}
+.rtLeaves .sent svg {
+  flex: none;
+  margin-top: 2px;
+}
 /* It opens branch by branch: once when the profiles show, and each time one is opened. */
 .rtBranch.grow .rtTwigs > li,
 .rtLeaves > li {
