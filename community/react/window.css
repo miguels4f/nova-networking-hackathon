@@ -159,36 +159,39 @@ body:has(#app.career) { background: radial-gradient(ellipse at 0% 0%, #ffffff 0%
   padding-top: 12px;
 }
 
-/* The bottom bar is a bubble floating on the page's own light, like the hint on the talk screen: no solid bar across
-   the screen. The current tab is a filled pill. The page's content ends above it. */
+/* The bottom bar belongs to the page: no strip and no container around the tabs (a white pill holding a green pill
+   read as two layers). Each tab is its own soft bubble in the page's mint, see-through, and the current one is the
+   same bubble filled with the brand green. */
 #app.unifiedNav nav {
   position: absolute;
   z-index: 5;
   left: 14px;
   right: 14px;
   bottom: calc(10px + var(--safe));
-  gap: 4px;
-  padding: 6px;
-  border: 1px solid rgb(255 255 255 / 0.94);
-  border-radius: 999px;
-  background: rgb(255 255 255 / 0.78);
-  -webkit-backdrop-filter: blur(14px);
-  backdrop-filter: blur(14px);
-  box-shadow: 0 10px 28px rgb(6 103 86 / 0.14);
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
 }
 #app.unifiedNav nav button {
   position: relative;
-  min-height: 50px;
+  min-height: 54px;
   gap: 3px;
-  border-radius: 999px;
+  border: 1px solid rgb(255 255 255 / 0.5);
+  border-radius: 20px;
+  background: rgb(209 250 229 / 0.42);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
   font-size: 11.5px;
-  color: #536663;
+  color: #2f5a52;
   transition: background 0.2s ease, color 0.2s ease;
 }
 #app.unifiedNav nav button[aria-current] {
+  border-color: transparent;
   color: white;
   background: linear-gradient(135deg, #0c8971 0%, #066756 100%);
-  box-shadow: 0 6px 16px rgb(6 103 86 / 0.24);
 }
 #app.unifiedNav nav button[aria-current]::before {
   content: none;
