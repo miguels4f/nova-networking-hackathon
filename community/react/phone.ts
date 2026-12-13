@@ -130,6 +130,61 @@ export class Phone {
     profileRewrite?: ProfileRewrite
   }
 
+  private storageKey() {
+    if (!this.customCircle?.personalized || this.paired) return undefined
+    const scope = this.callId || this.circle.title || 'default'
+    return `routes.community.v1.${scope}.${this.primaryMentor() ? 'mentor' : 'seeker'}`
+  }
+  private loadPersonalizedState() {
+    const sk = this.storageKey()
+    if (!sk) return
+    try {
+      const saved = JSON.parse(localStorage.getItem(sk) ?? 'null')
+      if (!saved || typeof saved !== 'object') return
+      if (saved.account && typeof saved.account === 'object') Object.assign(this.state, saved.account)
+      if (typeof saved.mentorPaused === 'boolean') this.mentor.paused = saved.mentorPaused
+      if (Array.isArray(saved.completedNodes)) this.completedNodes = saved.completedNodes.filter((x: unknown): x is string => typeof x === 'string')
+      if (saved.extraRoadmapNodes && typeof saved.extraRoadmapNodes === 'object') this.extraRoadmapNodes = saved.extraRoadmapNodes
+      if (typeof saved.treeWave === 'number') this.treeWave = saved.treeWave
+      if (typeof saved.mentorPeerOffset === 'number') this.mentorPeerOffset = saved.mentorPeerOffset
+      if (typeof saved.mentorGrowthDone === 'boolean') this.mentorGrowthDone = saved.mentorGrowthDone
+      if (typeof saved.mentorGrowthCount === 'number') this.mentorGrowthCount = saved.mentorGrowthCount
+      if (saved.mentorGrowth && typeof saved.mentorGrowth === 'object') this.mentorGrowth = saved.mentorGrowth
+    } catch { /* Storage is optional. */ }
+  }
+  private savePersonalizedState() {
+    const sk = this.storageKey()
+    if (!sk) return
+    try {
+      localStorage.setItem(sk, JSON.stringify({
+        account: {
+          inCircle: this.state.inCircle,
+          inviteLater: this.state.inviteLater,
+          going: this.state.going,
+          saved: this.state.saved,
+          contacts: this.state.contacts,
+          skippedMatches: this.state.skippedMatches,
+          topics: this.state.topics,
+          answers: this.state.answers,
+          follows: this.state.follows,
+          reply: this.state.reply,
+          joined: this.state.joined,
+          thanked: this.state.thanked,
+          arrival: this.state.arrival,
+          requests: this.state.requests,
+        },
+        mentorPaused: this.mentor.paused,
+        completedNodes: this.completedNodes,
+        extraRoadmapNodes: this.extraRoadmapNodes,
+        treeWave: this.treeWave,
+        mentorPeerOffset: this.mentorPeerOffset,
+        mentorGrowthDone: this.mentorGrowthDone,
+        mentorGrowthCount: this.mentorGrowthCount,
+        mentorGrowth: this.mentorGrowth,
+      }))
+    } catch { /* Storage is optional. */ }
+  }
+
   get fixedProfile() { return this.paired || !!this.demoRole || !!this.customCircle }
 
   constructor(
@@ -145,8 +200,9 @@ export class Phone {
       this.selected = 10 + (role === 'mentor' ? mentorId : seekerId)
       this.directMessages = [...(customCircle.directChat?.messages ?? [])]
       if (role === 'mentor' && customCircle.personalized) {
+        this.accounts[seekerId].inCircle = true
         const rawFirst = customCircle.members[seekerId]?.first || ''
-        const mentee = !rawFirst || ['you', 'your', 'your mentee', 'member'].includes(rawFirst.trim().toLowerCase()) ? 'Javier' : rawFirst
+        const mentee = !rawFirst || ['you', 'your', 'your mentee', 'member'].includes(rawFirst.trim().toLowerCase()) ? 'your mentee' : rawFirst
         const peer = customCircle.members.find((m) => m.alum && m.id !== mentorId)
         const now = new Date()
         const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
@@ -158,7 +214,7 @@ export class Phone {
             day: today,
             time: hhmm,
             text: `Nice call with ${mentee}. I’ll drop their private journal updates here whenever they try your advice.`,
-            action: { label: `Open ${mentee}’s journal`, link: 'mentorNode:mentee' },
+            action: { label: mentee === 'your mentee' ? 'Open mentee journal' : `Open ${mentee}’s journal`, link: 'mentorNode:mentee' },
           },
           ...(peer
             ? [{
@@ -171,8 +227,13 @@ export class Phone {
               }]
             : []),
         ]
-        this.mentorDraftText = `Hi ${mentee}, really enjoyed our call — let me know how that first step goes whenever you try it!`
+        if (!this.directMessages.some((m) => m.from === 'mentor')) {
+          this.mentorDraftText = mentee === 'your mentee'
+            ? `Hi there, really enjoyed our call — let me know how that first step goes whenever you try it!`
+            : `Hi ${mentee}, really enjoyed our call — let me know how that first step goes whenever you try it!`
+        }
       }
+      this.loadPersonalizedState()
       return
     }
     if (demoRole === 'worker') this.selected = 10 + seekerId
@@ -218,8 +279,8 @@ export class Phone {
   communityRole(id: number, scenario = this.scenario) {
     const circle = this.customCircle && scenario === 1 ? this.customCircle : scenarios[scenario]
     const established = circle.members[id].alum || !!this.worlds[scenario][id]?.arrival
-    if (circle.personalized) return established ? circle.job : 'Exploring ' + circle.job
     if (circle.school) return established ? 'Alumni' : 'Student'
+    if (circle.personalized) return established ? circle.job : 'Exploring ' + circle.job
     if (circle.job==='Founder') return established ? 'Founder' : 'Aspiring founder'
     return established ? circle.title : 'Switching to ' + circle.title
   }
@@ -291,6 +352,7 @@ export class Phone {
   get shown(): Page {
     if (this.page === 'Roadmap' && this.roadmap) return 'Roadmap'
     if (this.page === 'MentorHome' && this.isPersonalizedMentor && this.hasCircle()) return 'MentorHome'
+    if (this.page === 'Routes' && this.isPersonalizedMentor && this.activeChat === 'mentor') return 'Routes'
     if (this.hasCircle() && this.page === 'Path') return this.roadmap ? 'Roadmap' : this.isPersonalizedMentor ? 'MentorHome' : 'Home'
     return !this.hasCircle() && !['Path', 'Chat'].includes(this.page) ? 'Path' : this.page
   }
@@ -315,7 +377,7 @@ export class Phone {
     }
     this.sheetOpen = false
     this.notify(exists ? 'Step marked in progress' : 'Step completed')
-    this.render()
+    this.persist()
   }
 
   onJournalShared(title: string) {
@@ -423,7 +485,7 @@ export class Phone {
     const { day, time } = this.nowStamp()
     const nextPeer = this.nextUnconnectedPeer()
     const rawFirst = this.members[seekerId]?.first || ''
-    const mentee = !rawFirst || ['you', 'your', 'your mentee', 'member'].includes(rawFirst.trim().toLowerCase()) ? 'Javier' : rawFirst
+    const mentee = !rawFirst || ['you', 'your', 'your mentee', 'member'].includes(rawFirst.trim().toLowerCase()) ? 'Your mentee' : rawFirst
     this.proactiveMessages = this.proactiveMessages.map((msg) => {
       if (msg.id !== 'mentor-welcome-2') return msg
       if (paused) {
@@ -633,6 +695,7 @@ export class Phone {
   }
   persist() {
     if (this.paired) parent.postMessage({ type: 'activity', worlds: this.sharedWorlds() }, '*')
+    else if (this.customCircle?.personalized) this.savePersonalizedState()
     else if (!this.demoRole)
       try {
         localStorage.setItem(key, JSON.stringify({ selected: this.selected, worlds: this.worlds }))
@@ -684,7 +747,7 @@ export class Phone {
       this.state.focus = 'main'
     }
     this.sheetOpen = false
-    this.filter = name === 'Alumni' ? (this.career ? 'In the field' : 'Alumni') : 'All'
+    this.filter = name === 'Alumni' ? (this.career && !this.circle.school ? 'In the field' : 'Alumni') : 'All'
     this.page = (name === 'Alumni' ? 'People' : name) as Page
     if (this.page !== 'Chat') this.toast = ''
     if (this.page !== 'Circles') this.search = ''
@@ -1146,8 +1209,7 @@ export class Phone {
     for (const name in data) {
       if (!data[name].trim()) {
         const field = form.elements.namedItem(name) as Field
-        field.setCustomValidity('Please add some text.')
-        form.reportValidity()
+        this.complain(field, 'Please add some text.')
         return
       }
     }

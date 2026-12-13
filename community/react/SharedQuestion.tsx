@@ -44,11 +44,23 @@ export function SharedQuestion({ p }: { p: Phone }) {
 }
 
 export function groupedQuestions(p: Phone): View {
-  const versions = p.circle.personalized
-    ? (p.circle.featuredQuestions?.slice(0, 3) ?? [p.circle.question])
-    : p.founders ? ['When did you quit your job?', 'How much traction was enough to leave?', 'When did you go full time?'] : p.career
-      ? ['Which patient care skills belong on a research CV?', 'What should I keep from nursing on my CV?', 'How do I put hospital work on a clinical research CV?']
-      : ['How can I rehearse a client interview?', 'Can I practice interviewing a client with a friend?', 'How do I simulate a client interview for an FDE role?']
+  if (p.circle.personalized) {
+    const askers = [3, 4, 6].map((id) => p.members[id]).filter(Boolean)
+    return ['One answer for everyone', <>
+      <p>These members in {p.circle.title} are all asking the same question.</p>
+      {askers.map((m) => <div key={m.id} className="networkRow">
+        {avatar(p, m.id, 35)}<span className="identity"><strong>{m.name}</strong><small>{m.role} · {m.topic}</small></span>
+      </div>)}
+      {(p.state.joined || p.otherAccount().joined) && <p>{Number(!!p.state.joined)+Number(!!p.otherAccount().joined)} more following privately</p>}
+      <div className="impactIntro"><small>Shared question</small><h3>{p.circle.question}</h3></div>
+      {!p.state.reply && !p.otherAccount().reply && (p.career || p.isMentor()) && action(p,'reply','Answer '+audience(p)+' people','send')}
+      {!p.isPersonalizedMentor && !p.state.reply && !p.otherAccount().reply && (p.career || !p.isMentor()) && action(p,'join',p.state.joined?'Unfollow':'I’m curious too','users','secondary')}
+      {(p.state.reply || p.otherAccount().reply) && action(p,'close','Back to the answer','arrow-right')}
+    </>]
+  }
+  const versions = p.founders ? ['When did you quit your job?', 'How much traction was enough to leave?', 'When did you go full time?'] : p.career
+    ? ['Which patient care skills belong on a research CV?', 'What should I keep from nursing on my CV?', 'How do I put hospital work on a clinical research CV?']
+    : ['How can I rehearse a client interview?', 'Can I practice interviewing a client with a friend?', 'How do I simulate a client interview for an FDE role?']
   return ['One answer for everyone', <>
     <p>These members asked the same thing in different ways.</p>
     {versions.map((text,i)=><div key={text} className="networkRow">

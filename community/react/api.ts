@@ -104,12 +104,34 @@ export async function postPublic(path: string, data: unknown, timeout = 30000): 
   })
 }
 
+const MENTOR_TOKEN_PATHS = new Set([
+  '/api/community/sync',
+  '/api/community/chat',
+  '/api/community/skill',
+  '/api/community/recommend',
+  '/api/community/match',
+])
+
 // Every request carries a session. A person signed in to Routes uses their own; everyone else
 // uses this browser's demo account, so each phone of the demo can reach the agent.
+// External mentors arriving via a signed ?mentor=<token> link authenticate with that token
+// even when demo sign-in is disabled.
 export async function post(p: Phone, path:string, data:unknown, timeout=8000, retry=true):Promise<Response> {
+  const mentorTok = p.isPersonalizedMentor && MENTOR_TOKEN_PATHS.has(path) ? p.mentorToken : undefined
+  const payload = mentorTok && data && typeof data === 'object' && !Array.isArray(data)
+    ? { ...(data as Record<string, unknown>), t: (data as Record<string, unknown>).t ?? mentorTok }
+    : data
   const own = p.circle.personalized ? signedIn() : (connectedDemo(p) ? undefined : signedIn())
   let token = own
   if (!token) {
+    if (mentorTok) {
+      return fetch(path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(timeout),
+      })
+    }
     login ??= demoToken().catch(err=>{login=undefined;throw err})
     try {
       token = await login
@@ -120,7 +142,7 @@ export async function post(p: Phone, path:string, data:unknown, timeout=8000, re
   }
   const response = await fetch(path,{method:'POST',
     headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},
-    body:JSON.stringify(data),signal:AbortSignal.timeout(timeout)})
+    body:JSON.stringify(payload),signal:AbortSignal.timeout(timeout)})
   if (response.status === 401 && own && retry && ['localhost', '127.0.0.1'].includes(location.hostname)) {
     try { useLocalCall(await demoToken()) } catch { return response }
     return post(p, path, data, timeout, false)

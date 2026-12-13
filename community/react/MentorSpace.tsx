@@ -17,7 +17,8 @@ import './mentor-space.css'
 export function seekerLabels(first: string) {
   const norm = first.trim().toLowerCase()
   const generic = !norm || norm === 'you' || norm === 'your' || norm === 'your mentee' || norm === 'member'
-  const name = generic ? 'Javier' : first.trim()
+  if (generic) return { lower: 'your mentee', title: 'Your mentee' }
+  const name = first.trim()
   return {
     lower: name,
     title: name,
@@ -57,7 +58,7 @@ async function fetchLiveMentorGrowth(p: Phone, kind: 'radar' | 'profile') {
       skill: kind,
       prompt,
       history: [],
-      context: JSON.stringify(communityContext(p)),
+      context: JSON.stringify({ ...communityContext(p), callId: p.callId, campus: !!p.circle.school }),
     }, 35000)
     const data = await res.json().catch(() => ({}))
     if (res.ok && data.reply && data.mode !== 'offline' && data.mode !== 'unverified') {
@@ -71,7 +72,7 @@ async function fetchLiveMentorGrowth(p: Phone, kind: 'radar' | 'profile') {
       p.mentorGrowthDone = false
       p.mentorGrowthCount += 1
       p.treeWave += 1
-      p.render()
+      p.persist()
       return true
     }
   } catch { /* fall back gracefully */ }
@@ -79,7 +80,7 @@ async function fetchLiveMentorGrowth(p: Phone, kind: 'radar' | 'profile') {
   p.mentorGrowthDone = false
   p.mentorGrowthCount += 1
   p.treeWave += 1
-  p.render()
+  p.persist()
   return false
 }
 
@@ -163,6 +164,56 @@ export function MentorInvite({ p }: { p: Phone }) {
   )
 }
 
+export function MentorPrivateSpace({ p }: { p: Phone }) {
+  const seeker = p.members[seekerId]
+  const me = p.members[mentorId]
+  const s = seekerLabels(seeker.first)
+  const journalEntries = p.circle.journal?.entries ?? []
+  return (
+    <section className="msWrap">
+      <div className="msBar">
+        <strong className="msBrand"><RoutesLogo /> Routes</strong>
+        <button className="msRolePill" {...on(p, 'profile')}>
+          {me.first}
+        </button>
+      </div>
+
+      <div className="msHero">
+        <h1>Your call with {s.title}</h1>
+        <p>You stayed out of the community for now. Your private space with {s.lower} is still here anytime.</p>
+      </div>
+
+      <div className="msHelpedCard">
+        <div className="row">
+          {identity(p, seekerId, `${seeker.role} → ${p.circle.goal}`, 46)}
+        </div>
+        {journalEntries.length > 0 ? (
+          <SharedEntries p={p} />
+        ) : (
+          <p className="msHelpedEmpty">
+            Private journal updates from {s.lower} will appear right here whenever they share what they tried after your call.
+          </p>
+        )}
+        <button
+          type="button"
+          className="primary"
+          data-act="openMenteeChatPrivate"
+          onClick={() => {
+            p.activeChat = 'mentor'
+            p.chatSlideIn = true
+            p.markDirectRead()
+            p.go('Routes')
+          }}
+        >
+          <MessageSquare size={17} /> Message {s.lower}
+        </button>
+      </div>
+
+      {action(p, 'showInvitation', 'Join Routes community', 'arrow-right', 'secondary')}
+    </section>
+  )
+}
+
 export function MentorNetworkHome({ p }: { p: Phone }) {
   const [growing, setGrowing] = useState(false)
   const me = p.members[mentorId]
@@ -238,9 +289,9 @@ export function MentorNetworkHome({ p }: { p: Phone }) {
     // Rotate to fresh same-level peers and fetch a fresh senior read/profile tip
     p.mentorPeerOffset += 1
     const nextKind = p.mentorGrowthCount % 2 === 0 ? 'radar' : 'profile'
-    await fetchLiveMentorGrowth(p, nextKind)
+    const liveOk = await fetchLiveMentorGrowth(p, nextKind)
     setGrowing(false)
-    p.notify('Your network grew new branches')
+    p.notify(liveOk ? 'Your network grew new branches' : 'Refreshed with next peer matches')
   }
 
   function openRoutesChat() {
@@ -395,8 +446,8 @@ function MentorGrowthSheet({ p }: { p: Phone }) {
           p.mentorGrowthDone = !p.mentorGrowthDone
           if (p.mentorGrowthDone) p.recordAction(`Completed senior growth read: ${growth.title}`)
           p.closeSheet()
+          p.persist()
           p.notify(p.mentorGrowthDone ? 'Marked done · Tap Grow next branches' : 'Marked in progress')
-          p.render()
         }}
       >
         {p.mentorGrowthDone ? 'Undo completion' : 'Mark as read & done'} {!p.mentorGrowthDone && icon('check', 17)}

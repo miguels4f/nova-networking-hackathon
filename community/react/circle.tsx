@@ -77,7 +77,7 @@ export function header(p: Phone) {
           </>
         : <>
             <h1>{page}</h1>
-            {page === 'People' && action(p, 'page:Home', group.title, 'arrow-right', 'link')}
+            {(page === 'People' || page === 'Saved') && action(p, 'page:Home', group.title, 'arrow-right', 'link')}
           </>}
     </header>
   )
@@ -110,15 +110,23 @@ export function person(p: Phone, id: number) {
 const people = (p: Phone, ids: number[]) => ids.map((id) => <Fragment key={id}>{person(p, id)}</Fragment>)
 
 export function question(p: Phone, i: number) {
-  const [title, id, date] = p.questions[i]
+  const entry = p.questions[i]
+  if (!entry) return null
+  const [title, id, date] = entry
+  const author = p.members[id]
+  if (!author) return null
   return (
     <button className="question" {...on(p, 'answer:' + i)}>
       <strong>{title}</strong>
-      <span className="row">{avatar(p, id, 24)}{p.members[id].name} · {date}{icon('chevron-right', 16)}</span>
+      <span className="row">{avatar(p, id, 24)}{author.name} · {date}{icon('chevron-right', 16)}</span>
     </button>
   )
 }
-const questionCardFor = (p: Phone, id: number) => question(p, p.questions.findIndex((q) => q[1] === id))
+const questionIndexFor = (p: Phone, id: number) => p.questions.findIndex((q) => q[1] === id)
+const questionCardFor = (p: Phone, id: number) => {
+  const idx = questionIndexFor(p, id)
+  return idx >= 0 ? question(p, idx) : null
+}
 
 export function answerCard(p: Phone) {
   if (!p.seeker.requests[mentorId] || !p.mentor.directAnswer) return null
@@ -163,12 +171,13 @@ export function home(p: Phone) {
 
 export function peoplePage(p: Phone) {
   const { seeker, filter } = p
+  const isCampus = !!p.circle.school || !p.career
   const shown = p.members
     .filter((m) => p.visibleMember(m.id))
     .filter((m) => filter === 'All' || ['Alumni', 'In the field'].includes(filter) === (m.alum || !!(m.id === seekerId && seeker.arrival)))
   return <>
     <div className="filters">
-      {['All', p.career ? 'In the field' : 'Alumni', p.career ? 'Exploring' : 'Students'].map((f) => (
+      {['All', isCampus ? 'Alumni' : 'In the field', isCampus ? 'Students' : 'Exploring'].map((f) => (
         <button key={f} {...on(p, 'filter:' + f)} aria-pressed={filter === f}>{f}</button>
       ))}
     </div>
@@ -181,7 +190,7 @@ export function eventCard(p: Phone) {
     <button className="panel" {...on(p, 'event')}>
       <span className="row">
         <span className="date">DEC<b>17</b></span>
-        <span className="identity"><strong>{p.circle.meetup}</strong><small>Thu, 18:30 · {p.career ? 'Online' : 'Madrid'}</small></span>
+        <span className="identity"><strong>{p.circle.meetup}</strong><small>Thu, 18:30 · {p.career && !p.circle.school ? 'Online' : 'Madrid'}</small></span>
         {icon('chevron-right', 18)}
       </span>
       <span className="note row">{stack(p, shownAttendees(p))}{p.seatLabel()}</span>
@@ -208,10 +217,20 @@ function requestButton(p: Phone, m: Member) {
   const { seeker, mentor, state } = p
   if (p.state.contacts?.[m.id]) return action(p,'peerChat:'+m.id,'Message '+m.first,'send')
   if (m.id === p.me) return action(p, 'profile', 'My profile', 'user-round')
+  if (p.isPersonalizedMentor && p.mentor.paused && m.id !== seekerId) {
+    return action(p, 'mentorNode:locked', 'Peer networking paused · Unlock', 'lock-keyhole', 'secondary')
+  }
   if (p.primaryMentor() && m.id === seekerId && seeker.requests[mentorId]) return action(p, 'direct', 'View private question', 'mail')
   if (m.id === mentorId && mentor.paused && !seeker.requests[mentorId]) return <p>Private questions are paused this week.</p>
-  if (p.primaryMentor() && m.id === seekerId)
+  if (p.primaryMentor() && m.id === seekerId) {
+    if (p.isPersonalizedMentor) {
+      return action(p, 'mentorNode:mentee', `Open ${m.first}’s journal & chat`, 'messages-square')
+    }
     return seeker.progress ? action(p, 'impact', 'View follow-up', 'mail') : <p>You’ve already met.</p>
+  }
+  if (p.circle.personalized && m.id !== p.otherId() && p.visibleMember(m.id)) {
+    return action(p, 'match:' + m.id, 'Meet ' + m.first, 'sparkles')
+  }
   const asked = state.requests[m.id]
   return action(p, 'ask:' + m.id,
     asked ? 'View my request' : m.alum ? 'Ask ' + m.first + ' a question' : 'Meet ' + m.first,
@@ -291,13 +310,22 @@ function profile(p: Phone): View {
 
 function path(p: Phone): View {
   const guide = p.members[0]
+  const stageBadge = p.circle.school
+    ? 'Your stage'
+    : p.circle.personalized
+      ? 'Starting point'
+      : p.founders
+        ? 'Also building'
+        : p.career
+          ? 'Also from nursing'
+          : 'Your stage'
   return [guide.first + '’s path', <>
     <div className="row">{identity(p, 0, memberDetails(p, guide), 52)}{saveButton(p, 'path')}</div>
     <div className="timeline">
       {p.circle.timeline.map(([date, step], i) => (
         <div key={date}>
           <small>{date}</small><strong>{step}</strong>
-          {!p.isMentor() && i === 0 && <span className="badge">{p.founders ? 'Also building' : p.career ? 'Also from nursing' : 'Your stage'}</span>}
+          {!p.isMentor() && !p.primaryMentor() && i === 0 && <span className="badge">{stageBadge}</span>}
         </div>
       ))}
     </div>
@@ -307,6 +335,9 @@ function path(p: Phone): View {
 }
 
 function ask(p: Phone, m: Member): View {
+  if (p.isPersonalizedMentor && p.mentor.paused && m.id !== seekerId) {
+    return mentorNodeView(p, 'locked')!
+  }
   const { state, mentor, circle } = p
   const asked = state.requests[m.id]
   const toMentor = m.id === mentorId
@@ -328,18 +359,18 @@ function ask(p: Phone, m: Member): View {
           <p className="fine">
             {toMentor
               ? 'Your follow-up goes directly to ' + p.guideName() + '.'
-              : `The AI agent introduces you ${p.career ? 'by your first name only' : 'as a ' + circle.school + ' ' + (p.isMentor() ? 'alum' : 'student')} and shares your exact words privately. You only hear back if ${m.first} accepts.`}
+              : `The AI agent introduces you ${p.career && !circle.school ? 'by your first name only' : 'as a ' + circle.school + ' ' + (p.isMentor() || p.primaryMentor() ? 'alum' : 'student')} and shares your exact words privately. You only hear back if ${m.first} accepts.`}
           </p>
           <button className="primary">{toMentor ? 'Ask privately' : 'Request intro'} {icon('send', 17)}</button>
           <small className="center">Demo only · No email will be sent</small>
         </form>}
-    {!asked && m.alum && m.id !== 0 && m.id < 9 && <><h3>Already answered by {m.first}</h3>{questionCardFor(p, m.id)}</>}
+    {!asked && m.alum && m.id !== 0 && m.id < 9 && questionIndexFor(p, m.id) >= 0 && <><h3>Already answered by {m.first}</h3>{questionCardFor(p, m.id)}</>}
   </>]
 }
 
 function arrival(p: Phone, value = p.state.arrival): View {
   return ['I landed the role', <>
-    <p>What would have helped you a year ago? Leave one tip for the next {p.career ? 'career changer' : p.circle.school + ' student'}.</p>
+    <p>What would have helped you a year ago? Leave one tip for the next {p.career && !p.circle.school ? 'career changer' : p.circle.school + ' student'}.</p>
     <form id="arrival">
       <label>Company<input required name="company" maxLength={50} defaultValue={value?.company || ''} placeholder="Where did you start?" /></label>
       <label>What worked for you?<textarea required name="story" maxLength={500} placeholder="The moment things changed was…" defaultValue={value?.story || ''} /></label>
@@ -429,12 +460,15 @@ export function view(p: Phone, route: string): View {
         {id !== p.me && id !== p.otherId() && p.visibleMember(id) && !state.contacts?.[id]
           ? action(p,'match:'+id,'Meet ' + m.first,'sparkles')
           : requestButton(p, m)}
-        {m.alum && id < 9 && <><h3>Community answer</h3>{questionCardFor(p, id)}</>}
+        {m.alum && id !== 0 && id < 9 && questionIndexFor(p, id) >= 0 && <><h3>Community answer</h3>{questionCardFor(p, id)}</>}
       </>]
     }
     case 'answer': {
-      const [title, who, date] = p.questions[id]
+      const entry = p.questions[id]
+      if (!entry) return ['Community answer', <p>This answer is unavailable.</p>]
+      const [title, who, date] = entry
       const author = p.members[who]
+      if (!author) return ['Community answer', <p>This answer is unavailable.</p>]
       return ['Community answer', <>
         <div className="row">{identity(p, who)}{saveButton(p, n)}</div>
         <h2>{title}</h2>

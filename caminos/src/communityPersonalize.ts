@@ -393,9 +393,9 @@ export function assembleCircle(params: {
   mentorCard?: MentorCard;
 }): PersonalizedCircle {
   const { generated: g, role, seekerPicture, mentorCard } = params;
-  const seekerName = clean(params.seekerName, 60) || "You";
+  const seekerName = clean(params.seekerName, 60) || (role === "mentor" ? "Your mentee" : "You");
   const mentorName = clean(params.mentorName, 60) || "Your mentor";
-  const seekerFirst = firstOf(seekerName, "Javier");
+  const seekerFirst = firstOf(seekerName, role === "mentor" ? "Your mentee" : "You");
   const mentorFirst = firstOf(mentorName, "Mentor");
   const sub = (s: string) => replaceNames(clean(s, 600), mentorFirst, seekerFirst);
 
@@ -411,6 +411,20 @@ export function assembleCircle(params: {
 
   const backupFirsts = ["Mateo", "Valeria", "Nicolás", "Clara", "Andrés", "Beatriz", "Raúl", "Luciana"];
   const takenFirsts = new Set([seekerFirst.toLowerCase(), mentorFirst.toLowerCase()]);
+  const genericRoleRe = /^(peer|mentor|mentee|member|seeker|user|student|alum|alumni|helper|guide|career switcher)$/i;
+  const targetJob = sub(g.job || fallback.job);
+  const targetTitle = sub(g.title || fallback.title);
+  const fallbackPeerRole = (id: number, alum: boolean): string => {
+    if (alum) {
+      if (id === 1) return `${targetJob} · Career switcher`;
+      if (id === 2) return `Senior ${targetJob}`;
+      return `${targetJob} Lead`;
+    }
+    if (id === 3) return `Moving into ${targetTitle}`;
+    if (id === 4) return `Exploring ${targetTitle}`;
+    if (id === 6) return `Transitioning to ${targetTitle}`;
+    return `Aspiring ${targetTitle}`;
+  };
   const makePeer = (id: number, p: { name: string; role: string; topic: string; story: string }, alum: boolean): PersonalizedMember => {
     let name = clean(p.name, 60) || `Member ${id}`;
     let first = firstOf(name, "Member");
@@ -421,12 +435,14 @@ export function assembleCircle(params: {
       first = replacement;
     }
     takenFirsts.add(first.toLowerCase());
+    const rawRole = sub(p.role);
+    const resolvedRole = !rawRole || genericRoleRe.test(rawRole) ? fallbackPeerRole(id, alum) : rawRole;
     return {
       id,
       name,
       first,
-      role: sub(p.role) || (alum ? g.job : `Exploring ${g.title}`),
-      topic: sub(p.topic) || g.title,
+      role: resolvedRole,
+      topic: sub(p.topic) || targetTitle,
       story: sub(p.story),
       alum,
       initialsAvatar: true,
@@ -467,12 +483,23 @@ export function assembleCircle(params: {
   ];
 
   const expSlots = [1, 2, 5];
-  const rawQuestions = (g.answeredQuestions?.length ? g.answeredQuestions : fallback.answeredQuestions).slice(0, 3);
-  const questions: [string, number, string][] = rawQuestions.map((q, i) => [
-    sub(q.title),
-    expSlots[Math.min(Math.max(0, Number(q.authorSlot) || 0), 2)] ?? expSlots[i % 3],
-    clean(q.date, 24) || "This week",
-  ]);
+  const rawQuestions = [
+    ...(g.answeredQuestions ?? []),
+    ...fallback.answeredQuestions,
+  ].slice(0, 3);
+  const usedSlots = new Set<number>();
+  const questions: [string, number, string][] = rawQuestions.map((q, i) => {
+    const preferred = expSlots[Math.min(Math.max(0, Number(q.authorSlot) || 0), 2)];
+    const authorId = !usedSlots.has(preferred)
+      ? preferred
+      : expSlots.find((s) => !usedSlots.has(s)) ?? expSlots[i % 3];
+    usedSlots.add(authorId);
+    return [
+      sub(q.title),
+      authorId,
+      clean(q.date, 24) || "This week",
+    ];
+  });
 
   const rawTimeline = (g.mentorProfile?.timeline?.length ? g.mentorProfile.timeline : fallback.mentorProfile.timeline).slice(0, 4);
   const timeline: [string, string][] = rawTimeline.map((t) => [sub(t.when), sub(t.what)]);

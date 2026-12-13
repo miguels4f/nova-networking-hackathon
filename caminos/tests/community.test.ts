@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import { addPost, communityFeed, joinCommunity } from "../src/journey";
 import { emptyIntake } from "../src/interview";
+import { assembleCircle, templateCommunity } from "../src/communityPersonalize";
 
 const member = (id:string) => ({id,profile:emptyIntake(),sessions:[]});
 test("only members of the same community see posts and only first names are exposed",()=>{
@@ -17,4 +18,49 @@ test("requires membership and rejects empty or oversized posts",()=>{
   const p=member("demo-paquita");
   expect(()=>addPost(p,"tip","test")).toThrow();
   for(const text of [" ","a".repeat(601)]) expect(()=>addPost(joinCommunity(p,"Clinical Research","Paquita"),"tip",text)).toThrow();
+});
+test("assembleCircle assigns distinct experienced-peer author slots even when generated slots collide",()=>{
+  const base = templateCommunity({
+    role: "seeker",
+    seeker: { currentRole: "Engineer", sector: "", education: "", city: "", likes: "", dislikes: "", motivation: "", worries: "", constraints: "", destinationHint: "FDE", question: "How?", insights: [], interviewSummary: "" },
+    mentor: { path: ["FDE"] },
+    call: { destination: "FDE", question: "How?", reasons: [], feedbackSummary: "", transcriptExcerpt: "" },
+  });
+  const circle = assembleCircle({
+    generated: {
+      ...base,
+      answeredQuestions: [
+        { title: "Q1", authorSlot: 0, date: "This week" },
+        { title: "Q2", authorSlot: 0, date: "This week" },
+      ],
+    },
+    role: "seeker",
+    seekerName: "Javier",
+    mentorName: "Jorge",
+  });
+  expect(circle.questions).toHaveLength(3);
+  expect(circle.questions.map(([, authorId]) => authorId).sort()).toEqual([1, 2, 5]);
+});
+test("assembleCircle replaces generic peer/mentor roles with domain roles",()=>{
+  const base = templateCommunity({
+    role: "seeker",
+    seeker: { currentRole: "Aero Engineer", sector: "", education: "", city: "", likes: "", dislikes: "", motivation: "", worries: "", constraints: "", destinationHint: "Forward Deployed Engineer", question: "How?", insights: [], interviewSummary: "" },
+    mentor: { path: ["Forward Deployed Engineer"] },
+    call: { destination: "Forward Deployed Engineer", question: "How?", reasons: [], feedbackSummary: "", transcriptExcerpt: "" },
+  });
+  const circle = assembleCircle({
+    generated: {
+      ...base,
+      experiencedPeers: base.experiencedPeers.map((p, i) => ({ ...p, role: i === 0 ? "mentor" : "peer" })),
+      exploringPeers: base.exploringPeers.map((p) => ({ ...p, role: "peer" })),
+    },
+    role: "seeker",
+    seekerName: "Javier",
+    mentorName: "Jorge",
+  });
+  for (const m of circle.members) {
+    if (m.id === 0 || m.id === 7) continue;
+    expect(m.role.toLowerCase()).not.toBe("peer");
+    expect(m.role.toLowerCase()).not.toBe("mentor");
+  }
 });

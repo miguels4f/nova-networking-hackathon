@@ -256,6 +256,8 @@ function RoutesWhatsAppThread({ p }: { p: Phone }) {
     try {
       const ctx = JSON.stringify({
         ...communityContext(p),
+        callId: p.callId,
+        campus: !!p.circle.school,
         ...((skill === 'radar' || skill === 'chat') ? { readArticles: readArticles(p) } : {}),
         roadmap: p.roadmap
           ? {
@@ -347,11 +349,11 @@ function RoutesWhatsAppThread({ p }: { p: Phone }) {
         <button
           type="button"
           className="waBackBtn"
-          aria-label="Back to Chats"
+          aria-label={p.hasCircle() ? 'Back to Chats' : 'Back'}
           data-act="backToChats"
           onClick={() => {
             p.activeChat = 'list'
-            p.go('Messages')
+            p.go(p.hasCircle() ? 'Messages' : 'Path')
           }}
         >
           <ChevronLeft size={20} />
@@ -506,10 +508,13 @@ function MentorWhatsAppThread({ p }: { p: Phone }) {
   const partnerFirst = isMentor ? seekerLabels(partner.first).lower : partner.first
   const direct = p.directMessages
   const mySentCount = direct.filter((m) => m.from === mySide).length
-  const initialDraft = p.mentorDraftText ?? p.roadmap?.mentorDraft ?? (isMentor
+  const defaultFirstDraft = p.roadmap?.mentorDraft ?? (isMentor
     ? `Hi ${partnerName}, really enjoyed our call — let me know how that first step goes whenever you try it!`
     : `Hi ${partner.first}, thanks again for our call!`)
-  const [draft, setDraft] = useState(mySentCount ? '' : initialDraft)
+  const initialDraft = p.mentorDraftText !== undefined
+    ? p.mentorDraftText
+    : (mySentCount ? '' : defaultFirstDraft)
+  const [draft, setDraft] = useState(initialDraft)
   const [invited, setInvited] = useState(false)
   const [slide] = useState(() => {
     const v = p.chatSlideIn
@@ -571,11 +576,11 @@ function MentorWhatsAppThread({ p }: { p: Phone }) {
         <button
           type="button"
           className="waBackBtn"
-          aria-label="Back to Chats"
+          aria-label={p.hasCircle() ? 'Back to Chats' : 'Back'}
           data-act="backToChats"
           onClick={() => {
             p.activeChat = 'list'
-            p.go('Messages')
+            p.go(p.hasCircle() ? 'Messages' : 'Path')
           }}
         >
           <ChevronLeft size={20} />
