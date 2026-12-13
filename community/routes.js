@@ -303,15 +303,19 @@ function rtIntroLeaf(x, m, i) {
 // A plain first version when the server could not write one: only what can be said safely in the first person
 // (their job, their city, where they want to go); they add the rest themselves.
 function rtIntroFallback(d) {
+  // Without Claude's version (selfIntro in caminos/src/claude.ts), the same four lines Javi chose: the shared move, where the
+  // writer starts and is based, what pulls them, and the same call to action.
   const p = rt.intake || {}
   const s = d.seeker || {}
   const role = String(p.currentRole || '').trim()
-  const who = [s.firstName && `I’m ${s.firstName}`, role && `${s.firstName ? 'I work as' : 'I’m'} ${/^[aeiou]/i.test(role) ? 'an' : 'a'} ${role.toLowerCase()}`].filter(Boolean).join(' and ')
+  const goal = rtEn(s.destination || '')
+  const why = String(p.motivation || p.likes || '').trim().replace(/[.!?]+$/, '')
   return [
-    `Hi${who ? ', ' + who : ''}${p.city ? ' in ' + p.city : ''}.`,
-    `I’d like to move towards ${rtEn(s.destination || '').toLowerCase() || 'something new'}, and you already made a move like that.`,
-    'I’d love to hear how you did it and what you would do in my place.',
-  ].join(' ')
+    'You made the move I want to make.',
+    `I'm trying to make the same move!${role || goal ? ` From ${role || 'where I am'} to ${goal || 'something new'}.` : ''}${p.city ? ` Based in ${p.city}.` : ''}`,
+    why ? `${why.charAt(0).toUpperCase() + why.slice(1)}.` : '', // their own words from the interview
+    'Would love to chat and hear your advice!',
+  ].filter(Boolean).join('\n\n')
 }
 function rtIntro(id) {
   const block = rt.log.find((x) => x.kind === 'mentors' && x.ms.some((m) => m.id === id))
