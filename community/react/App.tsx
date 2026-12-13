@@ -8,7 +8,7 @@ import { QuestionsMenu } from './Community'
 import { Routes } from './Routes'
 import { WhatsAppChatsList, WhatsAppThreadRouter } from './WhatsAppHub'
 import { RoadmapView } from './RoadmapView'
-import { MentorInvite, MentorNetworkHome } from './MentorSpace'
+import { MentorInvite, MentorNetworkHome, MentorPrivateSpace } from './MentorSpace'
 import { Invitation } from './Invitation'
 import '../style.css'
 import '../debrief.css'
@@ -81,14 +81,15 @@ export function PhoneApp({ phone: p }: { phone: Phone }) {
   useSyncExternalStore(p.subscribe, p.snapshot)
   useEffect(() => watchDaily(p), [p])
   useEffect(() => {
-    if (!p.live || !p.circle.personalized || !p.callId) return
+    const syncCallId = p.circle.directChat?.callId || p.circle.journal?.callId
+    if (!p.live || !p.circle.personalized || !syncCallId) return
     let stopped = false
     let inFlight = false
     async function poll() {
-      if (stopped || inFlight || document.hidden || !p.callId) return
+      if (stopped || inFlight || document.hidden || !syncCallId) return
       inFlight = true
       try {
-        const res = await post(p, '/api/community/sync', { callId: p.callId, t: p.mentorToken }, 5000)
+        const res = await post(p, '/api/community/sync', { callId: syncCallId, t: p.mentorToken }, 5000)
         if (res.ok) {
           const data = await res.json().catch(() => null)
           if (data && !stopped) p.syncFromServer(data.messages, data.journal)
@@ -149,6 +150,8 @@ export function PhoneApp({ phone: p }: { phone: Phone }) {
       <main id="screen" ref={main}>
         {p.beforeInvitation ? <div className="reflectionBackdrop"/> : page === 'Path' && !p.hasCircle() && !p.state.inviteLater
           ? (isMentorApp ? <MentorInvite p={p} /> : <Invitation p={p} />)
+          : page === 'Path' && !p.hasCircle() && p.state.inviteLater && isMentorApp
+          ? <MentorPrivateSpace p={p} />
           : page === 'Roadmap' ? (p.roadmap ? <RoadmapView p={p} roadmap={p.roadmap} /> : null)
           : page === 'MentorHome' ? <MentorNetworkHome p={p} />
           : page === 'Q/A' ? <QuestionsMenu key={p.scrolls} p={p}>{p.questions.map((_,i)=><Fragment key={i}>{question(p,i)}</Fragment>)}</QuestionsMenu>
@@ -168,7 +171,7 @@ export function PhoneApp({ phone: p }: { phone: Phone }) {
               {icon('messages-square', 22)}Chats
               {waChatsBadge > 0 && <span className="counter">{waChatsBadge}</span>}
             </button>
-            <button {...on(p, 'page:Home')} aria-current={page === 'Home' || page === 'People' || page === 'Q/A' ? 'page' : undefined}>
+            <button {...on(p, 'page:Home')} aria-current={page === 'Home' || page === 'People' || page === 'Q/A' || page === 'Saved' ? 'page' : undefined}>
               {icon('users', 22)}Community
             </button>
             <button {...on(p, 'profile')}>
@@ -186,7 +189,7 @@ export function PhoneApp({ phone: p }: { phone: Phone }) {
               {icon('messages-square', 22)}Chats
               {waChatsBadge > 0 && <span className="counter">{waChatsBadge}</span>}
             </button>
-            <button {...on(p, 'page:Home')} aria-current={page === 'Home' || page === 'People' || page === 'Q/A' ? 'page' : undefined}>
+            <button {...on(p, 'page:Home')} aria-current={page === 'Home' || page === 'People' || page === 'Q/A' || page === 'Saved' ? 'page' : undefined}>
               {icon('users', 22)}Community
             </button>
             <button {...on(p, 'profile')}>

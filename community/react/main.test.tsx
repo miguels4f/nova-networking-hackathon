@@ -502,3 +502,254 @@ test('renders Student and Alumni campus modes on the same Routes UI', async () =
   await waitFor(() => expect(alumniPage.querySelector('.seniorTableCard')).toBeTruthy())
   expect(alumniPage.textContent).not.toMatch(/I’m curious too/i)
 })
+
+test('manual setup screen is reachable from No call yet and ?setup', async () => {
+  localStorage.setItem('caminos.auth', JSON.stringify({ token: 'tok-empty', account: { seekerId: 'demo-empty' } }))
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    if (String(input).endsWith('/api/community/bootstrap')) {
+      return Response.json({ status: 'needs_context', recentSessions: [] })
+    }
+    return Response.json({})
+  }))
+
+  const user = userEvent.setup()
+  const page = await visit('')
+  await waitFor(() => expect(page.textContent).toContain('No call yet'))
+  await user.click(page.querySelector('[data-act="openSetup"]')!)
+  expect(page.textContent).toContain('Your community, built from your call')
+  expect(page.querySelector('[data-act="openManualSeeker"]')).toBeTruthy()
+  expect(page.querySelector('[data-act="enterAsMentor"]')).toBeTruthy()
+})
+
+test('opening an alum member profile never crashes when their question slot is missing', async () => {
+  localStorage.setItem('caminos.auth', JSON.stringify({ token: 'tok-seeker', account: { seekerId: 'demo-1' } }))
+  const partialCircle: Circle = {
+    ...seekerCircle,
+    // Member 5 (Tomás, alum=true) has no entry in questions
+    questions: [['How did you frame aerospace work for AI teams?', 1, 'This week']],
+  }
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    if (String(input).endsWith('/api/community/bootstrap')) {
+      return Response.json({ status: 'ready', role: 'seeker', circle: partialCircle, roadmap: seekerRoadmap, source: 'claude' })
+    }
+    return Response.json({ id: null })
+  }))
+
+  const user = userEvent.setup()
+  const page = await visit('')
+  await waitFor(() => expect(page.querySelector('nav [data-act="page:Home"]')).toBeTruthy())
+  await user.click(page.querySelector('nav [data-act="page:Home"]')!)
+  await user.click(page.querySelector('[data-act="page:People"]')!)
+  await user.click(page.querySelector('[data-act="person:5"]')!)
+  expect(page.querySelector('#sheetTitle')?.textContent).toBe('Meet a member')
+  expect(page.textContent).toContain('Tomás Navarro')
+})
+
+test('external mentor with ?mentor token authenticates chat and skills without demo sign-in', async () => {
+  const mentorWithChat: Circle = {
+    ...mentorCircle,
+    directChat: { callId: 'call-99', messages: [] },
+  }
+  const seenCalls: { url: string; auth: string | null; body: Record<string, unknown> }[] = []
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input)
+    const body = init?.body ? JSON.parse(String(init.body)) : {}
+    seenCalls.push({ url, auth: new Headers(init?.headers).get('Authorization'), body })
+    if (url.endsWith('/api/auth/demo')) return new Response(null, { status: 401 })
+    if (url.endsWith('/api/mentor/community-bootstrap')) {
+      return Response.json({ status: 'ready', role: 'mentor', circle: mentorWithChat, source: 'claude', mentorToken: 'signed-mentor-tok' })
+    }
+    if (url.endsWith('/api/community/chat')) {
+      return Response.json({ message: { id: body.id, from: 'mentor', text: body.text, at: Date.now() }, messages: [{ id: body.id, from: 'mentor', text: body.text, at: Date.now() }] })
+    }
+    if (url.endsWith('/api/community/skill')) {
+      return Response.json({ mode: 'claude', reply: 'Here is a quick check-in draft.', skillUsed: 'chat' })
+    }
+    return Response.json({ id: null })
+  }))
+
+  const user = userEvent.setup()
+  const page = await visit('?mentor=signed-mentor-tok')
+  await waitFor(() => expect(page.querySelector('[data-act="joinAfterCall"]')).toBeTruthy())
+  await user.click(page.querySelector('[data-act="joinAfterCall"]')!)
+  await user.click(page.querySelector('nav [data-act="page:Messages"]')!)
+  await user.click(page.querySelector('[data-act="openChat:mentor"]')!)
+  await user.click(screen.getByLabelText('Send to mentee'))
+  await waitFor(() => expect(seenCalls.some((c) => c.url.endsWith('/api/community/chat'))).toBe(true))
+  const chatCall = seenCalls.find((c) => c.url.endsWith('/api/community/chat'))!
+  expect(chatCall.body.t).toBe('signed-mentor-tok')
+  expect(chatCall.auth).toBeNull()
+  expect(seenCalls.some((c) => c.url.endsWith('/api/auth/demo'))).toBe(false)
+})
+
+test('student and alumni campus modes use university ideas/filters and never show nursing badges', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ messages: [], journal: [] })))
+  const user = userEvent.setup()
+
+  const studentPage = await visit('?student')
+  await waitFor(() => expect(studentPage.querySelector('nav [data-act="page:Home"]')).toBeTruthy())
+  await user.click(studentPage.querySelector('nav [data-act="page:Home"]')!)
+  await user.click(studentPage.querySelector('[data-act="page:People"]')!)
+  expect(studentPage.textContent).toContain('Alumni')
+  expect(studentPage.textContent).toContain('Students')
+  expect(studentPage.textContent).not.toContain('In the field')
+
+  await user.click(studentPage.querySelector('nav [data-act="page:Home"]')!)
+  await user.click(studentPage.querySelector('[data-act="page:Q/A"]')!)
+  await user.click(screen.getByText('Ideas to ask'))
+  expect(studentPage.textContent).toContain('FDE')
+  expect(studentPage.textContent).not.toMatch(/nursing|clinical research|shift handover|trial coordinator/i)
+
+  const alumniPage = await visit('?alumni')
+  await waitFor(() => expect(alumniPage.querySelector('[data-act="joinAfterCall"]')).toBeTruthy())
+  await user.click(alumniPage.querySelector('[data-act="joinAfterCall"]')!)
+  await user.click(alumniPage.querySelector('nav [data-act="profile"]')!)
+  await user.click(alumniPage.querySelector('dialog [data-act="path"]')!)
+  expect(alumniPage.textContent).not.toContain('Also from nursing')
+  await user.click(alumniPage.querySelector('dialog [data-act="close"]')!)
+
+  await user.click(alumniPage.querySelector('nav [data-act="profile"]')!)
+  await user.click(alumniPage.querySelector('dialog [data-act="activity"]')!)
+  expect(alumniPage.textContent).toContain('Student')
+  expect(alumniPage.textContent).not.toContain('Mentee')
+})
+
+test('mentor Not now keeps real synced chat/journal, pause blocks answer contact, and Routes drafts survive after first message', async () => {
+  const mentorWithHistory: Circle = {
+    ...mentorCircle,
+    journal: { callId: 'call-77', entries: [{ id: 'j1', title: 'Tried workflow', note: 'Worked cleanly!', at: Date.now() }] },
+    directChat: { callId: 'call-77', messages: [{ id: 'm1', from: 'mentor', text: 'Earlier message', at: Date.now() - 60000 }] },
+  }
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input)
+    if (url.endsWith('/api/mentor/community-bootstrap')) {
+      return Response.json({ status: 'ready', role: 'mentor', circle: mentorWithHistory, source: 'claude', mentorToken: 'mtok-77' })
+    }
+    if (url.endsWith('/api/community/skill')) {
+      return Response.json({
+        mode: 'claude',
+        reply: 'Here is a warm check-in draft.',
+        skillUsed: 'chat',
+        action: { type: 'message_partner', id: 7, draft: 'Hey Javier, how did the workflow test go?' },
+      })
+    }
+    return Response.json({ messages: mentorWithHistory.directChat!.messages, journal: mentorWithHistory.journal!.entries })
+  }))
+
+  const user = userEvent.setup()
+  const page = await visit('?mentor=mtok-77')
+  await waitFor(() => expect(page.querySelector('[data-act="laterAfterCall"]')).toBeTruthy())
+
+  // Not now opens modern MentorPrivateSpace (not legacy debrief/follow-up) and real synced chat
+  await user.click(page.querySelector('[data-act="laterAfterCall"]')!)
+  expect(page.textContent).toContain('Tried workflow')
+  expect(page.textContent).not.toContain('How did it go?')
+  await user.click(page.querySelector('[data-act="openMenteeChatPrivate"]')!)
+  expect(page.textContent).toContain('Earlier message')
+  await user.click(page.querySelector('[data-act="backToChats"]')!)
+  await user.click(page.querySelector('[data-act="showInvitation"]')!)
+  await user.click(page.querySelector('[data-act="joinAfterCall"]')!)
+
+  // Pause blocks contacting peers even from Q/A -> Answered by members
+  await user.click(page.querySelector('.msGuardrail [data-act="pause"]')!)
+  await user.click(page.querySelector('nav [data-act="page:Home"]')!)
+  await user.click(page.querySelector('[data-act="answer:0"]')!)
+  expect(page.querySelector('dialog [data-act="ask:1"]')).toBeNull()
+  expect(page.querySelector('dialog [data-act="mentorNode:locked"]')).toBeTruthy()
+  await user.click(page.querySelector('dialog [data-act="close"]')!)
+
+  // Routes Chat action draft survives even though mentor already sent an earlier message
+  await user.click(page.querySelector('nav [data-act="page:Messages"]')!)
+  await user.click(page.querySelector('[data-act="openChat:routes"]')!)
+  await user.click(screen.getByText('Draft mentee check-in'))
+  await waitFor(() => expect(page.querySelector('[data-act="thread"]')).toBeTruthy())
+  await user.click(page.querySelector('[data-act="thread"]')!)
+  const composer = page.querySelector('textarea') as HTMLTextAreaElement
+  expect(composer.value).toBe('Hey Javier, how did the workflow test go?')
+})
+
+test('persists community state across reload, supports PeerChat Enter, Saved back link, custom communityPeerId, and clean groupedQuestions', async () => {
+  localStorage.setItem('caminos.auth', JSON.stringify({ token: 'tok-p', account: { seekerId: 'demo-p' } }))
+  const customRoadmap: CareerRoadmap = {
+    ...seekerRoadmap,
+    callId: 'persist-call-1',
+    nodes: seekerRoadmap.nodes.map((n) => n.kind === 'community' ? { ...n, communityPeerId: 4 } : n),
+  }
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    if (String(input).endsWith('/api/community/bootstrap')) {
+      return Response.json({ status: 'ready', role: 'seeker', circle: seekerCircle, roadmap: customRoadmap, source: 'claude' })
+    }
+    return Response.json({ id: null })
+  }))
+
+  const user = userEvent.setup()
+  const page = await visit('')
+  await waitFor(() => expect(page.querySelector('[data-act="roadmap:community"]')).toBeTruthy())
+
+  // Roadmap Connect node respects custom communityPeerId (4 = Adrián, not hardcoded 3 = Sofía)
+  await user.click(page.querySelector('[data-act="roadmap:community"]')!)
+  expect(page.textContent).toContain('Adrián Prieto')
+  await user.click(page.querySelector('dialog [data-act="match:4"]')!)
+  await user.click(page.querySelector('dialog [data-act="connect"]')!)
+
+  // PeerChat sends when pressing Enter
+  const peerInput = screen.getByLabelText('Message connection') as HTMLTextAreaElement
+  await user.type(peerInput, 'Sending with Enter{enter}')
+  expect(page.textContent).toContain('Sending with Enter')
+  await user.click(page.querySelector('dialog [data-act="close"]')!)
+
+  // Mark a roadmap node done and save an answer
+  await user.click(page.querySelector('[data-act="roadmap:build"]')!)
+  await user.click(page.querySelector('[data-act="toggleNode:build"]')!)
+  expect(page.querySelector('.rmChip')?.textContent).toContain('1 of 4 done')
+
+  await user.click(page.querySelector('nav [data-act="page:Home"]')!)
+  // groupedQuestions shows members asking the shared question (not unrelated featuredQuestions)
+  await user.click(page.querySelector('[data-act="groupedQuestions"]')!)
+  expect(page.textContent).toContain('Sofía Delgado')
+  expect(page.textContent).not.toContain('How do you bridge from aerospace into AI?')
+  await user.click(page.querySelector('dialog [data-act="close"]')!)
+
+  // Save an answer -> You -> Saved has a back link and highlights Community tab
+  await user.click(page.querySelector('[data-act="answer:0"]')!)
+  await user.click(page.querySelector('[data-act="save:0"]')!)
+  await user.click(page.querySelector('dialog [data-act="close"]')!)
+  await user.click(page.querySelector('nav [data-act="profile"]')!)
+  await user.click(page.querySelector('[data-act="page:Saved"]')!)
+  expect(page.querySelector('header [data-act="page:Home"]')).toBeTruthy()
+  expect(page.querySelector('nav [data-act="page:Home"]')?.getAttribute('aria-current')).toBe('page')
+
+  // Reloading preserves completed roadmap steps and connected peer chat!
+  const reloaded = await visit('')
+  await waitFor(() => expect(reloaded.querySelector('.rmChip')?.textContent).toContain('1 of 4 done'))
+  await user.click(reloaded.querySelector('nav [data-act="page:Messages"]')!)
+  expect(reloaded.textContent).toContain('Adrián Prieto')
+  expect(reloaded.textContent).toContain('Sending with Enter')
+})
+
+test('mentor People sheet links to mentee journal and generic names never fall back to Javier', async () => {
+  const { seekerLabels } = await import('./MentorSpace')
+  expect(seekerLabels('You')).toEqual({ lower: 'your mentee', title: 'Your mentee' })
+  expect(seekerLabels('')).toEqual({ lower: 'your mentee', title: 'Your mentee' })
+  expect(seekerLabels('Lucía')).toEqual({ lower: 'Lucía', title: 'Lucía' })
+
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    if (String(input).endsWith('/api/mentor/community-bootstrap')) {
+      return Response.json({ status: 'ready', role: 'mentor', circle: mentorCircle, source: 'claude', mentorToken: 'mtok-88' })
+    }
+    return Response.json({ id: null })
+  }))
+  const user = userEvent.setup()
+  const page = await visit('?mentor=mtok-88')
+  await waitFor(() => expect(page.querySelector('[data-act="joinAfterCall"]')).toBeTruthy())
+  await user.click(page.querySelector('[data-act="joinAfterCall"]')!)
+  await user.click(page.querySelector('nav [data-act="page:Home"]')!)
+  // SeniorTable never uses single-initial "L" fallback
+  const seatInitials = [...page.querySelectorAll('.stChair.taken .stSeat')].map((el) => el.textContent?.trim())
+  expect(seatInitials.every((init) => (init?.length ?? 0) === 2)).toBe(true)
+
+  // Mentor opening mentee in People gets a direct journal/chat button
+  await user.click(page.querySelector('[data-act="page:People"]')!)
+  await user.click(page.querySelector('[data-act="person:7"]')!)
+  expect(page.querySelector('dialog [data-act="mentorNode:mentee"]')).toBeTruthy()
+})

@@ -93,7 +93,7 @@ const campusIdeas = [
   ['Applications','When should I apply for graduate roles?'],
   ['First month','What was the hardest part of your first deployment?'],
 ]
-export const questionIdeas = (p:Phone) => p.circle.personalized && p.circle.questionIdeas?.length ? p.circle.questionIdeas : p.founders ? founderIdeas : p.career ? clinicalIdeas : campusIdeas
+export const questionIdeas = (p:Phone) => p.circle.personalized && p.circle.questionIdeas?.length ? p.circle.questionIdeas : p.circle.school ? campusIdeas : p.founders ? founderIdeas : p.career ? clinicalIdeas : campusIdeas
 
 function Ask({p,initial}:{p:Phone;initial:string}) {
   const [input,setInput]=useState(initial)

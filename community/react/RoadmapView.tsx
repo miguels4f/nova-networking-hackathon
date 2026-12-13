@@ -178,7 +178,7 @@ export function RoadmapView({ p, roadmap }: { p: Phone; roadmap: CareerRoadmap }
               ? `I finished "${node.title}". Find one next-level practical article for moving into ${roadmap.destinationLabel}.`
               : `I finished "${node.title}". Suggest a sharper LinkedIn positioning update for ${roadmap.destinationLabel}.`,
             history: [],
-            context: JSON.stringify(communityContext(p)),
+            context: JSON.stringify({ ...communityContext(p), callId: p.callId, campus: !!p.circle.school }),
           }, 28000)
           const data = await res.json().catch(() => ({}))
           if (res.ok && data.reply && data.mode !== 'offline' && data.mode !== 'unverified') {
@@ -199,8 +199,8 @@ export function RoadmapView({ p, roadmap }: { p: Phone; roadmap: CareerRoadmap }
     p.treeWave += 1
     p.recordAction(`Grew next roadmap branches (wave ${p.treeWave + 1})`)
     setGrowing(false)
+    p.persist()
     p.notify('Your route grew new branches')
-    p.render()
   }
 
   return (
@@ -315,18 +315,23 @@ export function roadmapNodeView(p: Phone, nodeId: string): View | undefined {
       )}
       {node.resource && <ResourceCard resource={node.resource} />}
       {node.profileRewrite && <RewriteCard rewrite={node.profileRewrite} />}
-      {node.kind === 'community' && (
-        <div className="row rmMember">
-          {avatar(p, 3, 40)}
-          <span className="identity">
-            <strong>{p.members[3]?.name}</strong>
-            <small>{p.members[3]?.role}</small>
-          </span>
-          {p.state.contacts?.[3]
-            ? action(p, 'peerChat:3', 'Message', 'send', 'secondary')
-            : action(p, 'match:3', 'Meet', 'arrow-right', 'secondary')}
-        </div>
-      )}
+      {node.kind === 'community' && (() => {
+        const peerId = node.communityPeerId ?? 3
+        const peer = p.members[peerId]
+        if (!peer) return null
+        return (
+          <div className="row rmMember">
+            {avatar(p, peerId, 40)}
+            <span className="identity">
+              <strong>{peer.name}</strong>
+              <small>{peer.role}</small>
+            </span>
+            {p.state.contacts?.[peerId]
+              ? action(p, `peerChat:${peerId}`, 'Message', 'send', 'secondary')
+              : action(p, `match:${peerId}`, 'Meet', 'arrow-right', 'secondary')}
+          </div>
+        )
+      })()}
       <button
         type="button"
         className={isDone ? 'secondary' : 'primary'}

@@ -51,9 +51,11 @@ function buildPhone(circle: Circle, role: 'seeker' | 'mentor', params: URLSearch
     phone.page = params.has('qa') ? 'Q/A' : params.has('preview') ? 'Home' : params.has('chat') ? 'Routes' : 'Roadmap'
     return phone
   }
-  // Mentor lands straight on the post-call invitation ("Want to join Routes?").
+  // Mentor lands straight on the post-call invitation ("Want to join Routes?"),
+  // unless they already joined earlier on this device.
   if (role === 'mentor' && !params.has('preview')) {
     phone.state.reflection = { takeaway: '', rating: '', deferred: false }
+    if (phone.hasCircle()) phone.page = params.has('qa') ? 'Q/A' : 'MentorHome'
     return phone
   }
   if (params.has('preview')) phone.act('joinAfterCall')
@@ -349,6 +351,7 @@ export function PersonalizedApp() {
     return () => window.clearTimeout(timer)
   }, [introPlaying])
 
+  const [showEntry, setShowEntry] = useState(() => params.has('setup'))
   const [showManual, setShowManual] = useState(false)
   const [manualName, setManualName] = useState('')
   const [manualRole, setManualRole] = useState('')
@@ -359,8 +362,8 @@ export function PersonalizedApp() {
   const openReady = useCallback(
     (circle: Circle, role: 'seeker' | 'mentor', source: 'claude' | 'profile', mentorToken?: string, roadmap?: CareerRoadmap) => {
       const p = buildPhone(circle, role, new URLSearchParams(location.search), roadmap)
-      p.mentorToken = mentorToken
-      setState({ kind: 'ready', phone: p, role, source, mentorToken })
+      p.mentorToken = role === 'mentor' ? mentorToken : undefined
+      setState({ kind: 'ready', phone: p, role, source, mentorToken: p.mentorToken })
     },
     [],
   )
@@ -524,7 +527,10 @@ export function PersonalizedApp() {
       <MentorInterviewView
         initial={state.data}
         onReady={(circle, source, token) => openReady(circle, 'mentor', source, token)}
-        onBack={() => setState({ kind: 'entry', recentSessions: [] })}
+        onBack={() => {
+          setShowEntry(true)
+          setState({ kind: 'entry', recentSessions: [] })
+        }}
       />
     )
   }
@@ -550,7 +556,7 @@ export function PersonalizedApp() {
     )
   }
 
-  if (roleParam === 'mentor' || mentorTokenParam) {
+  if (!showEntry && (roleParam === 'mentor' || mentorTokenParam)) {
     return (
       <div id="app" className="career">
         <main id="screen" className="pzScreen">
@@ -559,13 +565,16 @@ export function PersonalizedApp() {
             <h1>{state.error ? 'Couldn’t load your post-call space' : 'No call yet'}</h1>
             <p>{state.error || 'Your post-call invitation will appear here right after a call ends.'}</p>
             <button className="primary" onClick={() => location.reload()}>Reload</button>
+            <button type="button" className="link" data-act="openSetup" onClick={() => setShowEntry(true)}>
+              Set up manually
+            </button>
           </div>
         </main>
       </div>
     )
   }
 
-  if (roleParam === 'seeker' && !mentorTokenParam) {
+  if (!showEntry && roleParam === 'seeker' && !mentorTokenParam) {
     return (
       <div id="app" className="career">
         <main id="screen" className="pzScreen">
@@ -574,6 +583,10 @@ export function PersonalizedApp() {
             <h1>{state.error ? 'Couldn’t load your roadmap' : 'No call yet'}</h1>
             <p>{state.error || 'Your roadmap will appear here after your first demo call.'}</p>
             <button className="primary" onClick={() => location.reload()}>Reload roadmap</button>
+            <a className="secondary" href="/comunidad/">Start Routes interview</a>
+            <button type="button" className="link" data-act="openSetup" onClick={() => setShowEntry(true)}>
+              Enter call details manually
+            </button>
           </div>
         </main>
       </div>

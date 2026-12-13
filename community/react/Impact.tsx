@@ -67,7 +67,7 @@ function MentorHelpedView({ p }: { p: Phone }) {
       <div className="msStats">
         <div className="msStat">
           <strong>1</strong>
-          <span>Mentee</span>
+          <span>{p.circle.school ? 'Student' : 'Mentee'}</span>
         </div>
         <div className="msStat">
           <strong>{peersCount}</strong>

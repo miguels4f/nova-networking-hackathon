@@ -483,11 +483,22 @@ async function resolveCallFile(
   throw new BadRequest("Call not found");
 }
 
-function resolveSeekerName(f: SeekerFile, mentorName: string): string {
+function resolveSeekerName(f: SeekerFile, _mentorName: string): string {
   const raw = (f.contact?.firstName || f.displayName || "").trim();
   const generic = !raw || ["you", "member", "your mentee", "mentee"].includes(raw.toLowerCase());
   if (!generic) return raw;
-  return mentorName.trim().toLowerCase().startsWith("javier") ? "Álex" : "Javier";
+  return "Your mentee";
+}
+
+function replacePeerToken<T>(value: T, peerFirst: string): T {
+  if (typeof value === "string") return value.replace(/\{\{PEER\}\}/g, peerFirst) as T;
+  if (Array.isArray(value)) return value.map((item) => replacePeerToken(item, peerFirst)) as T;
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value)) out[k] = replacePeerToken(v, peerFirst);
+    return out as T;
+  }
+  return value;
 }
 
 const routes: Record<string, (b: any) => Promise<unknown>> = {
@@ -1161,7 +1172,7 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
       }),
     ]);
     const peerFirst = circle.members[3]?.first || "a peer";
-    const roadmap = JSON.parse(JSON.stringify(rawRoadmap).replace(/\{\{PEER\}\}/g, peerFirst));
+    const roadmap = replacePeerToken(rawRoadmap, peerFirst);
     return {
       status: "ready",
       role: "seeker",
@@ -1521,9 +1532,9 @@ http
         if (pathname === "/comunidad/stage" && fs.existsSync(communityReact)) {
           return send(res, 200, fs.readFileSync(communityReact, "utf8"), "text/html; charset=utf-8");
         }
-        // Old links to Javi's demo (/comunidad/?solo, ?worker, ...) keep working.
+        // Old links to Javi's demo (/comunidad/?solo, ?worker, ?student, ?alumni, ...) keep working.
         const params = new URLSearchParams(query);
-        if (pathname === "/comunidad/" && ["solo", "worker", "student", "role", "scenario", "founders"].some((k) => params.has(k))) {
+        if (pathname === "/comunidad/" && ["solo", "worker", "student", "alumni", "role", "scenario", "founders"].some((k) => params.has(k))) {
           res.writeHead(302, { location: "/comunidad/stage?" + query });
           return res.end();
         }

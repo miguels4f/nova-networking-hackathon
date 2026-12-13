@@ -14,7 +14,7 @@ const joining = new WeakMap<Phone,Promise<void>>()
 
 export function Community({p}:{p:Phone}) {
   useEffect(()=>{
-    if (!connectedDemo(p) || new URLSearchParams(location.search).has('preview') || joining.has(p)) return
+    if (!connectedDemo(p) || p.isPersonalizedMentor || new URLSearchParams(location.search).has('preview') || joining.has(p)) return
     joining.set(p,post(p,'/api/community/join',{name:p.circle.title,displayName:p.members[p.me].first})
       .then(r=>{if (!r.ok) throw new Error('Join failed')})
       .catch(()=>{joining.delete(p);p.notify('You’re viewing the local demo. Couldn’t sync membership.')}))

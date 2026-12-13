@@ -22,12 +22,15 @@ export function SeniorTable({ p }: { p: Phone }) {
   const paused = !!p.mentor.paused
   const seated = !paused && !!p.state.going
   const alumPeers = p.members.filter((m) => m.alum && m.id !== mentorId && p.visibleMember(m.id))
-  const fallbackNames = ['Mateo', 'Carmen', 'Pablo', 'Lucía']
+  const usedFirsts = new Set(p.members.map((m) => m.first.trim().toLowerCase()))
+  const fallbackPool = ['Mateo Rivas', 'Carmen Soler', 'Pablo Navarro', 'Elena Vidal', 'Andrés Gil', 'Clara León']
+    .filter((full) => !usedFirsts.has(full.split(' ')[0].toLowerCase()))
+  let fbIdx = 0
   const fourPeers = Array.from({ length: 4 }, (_, i) => {
     const m = alumPeers[i]
     if (m) return { kind: 'peer' as const, name: m.name, first: m.first, role: m.role }
-    const name = fallbackNames[i]
-    return { kind: 'peer' as const, name, first: name, role: p.circle.job || 'Senior peer' }
+    const full = fallbackPool[fbIdx++] ?? `Senior Peer ${i + 1}`
+    return { kind: 'peer' as const, name: full, first: full.split(' ')[0], role: p.circle.job || 'Senior peer' }
   })
 
   const topSeats: Seat[] = [fourPeers[0], fourPeers[1], fourPeers[2]]

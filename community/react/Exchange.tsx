@@ -142,7 +142,20 @@ function PeerChat({p,id}:{p:Phone;id:number}) {
       const log = e.currentTarget.previousElementSibling!
       requestAnimationFrame(() => {log.scrollTop=log.scrollHeight})
     }}>
-      <textarea aria-label="Message connection" maxLength={500} rows={1} placeholder={'Message '+p.members[id].first} value={draft} onChange={e=>setDraft(e.target.value)}/>
+      <textarea
+        aria-label="Message connection"
+        maxLength={500}
+        rows={1}
+        placeholder={'Message '+p.members[id].first}
+        value={draft}
+        onChange={e=>setDraft(e.target.value)}
+        onKeyDown={e=>{
+          if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+            e.preventDefault()
+            e.currentTarget.form?.requestSubmit()
+          }
+        }}
+      />
       <button aria-label="Send to connection" disabled={!draft.trim()}>{icon('send')}</button>
     </form>
   </>
