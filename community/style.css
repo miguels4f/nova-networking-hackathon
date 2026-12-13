@@ -1,21 +1,43 @@
 * {
   box-sizing: border-box;
 }
+/* Luminous Editorial Green (docs/Routes-Design-System.pdf): the Routes greens, mint surfaces, editorial serif.
+   The tokens keep the names the first (blue and gold) design gave them: --blue is the brand teal, the accent;
+   --gold is the highlight, now mint. */
 :root {
-  --gold: #ffb81c;
-  --wine: #a4123f;
-  --ink: #192a6b;
-  --blue: #003594;
-  --grey: #53565a;
-  --line: #e6eaf1;
-  --tint: #edf3ff;
+  --gold: #a7f3d0;
+  --wine: #a33734;
+  --ink: #123737;
+  --blue: #005e52;
+  --grey: #475e5b;
+  --line: #d3e2da;
+  --tint: #e0f0e9;
+  --emerald: #10b981;
+  --cta: linear-gradient(135deg, #0c8971 0%, #066756 100%);
+  --cta-shadow: 0 10px 26px rgb(6 103 86 / 0.24);
+  --glass: rgb(255 255 255 / 0.88);
+  --branch-bg: url(assets/branch-bg.svg) center top / cover no-repeat;
+  --aurora-bg:
+    radial-gradient(115% 65% at 14% 5%, rgb(167 243 208 / 0.52) 0%, transparent 58%),
+    radial-gradient(95% 60% at 92% 22%, rgb(153 246 228 / 0.46) 0%, transparent 55%),
+    radial-gradient(110% 70% at 50% 96%, rgb(254 243 199 / 0.5) 0%, rgb(209 250 229 / 0.3) 46%, transparent 76%),
+    linear-gradient(180deg, #f8fffc 0%, #eaf9f3 55%, #f4fbf8 100%);
   --pad: 22px;
   --safe: env(safe-area-inset-bottom, 0px);
   --serif: 'New York', Georgia, 'Times New Roman', serif;
 }
+:root {
+  accent-color: var(--blue);
+}
+textarea:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--emerald);
+  outline-offset: 1px;
+}
 body {
   margin: 0;
-  background: #e6ebf2;
+  background: radial-gradient(ellipse at 0% 0%, #fff 0%, transparent 55%), #e6f1ee;
 }
 #app,
 dialog {
@@ -144,7 +166,7 @@ header p {
 }
 .campus {
   position: relative;
-  background: linear-gradient(white 22%, #e8f1ff 65%);
+  background: linear-gradient(white 22%, #e0f6ee 65%);
   padding-bottom: 26px;
   isolation: isolate;
 }
@@ -191,7 +213,7 @@ header p {
   font-size: 14px;
   font-weight: 600;
   letter-spacing: -0.02em;
-  border: 1px solid #dfe5ef;
+  border: 1px solid #d3e2da;
   padding: 4px 9px 4px 5px;
   border-radius: 30px;
   background: white;
@@ -204,7 +226,7 @@ header p {
 }
 .inbox {
   margin-bottom: 16px;
-  border-color: #7ba4db;
+  border-color: #6fc7ad;
 }
 .inbox .note {
   display: -webkit-box;
@@ -253,7 +275,7 @@ h3,
   width: var(--size);
   height: var(--size);
   border-radius: 100%;
-  background: #dfebfa url(assets/people.jpg) 0 0/300% 300%;
+  background: #dcf0e8 url(assets/people.jpg) 0 0/300% 300%;
   box-shadow: inset 0 0 0 0.5px #12224915;
 }
 .stack .avatar {
@@ -305,9 +327,9 @@ section > .heading:first-child {
   position: relative;
   border-radius: 22px;
   overflow: hidden;
-  border: 1px solid #d5e1fc;
-  background: linear-gradient(115deg, #f3f7ff, #e6efff);
-  box-shadow: 0 3px 8px #183a7906;
+  border: 1px solid #c8e7dd;
+  background: linear-gradient(115deg, #f1faf6, #e0f0e9);
+  box-shadow: 0 3px 8px #06675606;
 }
 .story {
   width: 100%;
@@ -396,7 +418,7 @@ section > .heading:first-child {
 .person > svg,
 .question svg,
 .panel svg {
-  color: #798699;
+  color: #6f8a84;
 }
 .topic {
   font-size: 12px;
@@ -409,7 +431,7 @@ section > .heading:first-child {
   padding: 17px;
   width: 100%;
   border-color: var(--line);
-  background: #fafbfe;
+  background: #f8fffc;
 }
 .note {
   display: block;
@@ -456,7 +478,7 @@ nav button {
   justify-content: center;
   flex: 1;
   gap: 4px;
-  color: #687489;
+  color: #5d726d;
   font-size: 11px;
   font-weight: 550;
   min-height: 52px;
@@ -467,7 +489,7 @@ nav [aria-current] {
   font-weight: 650;
 }
 nav [aria-current] svg {
-  fill: #e2ebff;
+  fill: #dcf4ea;
   stroke-width: 2.1;
 }
 .filters {
@@ -544,12 +566,14 @@ dialog::backdrop {
   font-weight: 600;
   min-height: 49px;
   margin-top: 20px;
-  border-radius: 25px;
-  background: var(--blue);
+  border-radius: 13px;
+  background: var(--cta);
+  box-shadow: var(--cta-shadow);
   color: white;
 }
 .secondary {
   background: var(--tint);
+  box-shadow: none;
   color: var(--blue);
 }
 .fine,
@@ -570,7 +594,7 @@ dialog::backdrop {
   font: 20px/1.35 var(--serif);
 }
 .timeline {
-  background: #f3f7ff;
+  background: #f1faf6;
   padding: 18px;
   border-radius: 18px;
   margin: 20px 0;
@@ -595,7 +619,7 @@ dialog::backdrop {
 .timeline div:not(:last-child):after {
   content: '';
   position: absolute;
-  border-left: 1px dashed #7ba4db;
+  border-left: 1px dashed #6fc7ad;
   top: 18px;
   bottom: -24px;
   left: 4px;
@@ -618,13 +642,13 @@ textarea {
   display: block;
   width: 100%;
   padding: 14px;
-  border: 1px solid #ccd6e7;
+  border: 1px solid #c5d8d0;
   border-radius: 14px;
   margin-top: 8px;
   resize: vertical;
   font-size: 16px;
   font-weight: 400;
-  background: #fafbfe;
+  background: #f8fffc;
 }
 textarea {
   min-height: 110px;
@@ -760,7 +784,7 @@ textarea {
   display: flex;
   align-items: center;
   gap: 12px;
-  border: 1px solid #dfe5ef;
+  border: 1px solid #d3e2da;
   padding: 13px;
   border-radius: 14px;
   margin: 9px 0;
@@ -775,7 +799,7 @@ textarea {
 }
 .options label:has(:checked) {
   background: var(--tint);
-  border-color: #7ba4db;
+  border-color: #6fc7ad;
   color: var(--blue);
 }
 .letter {
@@ -826,8 +850,8 @@ textarea {
   margin-left: auto;
 }
 .grouped {
-  background: #f5f8ff;
-  border-color: #dde6f8;
+  background: #f4fbf8;
+  border-color: #d3e2da;
 }
 #progress .link {
   margin: 0;
@@ -1253,17 +1277,17 @@ select {
   width: 40px;
   height: 40px;
 }
-/* Sign-in screen, version A "Hill" (Mario, 13 Dec): the deck's first slide (nova-pitch-v5 slide 1). */
+/* Sign-in screen, version A "Hill" (Mario, 13 Dec), in the design system's greens: the same hill and flag
+   (hill-green.jpg is hill.jpg recoloured), on the mint aurora instead of the deck's blue paper. */
 .rtEntry {
-  --deck-bg: #edf1f8;
-  --deck-line: #d5deef;
-  --deck-muted: #33427a;
+  --deck-line: var(--line);
+  --deck-muted: var(--grey);
   position: relative;
   flex: 1;
   display: flex;
   flex-direction: column;
   overflow: auto;
-  background: var(--deck-bg);
+  background: var(--aurora-bg);
 }
 /* No top bar on the sign-in screen: its name sits in the pill on the hill. CSS only, so the chat code is not touched. */
 .rtTop:has(+ .rtEntry) {
@@ -1272,35 +1296,34 @@ select {
 /* The drawing takes the free height, so on tall phones the hill still sits just above the title. */
 .rtEntryArt {
   flex: 1 0 248px;
-  background: url(assets/hill.jpg) center bottom/100% auto no-repeat;
+  background: url(assets/hill-green.jpg) center bottom/100% auto no-repeat;
   mix-blend-mode: multiply; /* the drawing's white sky takes the page colour */
   -webkit-mask-image: linear-gradient(#000 65%, transparent);
   mask-image: linear-gradient(#000 65%, transparent);
   pointer-events: none;
 }
+/* The wordmark, straight on the page (no pill): the green logo and the name in the design's wordmark type. */
 .rtKicker {
   position: absolute;
-  top: calc(16px + env(safe-area-inset-top, 0px));
-  left: 16px;
+  top: calc(18px + env(safe-area-inset-top, 0px));
+  left: 18px;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 4px 16px 4px 4px;
-  border: 1px solid var(--deck-line);
-  border-radius: 999px;
-  background: #fff;
-  font-weight: 650;
-  font-size: 15px;
+  gap: 9px;
+  font-weight: 700;
+  font-size: 21px;
+  line-height: 1;
+  letter-spacing: -0.04em;
+  color: var(--blue);
 }
-/* Javi's logo (react/routes-logo.css): the artwork framed inside its white margins. */
+/* Javi's logo (routes-green.png, transparent): the artwork framed inside its margins, never in a pill. */
 .routesLogo {
   display: block;
   position: relative;
   flex: none;
-  width: 48px;
+  width: 44px;
   aspect-ratio: 1068 / 560;
   overflow: hidden;
-  border-radius: 999px;
 }
 .routesLogo img {
   position: absolute;
@@ -1313,14 +1336,14 @@ select {
 .rtEntryBody {
   position: relative;
   margin-top: -48px;
-  padding: 0 16px 24px;
+  padding: 0 16px calc(24px + var(--safe));
   display: flex;
   flex-direction: column;
   gap: 12px;
 }
 .rtEntry h2 {
-  font: 36px/1.04 var(--serif);
-  letter-spacing: -0.03em;
+  font: clamp(30px, 8.5vw, 37px)/1.07 var(--serif); /* two lines from the narrowest iPhone to the widest */
+  letter-spacing: -0.045em;
   margin: 0;
 }
 .rtEntry h2 em {
@@ -1329,7 +1352,9 @@ select {
 }
 .rtLead {
   margin: 0;
-  line-height: 1.4;
+  font-size: 15px;
+  line-height: 1.48;
+  letter-spacing: -0.012em;
   color: var(--deck-muted);
 }
 .rtEntryCard {
@@ -1338,9 +1363,39 @@ select {
   flex-direction: column;
   gap: 8px;
   padding: 16px;
-  border-radius: 24px;
-  background: #fff;
-  box-shadow: 0 10px 24px #17295914, 0 0 0 1px #192a6b15;
+  border: 1px solid rgb(255 255 255 / 0.94);
+  border-radius: 18px;
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 8px 22px rgb(6 103 86 / 0.08);
+}
+/* With only the demo door there is nothing to group: no card, and the button is a soft pill on the page's light
+   (a mint halo around it, a little gloss on top) instead of a button inside a box. */
+.rtEntryCard:not(:has(#routesGis)) {
+  padding: 0 7px;
+  border: 0;
+  background: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+.rtEntryCard:not(:has(#routesGis)) .primary {
+  min-height: 58px;
+  border-radius: 999px;
+  font-size: 17px;
+  letter-spacing: -0.02em;
+  background:
+    radial-gradient(120% 90% at 50% -20%, rgb(255 255 255 / 0.34) 0%, transparent 60%),
+    linear-gradient(135deg, #10a383 0%, #0c8971 45%, #066756 100%);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.45),
+    inset 0 -6px 14px rgb(4 80 67 / 0.28),
+    0 0 0 7px rgb(52 211 153 / 0.14),
+    0 16px 34px rgb(6 103 86 / 0.3);
+}
+.rtEntryCard:not(:has(#routesGis)) .primary:active {
+  transform: scale(0.98);
 }
 .rtEntry #routesGis {
   display: flex;
@@ -1356,7 +1411,7 @@ select {
   font-size: 15px;
 }
 .rtEntryCard .link:hover {
-  background: #e2e9f6;
+  background: #e0f0e9;
 }
 .rtEntryCard .rtNote {
   text-align: center;
@@ -1506,7 +1561,7 @@ select {
   margin-top: 0;
 }
 .rtStars {
-  color: var(--gold);
+  color: var(--emerald);
   letter-spacing: 2px;
 }
 .rtHeld {
@@ -1601,7 +1656,7 @@ select {
   z-index: -1;
   pointer-events: none;
   background:
-    radial-gradient(120% 75% at 50% 100%, color-mix(in srgb, #4d86ff 45%, transparent), transparent 70%),
+    radial-gradient(120% 75% at 50% 100%, color-mix(in srgb, #34d399 45%, transparent), transparent 70%),
     linear-gradient(180deg, transparent, color-mix(in srgb, var(--blue) 10%, transparent) 190px);
   animation: rtGlow 3.2s ease-in-out infinite;
 }
@@ -1648,10 +1703,10 @@ select {
   border: 1px solid rgb(255 255 255 / 0.35);
   border-radius: 50%;
   color: white;
-  background: radial-gradient(circle at 50% 30%, #5b8fff, #1f56c9 62%, var(--blue));
+  background: radial-gradient(circle at 50% 30%, #34d399, #0c8971 62%, var(--blue));
   box-shadow:
     0 0 0 1px color-mix(in srgb, var(--blue) 25%, transparent),
-    0 10px 34px color-mix(in srgb, #3b74ff 55%, transparent),
+    0 10px 34px color-mix(in srgb, #10b981 55%, transparent),
     inset 0 1px 0 rgb(255 255 255 / 0.35);
   cursor: pointer;
   animation: rtBreathe 2.6s ease-in-out infinite;
@@ -1666,27 +1721,27 @@ select {
 }
 .rtVoice.muted .rtVoiceMic {
   animation: none;
-  background: radial-gradient(circle at 50% 30%, #8a93a6, #5d6678);
-  box-shadow: 0 8px 24px rgb(25 42 107 / 0.2);
+  background: radial-gradient(circle at 50% 30%, #8aa19b, #5d726d);
+  box-shadow: 0 8px 24px rgb(6 103 86 / 0.2);
 }
 @keyframes rtBreathe {
   50% {
     box-shadow:
       0 0 0 1px color-mix(in srgb, var(--blue) 25%, transparent),
-      0 12px 46px color-mix(in srgb, #3b74ff 80%, transparent),
+      0 12px 46px color-mix(in srgb, #10b981 80%, transparent),
       inset 0 1px 0 rgb(255 255 255 / 0.35);
   }
 }
 @keyframes rtRings {
   0% {
     box-shadow:
-      0 0 0 0 color-mix(in srgb, #3b74ff 45%, transparent),
-      0 10px 34px color-mix(in srgb, #3b74ff 55%, transparent);
+      0 0 0 0 color-mix(in srgb, #10b981 45%, transparent),
+      0 10px 34px color-mix(in srgb, #10b981 55%, transparent);
   }
   100% {
     box-shadow:
       0 0 0 22px transparent,
-      0 10px 34px color-mix(in srgb, #3b74ff 55%, transparent);
+      0 10px 34px color-mix(in srgb, #10b981 55%, transparent);
   }
 }
 .rtVoiceBar {
@@ -1717,9 +1772,9 @@ select {
 }
 .rtVoiceEnd {
   border: none;
-  color: #14263a;
+  color: #123737;
   background: white;
-  box-shadow: 0 6px 18px rgb(25 42 107 / 0.18);
+  box-shadow: 0 6px 18px rgb(6 103 86 / 0.18);
 }
 @media (prefers-reduced-motion: reduce) {
   .rtVoice::before,
@@ -1747,7 +1802,7 @@ img.avatar {
   padding: 16px;
   border-radius: 18px;
   background: white;
-  box-shadow: 0 8px 30px rgb(25 42 107 / 0.16);
+  box-shadow: 0 8px 30px rgb(6 103 86 / 0.16);
   font: 14px/1.35 -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif;
   color: var(--ink);
   z-index: 10;
@@ -1767,7 +1822,7 @@ img.avatar {
   font: inherit;
   cursor: pointer;
 }
-.demoPanel button:disabled { background: white; color: #b3b9c4; cursor: default; }
+.demoPanel button:disabled { background: white; color: #b3c4be; cursor: default; }
 .demoPanel button:not(:disabled):hover { border-color: var(--blue); }
 .demoPanel button[aria-current] { background: var(--blue); color: white; }
 .demoTabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
@@ -1827,7 +1882,7 @@ img.avatar {
 .callDone{margin:28px 0 11px;color:#176957;font-size:14px;font-weight:600}
 .afterCall h1{font-size:clamp(34px,9vw,40px);line-height:1.04;margin:0 0 22px;max-width:315px;text-wrap:balance}
 .afterCall h1.mentorInviteTitle{max-width:none;font-size:clamp(26px,7.6vw,34px);line-height:1.1}
-.invitationCard{border:1px solid var(--line);border-radius:24px;overflow:hidden;background:white;box-shadow:0 8px 26px #16254a09}
+.invitationCard{border:1px solid var(--line);border-radius:24px;overflow:hidden;background:white;box-shadow:0 8px 26px #06675609}
 .inviteArt{position:relative;background:var(--tint) url(assets/campus.jpg) right center/100% 100% no-repeat;height:clamp(112px,35vw,158px)}
 .career .inviteArt{background-image:url(assets/research.jpg)}
 .inviteArt span{position:absolute;top:15px;left:15px;border-radius:20px;padding:6px 10px;background:#ffffffec;font-size:12px;font-weight:600}
@@ -1868,7 +1923,7 @@ img.avatar {
   margin-right: auto;
 }
 .uc3m .campus:before {
-  background: repeating-radial-gradient(ellipse at 115% 80%, transparent 0 8px, #3372ae38 9px 10px);
+  background: repeating-radial-gradient(ellipse at 115% 80%, transparent 0 8px, #0c897138 9px 10px);
   mask-image: linear-gradient(90deg, transparent 38%, black);
 }
 .uc3m .campus h1 {
@@ -1891,7 +1946,7 @@ img.avatar {
   flex-direction: column;
   isolation: isolate;
   overflow: hidden;
-  background: white;
+  background: var(--branch-bg), var(--aurora-bg);
   cursor: pointer;
 }
 .rtVoz.typing {
@@ -1906,10 +1961,29 @@ img.avatar {
   place-items: center;
   width: 44px;
   height: 44px;
+  border: 1px solid rgb(255 255 255 / 0.94);
   border-radius: 50%;
   color: var(--blue);
-  background: rgb(255 255 255 / 0.8);
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
   cursor: pointer;
+}
+/* The brand on the talk screen: the logo and the wordmark, as on the entry screen. A mark, not a button. */
+.rtVozBrand {
+  position: absolute;
+  z-index: 3;
+  top: calc(18px + env(safe-area-inset-top, 0px));
+  left: 18px;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-weight: 700;
+  font-size: 21px;
+  line-height: 1;
+  letter-spacing: -0.04em;
+  color: var(--blue);
+  pointer-events: none;
 }
 .rtBell {
   left: auto;
@@ -1918,17 +1992,58 @@ img.avatar {
 .rtNotif.new {
   box-shadow: inset 3px 0 0 var(--blue);
 }
+/* Talking: [type] (hint) [you]. Typing: [talk] [field] [send] [you]. The same two round buttons either way. */
+.rtDock {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 14px calc(14px + var(--safe));
+}
+.rtDock .rtHint {
+  flex: 1;
+  min-height: 46px;
+  padding: 5px 0 0;
+}
+.rtDockBtn {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 46px;
+  height: 46px;
+  border: 1px solid rgb(255 255 255 / 0.94);
+  border-radius: 50%;
+  color: var(--blue);
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 8px 22px rgb(6 103 86 / 0.1);
+  cursor: pointer;
+}
+.rtDockBtn[aria-expanded='true'] {
+  color: white;
+  background: var(--cta);
+}
+.composer .rtDockBtn {
+  width: 44px;
+  height: 44px;
+  border: 0;
+  color: var(--blue);
+  background: var(--tint);
+  box-shadow: none;
+}
 .rtMenu {
   position: absolute;
   z-index: 4;
-  top: calc(60px + env(safe-area-inset-top, 0px));
-  left: 12px;
+  right: 14px;
+  bottom: calc(72px + var(--safe));
   display: grid;
   min-width: 200px;
   padding: 6px;
   border-radius: 16px;
   background: white;
-  box-shadow: 0 0 0 1px var(--line), 0 12px 32px rgb(25 42 107 / 0.18);
+  box-shadow: 0 0 0 1px var(--line), 0 12px 32px rgb(6 103 86 / 0.18);
   cursor: auto;
 }
 .rtMenu button {
@@ -1982,7 +2097,7 @@ img.avatar {
 .rtLine.now.you {
   font-size: 21px;
   line-height: 1.35;
-  color: #6b7591;
+  color: #5d726d;
 }
 .rtLine.rtLive:empty::before {
   content: 'Listening…';
@@ -2010,8 +2125,14 @@ img.avatar {
 .rtVoz #routesSend {
   position: relative;
   z-index: 2;
-  border-top: 1px solid var(--line);
-  background: white;
+  padding-bottom: calc(13px + var(--safe));
+  border-top: 1px solid rgb(255 255 255 / 0.94);
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+.rtVoz .composer textarea {
+  background: var(--tint);
 }
 /* The light: three soft clouds that drift along the bottom edge. */
 .rtAurora {
@@ -2027,9 +2148,9 @@ img.avatar {
   transition: height 0.7s ease, opacity 0.7s ease;
   -webkit-mask-image: linear-gradient(0deg, #000 35%, transparent);
   mask-image: linear-gradient(0deg, #000 35%, transparent);
-  --c1: #4d86ff;
-  --c2: #7fa6ff;
-  --c3: var(--blue);
+  --c1: #34d399;
+  --c2: #a7f3d0;
+  --c3: #0c8971;
 }
 .rtAurora i {
   position: absolute;
@@ -2071,9 +2192,9 @@ img.avatar {
   --h: 38%;
   --t: 1.8s;
   --o: 1;
-  --c1: #ffb81c;
-  --c2: #ffd56b;
-  --c3: #ff9e3d;
+  --c1: #fde68a; /* listening: the design's warm halo over mint */
+  --c2: #fef3c7;
+  --c3: #6ee7b7;
 }
 .rtVoz.wait .rtAurora {
   --h: 22%;

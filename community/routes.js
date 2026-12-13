@@ -202,14 +202,9 @@ function rtSpeak(text) {
     })
 }
 
-// The Routes mark: where you are (small ring) and where you want to be (the larger ring), joined by
-// a dotted route. Two rings like the app's Circles mark, in the current scenario's colours.
+// The Routes logo (routes-green.png through .routesLogo), the one mark of the design system, on every Routes screen.
 const rtLogo = (size = 30) =>
-  `<svg class="rtLogo" width="${size}" height="${size}" viewBox="0 0 32 32" fill="none" stroke-linecap="round" aria-hidden="true">
-    <circle cx="7.5" cy="24.5" r="4.4" stroke="var(--gold)" stroke-width="3.2"/>
-    <path d="M11.6 22.2C16 20.6 12.4 15 18.2 13.4" stroke="currentColor" stroke-width="2.3" stroke-dasharray="0.01 3.1"/>
-    <circle cx="23.5" cy="9.5" r="6.6" stroke="currentColor" stroke-width="3.2"/>
-  </svg>`
+  `<span class="routesLogo" style="width:${Math.round(size * 1.45)}px" aria-hidden="true"><img src="assets/routes-green.png" alt=""></span>`
 const rtInitials = (name) =>
   `<span aria-hidden="true" class="avatar initials" style="--size:40px">${esc((name || '?')[0])}</span>`
 const rtYears = (y) => (y < 1 ? 'less than a year' : y + (y === 1 ? ' year' : ' years'))
@@ -278,12 +273,13 @@ function rtLogBody() {
 // --- the page -----------------------------------------------------------------------------------
 function rtSignInBody() {
   const google = rt.config?.googleClientId && !rt.gisFailed
-  // Version A "Hill" (Mario, 13 Dec): the deck's first slide. Hill drawing, Javi's logo in a pill, gold marker on
-  // the goal, the sign-in buttons in one white card. Mock-ups: caminos/web-app/mockups/entrada/ (not committed).
+  // Version A "Hill" (Mario, 13 Dec) in the design system's greens (docs/Routes-Design-System.pdf): the hill
+  // drawing, Javi's green logo and wordmark straight on the page, a mint marker on the goal, the sign-in buttons
+  // in one frosted card. Mock-ups: caminos/web-app/mockups/entrada/ (not committed).
   const demo = rt.config?.demo
   return `<div class="rtEntry">
     <div class="rtEntryArt" role="img" aria-label="Drawing of a path up a hill to a flag"></div>
-    <span class="rtKicker"><span class="routesLogo" aria-hidden="true"><img src="assets/routes.png" alt=""></span>Routes agent</span>
+    <span class="rtKicker"><span class="routesLogo" aria-hidden="true"><img src="assets/routes-green.png" alt=""></span>Routes agent</span>
     <div class="rtEntryBody">
       <h2>Find someone who already <em>made your move</em></h2>
       <p class="rtLead">Your Routes agent gets to know you, shows you the real routes of people who started where you are, and asks them for a chat on your behalf. You only hear back when someone says yes.</p>
@@ -292,7 +288,7 @@ function rtSignInBody() {
         ${demo ? (google ? action('rDemo', 'Skip sign-in (demo)', '', 'link') : action('rDemo', 'Continue in demo mode', 'arrow-right')) : ''}
         ${rt.note ? `<p class="fine rtNote" role="status">${esc(rt.note)}</p>` : ''}
       </div>` : ''}
-      <p class="fine">Signing in keeps your conversations so you can come back. After your first chat with a mentor, you can join the community of the job you want, with mentors and people on the same way.</p>
+      ${google ? '<p class="fine">Signing in keeps your conversations so you can come back. After your first chat with a mentor, you can join the community of the job you want, with mentors and people on the same way.</p>' : '' /* nothing to explain when the only door is the demo */}
     </div>
   </div>`
 }
@@ -329,6 +325,7 @@ function rtHint() {
 const rtCanTalk = () => (rt.voice && rt.phase === 'interview') || !!SR
 // Tap anywhere on the talk (not on a card, a button or the menu): talk, send, or end the voice call.
 function rtTap() {
+  if (rt.menu) return rtMenu(false) // a tap outside the open menu only closes it
   if (rt.menu) return rtMenu(false)
   if (rt.keyboard) return
   if (rt.voiceLive) return rtVoiceStop()
@@ -357,17 +354,24 @@ function rtComposer() {
   const hint = rt.phase === 'explore' ? 'Ask me anything: what a job is, how to get there…' : rt.phase === 'feedback' ? 'How did it go?' : 'Type here'
   return `${rtButtons()}<form id="routesSend">
     <div class="composer">
+      ${rtSwitch()}
       <textarea aria-label="Message the Routes agent" maxlength="500" rows="1" name="routesText" placeholder="${hint}" ${off ? 'disabled' : ''}>${esc(rt.text)}</textarea>
-      <button aria-label="Send" ${off || !rt.text.trim() ? 'disabled' : ''}>${icon('send', 20)}</button>
+      <button class="rtSend" aria-label="Send" ${off || !rt.text.trim() ? 'disabled' : ''}>${icon('send', 20)}</button>
+      ${rtYou()}
     </div></form>`
 }
+// What used to hide behind a tap on the logo is in plain sight, in the bottom row on both sides of the hint: one
+// button to switch between talking and typing, and "You" (my profile, sign out), which opens this small menu.
 function rtMenuBody() {
   return `<div class="rtMenu" role="menu">
     <button role="menuitem" data-act="rjProfile">${icon('user', 18)}My profile</button>
-    <button role="menuitem" data-act="rType">${icon(rt.keyboard ? 'mic' : 'keyboard', 18)}${rt.keyboard ? 'Talk instead' : 'Type instead'}</button>
     <button role="menuitem" data-act="rSignOut">${icon('log-out', 18)}Sign out</button>
   </div>`
 }
+const rtSwitch = () =>
+  `<button type="button" class="rtDockBtn" data-act="rType" aria-label="${rt.keyboard ? 'Talk instead' : 'Type instead'}">${icon(rt.keyboard ? 'mic' : 'keyboard', 20)}</button>`
+const rtYou = () =>
+  `<button type="button" class="rtDockBtn" data-act="rMenu" aria-label="You: my profile, sign out" aria-haspopup="menu" aria-expanded="${!!rt.menu}">${icon('user', 20)}</button>`
 function routesBody() {
   if (rt.phase === 'signin') {
     // Sign-in keeps its header row (another change hides it with .rtTop:has(+ .rtEntry)).
@@ -378,12 +382,12 @@ function routesBody() {
   }
   const state = rtVoiceState()
   return `<div class="rtVoz ${state} ${rt.keyboard ? 'typing' : ''}">
-    <button type="button" class="rtVozMark" data-act="rMenu" aria-label="Menu: My profile, ${rt.keyboard ? 'Talk' : 'Type'} instead, Sign out" aria-expanded="${!!rt.menu}">${rtLogo(30)}</button>
+    <span class="rtVozBrand">${rtLogo(30)}Routes</span>
     ${rt.notifications.length ? `<button type="button" class="rtVozMark rtBell ${rjBellOn() ? 'unread' : ''}" data-act="updates" aria-label="Notifications">${icon('bell', 21)}</button>` : ''}
     ${rt.menu ? rtMenuBody() : ''}
     <div class="log" role="log" aria-label="Conversation with the Routes agent">${rtLogBody()}</div>
     <div class="rtAurora" aria-hidden="true"><i></i><i></i><i></i></div>
-    ${rt.keyboard ? rtComposer() : `${rtButtons()}<p class="rtHint" role="status">${rtHint() ? `<span>${rtHint()}</span>` : ""}</p>`}
+    ${rt.keyboard ? rtComposer() : `${rtButtons()}<div class="rtDock">${rtSwitch()}<p class="rtHint" role="status">${rtHint() ? `<span>${rtHint()}</span>` : ""}</p>${rtYou()}</div>`}
   </div>`
 }
 function paintRoutes() {
