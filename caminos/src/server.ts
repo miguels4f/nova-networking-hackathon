@@ -576,18 +576,24 @@ function introStage(f: SeekerFile): IntroStage {
   return { ...base, stage: "met" };
 }
 
-/** The app's call room for a meeting link from an email (a pool "v" token), or null: not ours to open (no database, bad or cancelled link). */
-async function callOfMeeting(token: string): Promise<string | null> {
+/**
+ * The app's call room for a link from an email, or null: not ours to open (no database, bad or cancelled link).
+ * "v": the meeting link both people get (it does not say who opens it). "r": the mentor's own request link.
+ */
+async function callOfMeeting(token: string, kind: "v" | "r"): Promise<string | null> {
   if (!process.env.DATABASE_URL) return null;
   try {
     const db = await sharedDb();
     const tok = readToken(await getSecret(db), token);
-    if (tok?.kind !== "v") return null;
+    if (tok?.kind !== kind) return null;
     const row = await poolGet<{ seeker_id: string; mentor_id: string }>(
       db, "SELECT seeker_id, mentor_id FROM pool_request WHERE id = ? AND status = 'accepted' AND scheduled_for IS NOT NULL AND cancelled_at IS NULL", tok.id,
     );
     if (!row || !readCallToken(callToken(row.seeker_id, row.mentor_id))) return null; // ids a call link cannot carry: the pool's page
-    return `/call/${callToken(row.seeker_id, row.mentor_id)}?back=${encodeURIComponent(`/reunion/${token}`)}`;
+    const room = `/call/${callToken(row.seeker_id, row.mentor_id)}`;
+    if (kind === "v") return `${room}?back=${encodeURIComponent(`/reunion/${token}`)}`;
+    // The mentor's own link also opens their side of the community (mentorRoomTarget reads it): the call hands it on.
+    return `${room}?me=mentor&space=${encodeURIComponent(token)}&back=${encodeURIComponent(`/mentor/r/${token}`)}`;
   } catch (err) {
     console.warn(`[caminos] meeting call link: ${codeOf(err)}`);
     return null;
@@ -1267,7 +1273,11 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
       if (text) f = recordTranscript(f, c.mentorId, text);
       await putSeeker(f);
     }
-    return { ok: true, held: out.together, lines: out.lines.length };
+    // After the call the mentor goes on to their side of the community. Their link is given here only where the app
+    // already shows it to the person (a demo account, a local run: one person may play both sides); a real mentor
+    // brings their own from their page (callOfMeeting).
+    const space = c.side === "mentor" && (isDemo(c.seekerId) || !process.env.DATABASE_URL) ? mentorToken(c.seekerId, c.mentorId) : undefined;
+    return { ok: true, held: out.together, lines: out.lines.length, space };
   },
   "/api/community/bootstrap": async ({ seekerId, mentorId, manual, refresh, role }) => {
     let f = await seekerWithPool(seekerId);
@@ -1794,9 +1804,11 @@ http
       // «Join the call» on the meeting page both people get by email (/reunion/<token>/llamada) opens the app's own
       // call: the same room as «Join the call» in the app, so mentor and seeker meet in one place. If the link cannot be
       // read here, the pool's page answers as before.
-      const emailCall = req.method === "GET" && /^\/reunion\/([^/?]+)\/llamada\/?(\?.*)?$/.exec(req.url!);
+      // The same from the mentor's own page (/mentor/r/<token>/llamada): only the mentor has that link, so there the
+      // call knows who they are and, when it ends, takes them on to their side of the community.
+      const emailCall = req.method === "GET" && /^\/(reunion|mentor\/r)\/([^/?]+)\/llamada\/?(\?.*)?$/.exec(req.url!);
       if (emailCall) {
-        const to = await callOfMeeting(emailCall[1]);
+        const to = await callOfMeeting(emailCall[2], emailCall[1] === "reunion" ? "v" : "r");
         if (to) {
           res.writeHead(302, { location: to, "cache-control": "no-store" });
           return res.end();

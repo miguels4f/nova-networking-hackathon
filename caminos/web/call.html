@@ -140,7 +140,9 @@
     }
   })()
   // Where the email's link came from (the meeting page), to go back to after the call. Only that page.
-  const back = /^\/reunion\/[A-Za-z0-9._~-]+$/.test(query.get('back') || '') ? query.get('back') : ''
+  const back = /^\/(reunion|mentor\/r)\/[A-Za-z0-9._~-]+$/.test(query.get('back') || '') ? query.get('back') + (query.get('back').startsWith('/mentor/') ? '?a=accept' : '') : ''
+  // The mentor's own key to their side of the community, when they came from their own page: where they go after the call.
+  const ownSpace = /^[A-Za-z0-9._~-]{8,300}$/.test(query.get('space') || '') ? query.get('space') : ''
   const sid = Array.from(crypto.getRandomValues(new Uint8Array(14)), (b) => (b % 36).toString(36)).join('')
   const HOME = '/community/' // where the person's side of the app goes on after the call
   const S = { stream: null, pc: null, peerSid: null, after: 0, live: false, liveAt: 0, lastPeer: 0, ended: false, front: true, offering: false, notes: null, wantNotes: false, info: null }
@@ -463,7 +465,12 @@
     if (why === 'error') return gate('This call is no longer available', '', '', null)
     gate(wasLive ? 'Call ended' : 'Call cancelled', wasLive && S.wantNotes ? 'Routes is saving the notes from your call…' : '', '', null)
     let held = false
-    try { held = !!(await api('end')).held } catch {}
+    let space = ownSpace
+    try {
+      const out = await api('end')
+      held = !!out.held
+      if (!space && typeof out.space === 'string') space = out.space
+    } catch {}
     // The call took place: inside the phone app, its reminders (24 h, 12 h, 1 h before) are no longer wanted.
     if (held && side === 'seeker' && S.info?.requestId) {
       try { window.ReactNativeWebView?.postMessage(JSON.stringify({ routes: 'callReminders', id: S.info.requestId, cancel: true })) } catch {}
@@ -471,6 +478,13 @@
     if (side === 'seeker') {
       await sleep(held ? 900 : 250)
       return location.replace(HOME)
+    }
+    // The mentor goes on to their side of the community, as the person goes to theirs: what was said is already there.
+    if (held && space) {
+      const to = '/community/?mentor=' + encodeURIComponent(space)
+      gate('Call ended', 'Thank you for your time. Routes kept the notes of this call for you both. Opening your Routes space…', 'Open it now', () => location.replace(to))
+      await sleep(2200)
+      return location.replace(to)
     }
     gate('Call ended', held ? 'Thank you for your time. Routes kept the notes of this call for you both.' : '', back ? 'Back to your chat page' : '', back ? () => location.replace(back) : null)
   }
