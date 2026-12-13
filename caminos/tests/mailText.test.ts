@@ -60,6 +60,9 @@ describe("the Routes logo in the header", () => {
     ];
     for (const m of all) {
       expect(m.html).toContain(`<img src="${LOGO}" alt="Routes"`);
+      // Gmail and Outlook apps ignore color-scheme: the header pill and the white card carry bgcolor as well as the css background
+      expect(m.html).toContain('bgcolor="#ffffff" style="background:#ffffff;border:1px solid #d5deef;border-radius:30px"'); // the header
+      expect(m.html).toContain('bgcolor="#ffffff" style="width:100%;background:#ffffff;border:1px solid #d5deef;border-radius:24px'); // the card
       expect(m.html).not.toMatch(/\.svg|localhost/);
       expect(m.html).not.toContain(">Routes</td>"); // no text wordmark next to the image
       expect(m.html).not.toMatch(/background(-image)?:\s*url|url\(/i);

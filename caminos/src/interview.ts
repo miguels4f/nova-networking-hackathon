@@ -55,7 +55,7 @@ export type SeekerFile = {
   community?: { name: string; joinedAt: string }; // see journey.ts
   posts?: Post[];
   notificationsRead?: string[]; // ids of the Routes notifications the seeker has seen (journey.ts notificationsView)
-  joinAnswered?: string[]; // pool request ids whose "did the mentor join?" the seeker answered (journey.ts)
+  joinAnswered?: (string | JoinAnswer)[]; // the seeker's answers to "did the mentor join?" (journey.ts); a plain request id (older files) is a "yes"
 };
 
 /**
@@ -108,6 +108,8 @@ export type MentorCard = {
   meetAgain: "yes" | "maybe" | "no" | "";
   by: "claude" | "template";
 };
+/** The seeker's answer to "did the mentor join?" for one pool request: what they said and when (a "no" can be taken back for 24 hours). */
+export type JoinAnswer = { requestId: string; joined: boolean; at: string };
 export type RequestStatus = "sent" | "accepted" | "scheduled" | "declined" | "optout" | "met" | "cancelled";
 /** What the seeker may see of a request's status: never a decline or an opt-out. A cancelled call is shown (the seeker must learn of it). */
 export type SeekerStatus = "sent" | "accepted" | "scheduled" | "met" | "cancelled";

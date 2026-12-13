@@ -5,7 +5,7 @@ import {
   JourneyError, addPost, answerRequest, communityFeed, feedbackScriptTurn, joinCommunity, markMet, markSwapped, mentorSlots,
   pendingSwaps, recordFeedback, recordTranscript, seekerView, syncFromPool, templateAnalysis, autoMet,
   mentorRoomView, mentorScriptTurn, recordAnalysis, recordMentorTurns, shareWithMentor, templateMentorCard, recordMentorCard,
-  checkJoinAnswer, markNotificationsRead, notificationsView, recordJoinAnswer, type Notification,
+  checkJoinAnswer, markNotificationsRead, notificationsView, recordJoinAnswer, saveNotificationsRead, JOIN_ASK_AFTER_MIN, CALL_MIN, type Notification,
 } from "../src/journey";
 import { groundAdvice } from "../src/claude";
 import { mentorToken, readMentorToken } from "../src/auth";
@@ -157,10 +157,20 @@ describe("notifications (the Routes section of the bell)", () => {
   const kinds = (ns: Notification[]) => ns.map((n) => n.kind);
 
   it("accepted: the mentor said yes, pick a time (stable id, the mentor's first name, newest data from the pool)", () => {
-    const f = inState(file(poolReq("P1")), "P1", { status: "accepted", slots: ["2026-12-15T08:00:00.000Z"], answeredAt: "2026-12-12" });
+    const f = inState(file(poolReq("P1")), "P1", { status: "accepted", slots: ["2026-12-15T08:00:00.000Z"], answeredAt: "2026-12-12", at: "2026-12-12T09:30:00.000Z" });
     expect(notificationsView(f, at(-3 * DAY))).toEqual([
-      { id: "r_P1:accepted", kind: "accepted", text: "Lucía accepted to talk with you. Pick a time.", at: "2026-12-12T00:00:00.000Z", read: false, requestId: "r_P1", mentorFirstName: "Lucía" },
+      { id: "r_P1:accepted", kind: "accepted", text: "Lucía accepted to talk with you. Pick a time.", at: "2026-12-12T09:30:00.000Z", read: false, requestId: "r_P1", mentorFirstName: "Lucía" },
     ]);
+  });
+
+  it("the accepted time is never midnight UTC (01:00 in Madrid) just because the pool only knows the day: the later of the request time and that day", () => {
+    const base = inState(file(poolReq("P1")), "P1", { status: "accepted", slots: ["2026-12-15T08:00:00.000Z"] });
+    const atOf = (patch: Record<string, unknown>) => notificationsView(inState(base, "P1", patch), at(-3 * DAY))[0].at;
+    expect(atOf({ answeredAt: "2026-12-12", at: "2026-12-12T14:05:00.000Z" })).toBe("2026-12-12T14:05:00.000Z"); // answered the day it was sent: the request time, not 00:00
+    expect(atOf({ answeredAt: "2026-12-13", at: "2026-12-12T14:05:00.000Z" })).toBe("2026-12-13T00:00:00.000Z"); // a later day: that day (the pool keeps no time of day)
+    expect(atOf({ answeredAt: "2026-12-11", at: "2026-12-12T14:05:00.000Z" })).toBe("2026-12-12T14:05:00.000Z"); // never before the request
+    expect(atOf({ answeredAt: undefined, at: "2026-12-12T14:05:00.000Z" })).toBe("2026-12-12T14:05:00.000Z");
+    expect(atOf({ answeredAt: "2026-12-12T16:00:00.000Z", at: "2026-12-12T14:05:00.000Z" })).toBe("2026-12-12T16:00:00.000Z"); // a full instant is kept
   });
 
   it("scheduled, then upcoming within 24 h, then the confirmation of the mentor; times in Madrid", () => {
@@ -199,17 +209,75 @@ describe("notifications (the Routes section of the bell)", () => {
     expect(notificationsView(bySeeker, new Date("2026-12-14T00:00:00Z"))).toEqual([]);
   });
 
-  it("'Did <Name> join your chat?' comes 10 minutes after the call time, until answered, and for 7 days (a met call too)", () => {
+  it("'Did <Name> join your chat?' comes only once the 30-minute slot is over, until answered, and for 7 days (a met call too)", () => {
+    expect(JOIN_ASK_AFTER_MIN).toBe(CALL_MIN);
+    expect(CALL_MIN).toBe(30);
     const sch = inState(file(poolReq("P1")), "P1", { status: "scheduled", scheduledFor: CALL, scheduledAt: "2026-12-12T10:00:00.000Z" });
     expect(kinds(notificationsView(sch, at(5 * MIN)))).not.toContain("joined_question");
-    const asked = notificationsView(sch, at(10 * MIN));
-    expect(asked).toEqual([expect.objectContaining({ kind: "joined_question", text: "Did Lucía join your chat?", id: "r_P1:joined_question", at: at(10 * MIN).toISOString() })]);
+    expect(kinds(notificationsView(sch, at(29 * MIN)))).not.toContain("joined_question"); // the mentor may still be in the call
+    const asked = notificationsView(sch, at(30 * MIN));
+    expect(asked).toEqual([expect.objectContaining({ kind: "joined_question", text: "Did Lucía join your chat?", id: "r_P1:joined_question", at: at(30 * MIN).toISOString() })]);
     expect(kinds(asked)).toEqual(["joined_question"]); // the booking items are gone once the call started
     const met = inState(sch, "P1", { status: "met", meeting: { metAt: at(30 * MIN).toISOString(), feedback: [] } });
     expect(kinds(notificationsView(met, at(2 * HOUR)))).toEqual(["joined_question"]);
     expect(notificationsView(met, at(8 * DAY))).toEqual([]);
     // answered: gone, whatever the answer was
-    expect(notificationsView(recordJoinAnswer(met, "r_P1"), at(2 * HOUR))).toEqual([]);
+    expect(notificationsView(recordJoinAnswer(met, "r_P1", true, at(HOUR)), at(2 * HOUR))).toEqual([]);
+  });
+
+  it("not asked when the seeker's record shows the call happened: meeting feedback or an analysis for it", () => {
+    const sch = inState(file(poolReq("P1")), "P1", { status: "scheduled", scheduledFor: CALL });
+    const meeting = (m: Record<string, unknown>) => inState(sch, "P1", { status: "met", meeting: { metAt: at(30 * MIN).toISOString(), feedback: [], ...m } });
+    const turns = [{ role: "seeker" as const, text: "It was great." }];
+    expect(kinds(notificationsView(meeting({}), at(2 * HOUR)))).toEqual(["joined_question"]); // met, nothing said yet: still asked
+    expect(notificationsView(meeting({ feedback: turns }), at(2 * HOUR))).toEqual([]);
+    expect(notificationsView(meeting({ analysis: { targetRole: "x" } }), at(2 * HOUR))).toEqual([]);
+    expect(checkJoinAnswer(meeting({}), "r_P1", at(2 * HOUR))).toEqual({ ok: true, answered: false });
+    expect(checkJoinAnswer(meeting({ feedback: turns }), "r_P1", at(2 * HOUR))).toEqual({ ok: true, answered: true });
+    expect(checkJoinAnswer(meeting({ analysis: { targetRole: "x" } }), "r_P1", at(2 * HOUR), false)).toEqual({ ok: true, answered: true });
+  });
+
+  it("the agent's own opening turn is not evidence that the call happened; a seeker turn, a finished feedback or an analysis is", () => {
+    const sch = inState(file(poolReq("P1")), "P1", { status: "scheduled", scheduledFor: CALL });
+    const meeting = (m: Record<string, unknown>) => inState(sch, "P1", { status: "met", meeting: { metAt: at(30 * MIN).toISOString(), feedback: [], ...m } });
+    const opening = [{ role: "agent" as const, text: "Your chat has ended. How did it go?" }];
+    // only the agent spoke: still asked, and a 'no' is still recorded
+    expect(kinds(notificationsView(meeting({ feedback: opening }), at(2 * HOUR)))).toEqual(["joined_question"]);
+    expect(checkJoinAnswer(meeting({ feedback: opening }), "r_P1", at(2 * HOUR), false)).toEqual({ ok: true, answered: false });
+    // a seeker turn, even after the agent's, shows it happened
+    const said = [...opening, { role: "seeker" as const, text: "It was great." }];
+    expect(notificationsView(meeting({ feedback: said }), at(2 * HOUR))).toEqual([]);
+    expect(checkJoinAnswer(meeting({ feedback: said }), "r_P1", at(2 * HOUR), false)).toEqual({ ok: true, answered: true });
+    // a finished feedback (feedbackDone) counts even when the turns are not on the file
+    expect(notificationsView(meeting({ feedback: opening, feedbackDone: true }), at(2 * HOUR))).toEqual([]);
+    expect(checkJoinAnswer(meeting({ feedbackDone: true }), "r_P1", at(2 * HOUR), false)).toEqual({ ok: true, answered: true });
+  });
+
+  it("after a 'no' the sheet keeps 'Actually, they joined' for 24 hours (always read, never a new toast); the answer is kept with its value", () => {
+    const sch = inState(file(poolReq("P1")), "P1", { status: "met", scheduledFor: CALL, meeting: { metAt: at(30 * MIN).toISOString(), feedback: [] } });
+    const said = at(HOUR);
+    const no = recordJoinAnswer(sch, "r_P1", false, said);
+    expect(no.joinAnswered).toEqual([{ requestId: "r_P1", joined: false, at: said.toISOString() }]);
+    expect(notificationsView(no, at(2 * HOUR))).toEqual([
+      { id: "r_P1:no_show_noted", kind: "no_show_noted", text: "You told us Lucía did not join.", at: said.toISOString(), read: true, requestId: "r_P1", mentorFirstName: "Lucía" },
+    ]);
+    expect(notificationsView(no, new Date(said.getTime() + 24 * HOUR))).toHaveLength(1);
+    expect(notificationsView(no, new Date(said.getTime() + 24 * HOUR + 1))).toEqual([]); // the window is over
+    expect(seekerView(no)[0].joinAnswer).toBe("no");
+    expect(seekerView(sch)[0].joinAnswer).toBeNull();
+    // taking it back: a yes within the day replaces the no, and the action goes away
+    expect(checkJoinAnswer(no, "r_P1", at(2 * HOUR), true)).toEqual({ ok: true, answered: false });
+    expect(checkJoinAnswer(no, "r_P1", at(2 * HOUR), false)).toEqual({ ok: true, answered: true }); // a second no is not a new answer
+    expect(checkJoinAnswer(no, "r_P1", new Date(said.getTime() + 24 * HOUR + 1), true)).toEqual({ ok: true, answered: true }); // too late: the no stands
+    const yes = recordJoinAnswer(no, "r_P1", true, at(2 * HOUR));
+    expect(yes.joinAnswered).toEqual([{ requestId: "r_P1", joined: true, at: at(2 * HOUR).toISOString() }]);
+    expect(notificationsView(yes, at(3 * HOUR))).toEqual([]);
+    expect(seekerView(yes)[0].joinAnswer).toBe("yes");
+    expect(checkJoinAnswer(yes, "r_P1", at(3 * HOUR), false)).toEqual({ ok: true, answered: true }); // a yes cannot become a no
+    // an older file that kept only the request id counts as answered (a yes)
+    const legacy = { ...sch, joinAnswered: ["r_P1"] };
+    expect(notificationsView(legacy, at(2 * HOUR))).toEqual([]);
+    expect(seekerView(legacy)[0].joinAnswer).toBe("yes");
   });
 
   it("read state lives in the seeker's file (notificationsRead): markNotificationsRead with ids or all, only for items that exist", () => {
@@ -224,6 +292,30 @@ describe("notifications (the Routes section of the bell)", () => {
     expect(all.notificationsRead!.sort()).toEqual(["r_P1:confirmed", "r_P1:scheduled", "r_P1:upcoming"]);
     expect(notificationsView(all, now).every((n) => n.read)).toBe(true);
     expect(f.notificationsRead).toBeUndefined(); // the original is not changed
+  });
+
+  it("saveNotificationsRead merges onto a fresh read: no save when nothing changed, and marks saved earlier survive", async () => {
+    let stored: SeekerFile = { ...file(poolReq("P1")), notificationsRead: ["a", "b"] };
+    const saves: SeekerFile[] = [];
+    const deps = { getSeeker: async () => stored, putSeeker: async (f: SeekerFile) => { saves.push(f); stored = f; } };
+    // nothing new (the poll already saved these): no write at all
+    expect((await saveNotificationsRead("g-12345678", ["b", "a"], deps)).notificationsRead).toEqual(["a", "b"]);
+    expect(await saveNotificationsRead("g-12345678", [], deps)).toBe(stored);
+    expect(saves).toEqual([]);
+    // a new id is added to the FRESH set, not to the older copy the caller had: marks from an earlier save survive
+    stored = { ...stored, notificationsRead: ["a", "b", "saved-meanwhile"] };
+    const out = await saveNotificationsRead("g-12345678", ["b", "c"], deps);
+    expect(out.notificationsRead).toEqual(["a", "b", "saved-meanwhile", "c"]);
+    expect(saves).toHaveLength(1);
+    expect(stored.notificationsRead).toEqual(["a", "b", "saved-meanwhile", "c"]);
+    expect(stored.requests).toEqual(out.requests); // the rest of the fresh file is kept as it was
+    // the list keeps the last 200
+    stored = { ...stored, notificationsRead: Array.from({ length: 200 }, (_, i) => `old${i}`) };
+    const big = await saveNotificationsRead("g-12345678", ["new"], deps);
+    expect(big.notificationsRead).toHaveLength(200);
+    expect(big.notificationsRead![0]).toBe("old1");
+    expect(big.notificationsRead!.at(-1)).toBe("new");
+    expect(saves).toHaveLength(2);
   });
 
   it("NEVER anything about a waiting, declined, expired or optout request, a legacy request or a request without a pool id, and never a count", () => {
@@ -261,15 +353,17 @@ describe("notifications (the Routes section of the bell)", () => {
   it("checkJoinAnswer: only the seeker's own booked pool call, only once its time has passed; the first answer stands", () => {
     const sch = inState(file(poolReq("P1")), "P1", { status: "scheduled", scheduledFor: CALL });
     expect(checkJoinAnswer(sch, "r_P1", at(-1))).toEqual({ ok: false, reason: "too_early" });
-    expect(checkJoinAnswer(sch, "r_P1", at(0))).toEqual({ ok: true, answered: false });
+    expect(checkJoinAnswer(sch, "r_P1", at(0))).toEqual({ ok: false, reason: "too_early" }); // the call has just started
+    expect(checkJoinAnswer(sch, "r_P1", at(30 * MIN - 1))).toEqual({ ok: false, reason: "too_early" }); // a no-show only once the slot is over
+    expect(checkJoinAnswer(sch, "r_P1", at(30 * MIN))).toEqual({ ok: true, answered: false });
     expect(checkJoinAnswer(sch, "r_nope", at(HOUR))).toEqual({ ok: false, reason: "not_found" });
     expect(checkJoinAnswer(file(poolReq("P1")), "r_P1", at(HOUR))).toEqual({ ok: false, reason: "not_found" }); // not booked
     expect(checkJoinAnswer(inState(sch, "P1", { status: "cancelled", cancelledBy: "mentor", scheduledFor: undefined }), "r_P1", at(HOUR))).toEqual({ ok: false, reason: "not_found" });
     expect(checkJoinAnswer(inState(sch, "P1", { status: "declined" }), "r_P1", at(HOUR))).toEqual({ ok: false, reason: "not_found" });
-    const answered = recordJoinAnswer(sch, "r_P1");
-    expect(answered.joinAnswered).toEqual(["r_P1"]);
+    const answered = recordJoinAnswer(sch, "r_P1", true, at(HOUR));
+    expect(answered.joinAnswered).toEqual([{ requestId: "r_P1", joined: true, at: at(HOUR).toISOString() }]);
     expect(checkJoinAnswer(answered, "r_P1", at(HOUR))).toEqual({ ok: true, answered: true });
-    expect(recordJoinAnswer(answered, "r_P1")).toBe(answered);
+    expect(recordJoinAnswer(answered, "r_P1", true, at(2 * HOUR))).toBe(answered);
   });
 });
 

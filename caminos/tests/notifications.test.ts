@@ -109,10 +109,53 @@ describe("notifications and no-show on the server", () => {
     expect(q).toMatchObject({ id: `${a.requestId}:joined_question`, requestId: a.requestId, read: false });
     expect(q.text).toBe(`Did ${q.mentorFirstName} join your chat?`);
     const no = await post(`${srv.url}/api/no-show`, { requestId: a.requestId, joined: false }, a.token);
-    expect(no.body.ok).toBe(true);
+    expect(no.body).toMatchObject({ ok: true, recorded: true }); // the answer says what happened
+    expect(no.body.withdrawn).toBeUndefined();
     expect(no.body.notifications.some((n: any) => n.kind === "joined_question")).toBe(false); // the answer comes back with the new journey
     expect((await poll(a.token)).notifications.some((n: any) => n.kind === "joined_question")).toBe(false);
     expect((await post(`${srv.url}/api/no-show`, { requestId: a.requestId, joined: true }, a.token)).body.ok).toBe(true); // the first answer stands
+  }, 60000);
+
+  it("a 'no' keeps its value on the file (the journey says joinAnswer 'no', and offers 'Actually, they joined' for a day); a yes then takes it back", async () => {
+    const a = await seeker("met");
+    const mentorOf = (v: any) => v.requests.find((r: any) => r.requestId === a.requestId);
+    expect(mentorOf(await poll(a.token)).joinAnswer).toBeNull();
+    const no = await post(`${srv.url}/api/no-show`, { requestId: a.requestId, joined: false }, a.token);
+    expect(no.body.ok).toBe(true);
+    expect(mentorOf(no.body).joinAnswer).toBe("no");
+    const noted = no.body.notifications.find((n: any) => n.kind === "no_show_noted");
+    expect(noted).toMatchObject({ id: `${a.requestId}:no_show_noted`, read: true, requestId: a.requestId });
+    expect(no.body.notifications.some((n: any) => n.kind === "joined_question")).toBe(false);
+    expect((await post(`${srv.url}/api/no-show`, { requestId: a.requestId, joined: false }, a.token)).body).toMatchObject({ ok: true, recorded: false }); // a second no changes nothing
+    const yes = await post(`${srv.url}/api/no-show`, { requestId: a.requestId, joined: true }, a.token);
+    expect(yes.body).toMatchObject({ ok: true, recorded: false, withdrawn: true }); // only now is it "taken back"
+    expect(yes.body.ok).toBe(true);
+    expect(mentorOf(yes.body).joinAnswer).toBe("yes");
+    expect(yes.body.notifications).toEqual([]); // the question is gone and so is the 'Actually, they joined' action
+    expect((await post(`${srv.url}/api/no-show`, { requestId: a.requestId, joined: false }, a.token)).body.ok).toBe(true); // a yes cannot become a no
+    expect(mentorOf(await poll(a.token)).joinAnswer).toBe("yes");
+  }, 60000);
+
+  it("a plain yes is not 'withdrawn'; a no for a call the seeker gave feedback on is not recorded (reason 'call_happened')", async () => {
+    const y = await seeker("met");
+    const yes = await post(`${srv.url}/api/no-show`, { requestId: y.requestId, joined: true }, y.token);
+    expect(yes.body).toMatchObject({ ok: true, recorded: false });
+    expect(yes.body.withdrawn).toBeUndefined();
+    const a = await seeker("met");
+    await post(`${srv.url}/api/meeting/met`, { mentorId: a.mentorId }, a.token);
+    const fb = await post(`${srv.url}/api/meeting/feedback`, { mentorId: a.mentorId, history: [{ role: "agent", text: "How did it go?" }, { role: "seeker", text: "It was great." }] }, a.token);
+    expect(fb.status).toBe(200);
+    const no = await post(`${srv.url}/api/no-show`, { requestId: a.requestId, joined: false }, a.token);
+    expect(no.body).toMatchObject({ ok: true, recorded: false, reason: "call_happened" });
+    expect(no.body.requests.find((r: any) => r.requestId === a.requestId).joinAnswer).toBeNull(); // nothing said "no" about it
+  }, 60000);
+
+  it("reading notifications twice leaves the same answer (the second read changes nothing)", async () => {
+    const a = await seeker("accepted");
+    const first = await post(`${srv.url}/api/notifications/read`, { all: true }, a.token);
+    const second = await post(`${srv.url}/api/notifications/read`, { all: true }, a.token);
+    expect(second.body).toEqual(first.body);
+    expect(first.body.notifications.every((n: any) => n.read)).toBe(true);
   }, 60000);
 
   it("refuses an answer before the call time, for a request that is not the seeker's, and a bad body", async () => {

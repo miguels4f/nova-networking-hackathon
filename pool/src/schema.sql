@@ -211,7 +211,7 @@ CREATE TABLE IF NOT EXISTS pool_event (
                                         -- call_rebooked, call_cancelled (booking.ts), meeting_scheduled (requests.ts),
                                         -- meeting_booked, feedback (meetings.ts), meeting_cancelled,
                                         -- profile_refreshed, attendance_confirmed { requestId, by },
-                                        -- no_show { requestId, by } (reminders.ts)
+                                        -- no_show, no_show_withdrawn { requestId, by } (reminders.ts)
   person_id VARCHAR(191),
   community_id VARCHAR(191),
   data TEXT,                            -- JSON, never names or contacts

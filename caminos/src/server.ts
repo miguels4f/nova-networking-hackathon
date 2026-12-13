@@ -76,7 +76,7 @@ import { approveSchedule, introDryRun, reportNoShow, requestIntro, seekerUpdates
 import { onMeetingCancelled, reminderGate, runReminders } from "./reminders";
 import { groundedReasons, introText } from "./intro";
 import {
-  JourneyError, checkJoinAnswer, markNotificationsRead, notificationsView, recordJoinAnswer, demoAccept, demoSchedule, addPost, answerRequest, communityFeed, feedbackScriptTurn, joinCommunity, markMet, markSwapped, mentorSlots,
+  JourneyError, callHappened, checkJoinAnswer, joinAnswerOf, markNotificationsRead, notificationsView, saveNotificationsRead, recordJoinAnswer, demoAccept, demoSchedule, addPost, answerRequest, communityFeed, feedbackScriptTurn, joinCommunity, markMet, markSwapped, mentorSlots,
   pendingSwaps, recordAnalysis, recordFeedback, recordTranscript, seekerView, syncFromPool, templateAnalysis, autoMet, mentorRoomView, mentorScriptTurn, recordMentorCard, recordMentorTurns, shareWithMentor, templateMentorCard } from "./journey";
 import { explainTerm } from "./glossary";
 import { dynamicVariables, LIVE_MODEL, liveToken, signedUrl, voiceReady } from "./voice";
@@ -694,27 +694,46 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
     return approveSchedule(await sharedDb(), { seekerId, requestId, when, seekerContact });
   },
 
-  // After the call time the seeker says whether the mentor joined (the notification "Did <Name> join your chat?"). A "no" is a
+  // Once the call slot is over the seeker says whether the mentor joined (the notification "Did <Name> join your chat?"). A "no" is a
   // no-show in the pool: that mentor is left out of the list for 30 days, so nobody is introduced to them again next week.
+  // A "yes" within 24 hours of a "no" takes it back (the pool clears the no-show). Otherwise the first answer stands.
+  // The answer says what happened: { ok, recorded, withdrawn?, reason?: 'call_happened' } plus the new journey, so the page
+  // never says "noted" about something nobody recorded.
   "/api/no-show": async ({ seekerId, requestId, joined }) => {
     const f = await seekerWithPool(seekerId);
-    const check = checkJoinAnswer(f, requestId);
+    const check = checkJoinAnswer(f, requestId, new Date(), joined);
     if (!check.ok) return check;
-    if (!check.answered) {
+    let outcome: { recorded: boolean; withdrawn?: boolean; reason?: "call_happened" } = { recorded: false };
+    if (check.answered) {
+      // Nothing to record: either an earlier answer stands, or this seeker's own record shows the call happened.
+      const req = (f.requests ?? []).find((x) => x.poolRequestId === requestId);
+      if (!joined && !joinAnswerOf(f, requestId) && req && callHappened(req)) outcome = { recorded: false, reason: "call_happened" };
+    } else {
+      const takingBack = joined && joinAnswerOf(f, requestId)?.joined === false;
+      let save = true;
+      let said = joined;
       // A demo or test seeker has no row in the pool: the answer is only kept on their file.
       if (process.env.DATABASE_URL && reachesPool(seekerId) && !requestId.startsWith("demo_")) {
         const r = await reportNoShow(await sharedDb(), { seekerId, requestId, joined });
         if (!r.ok) return r;
-        if (r.recorded) forgetMentors(); // the cached list must drop this mentor now, not in a minute
-      }
-      await putSeeker(recordJoinAnswer(await getSeeker(seekerId), requestId)); // re-read: the poll may have saved meanwhile
+        outcome = { recorded: r.recorded, ...(r.withdrawn ? { withdrawn: true } : {}), ...(r.reason ? { reason: r.reason } : {}) };
+        if (r.recorded || r.withdrawn) forgetMentors(); // the cached list must drop (or take back) this mentor now, not in a minute
+        if (takingBack && !r.withdrawn) save = false; // the pool did not clear the no-show (its window is over): the "no" stands
+        if (r.reason === "call_happened") said = true; // the pool holds feedback for it: the call happened, so the question is closed as a yes
+      } else if (takingBack) outcome = { recorded: false, withdrawn: true }; // no pool row: nothing to clear there
+      else if (!joined) outcome = { recorded: true }; // no pool row: the "no" is kept on their file
+      if (save) await putSeeker(recordJoinAnswer(await getSeeker(seekerId), requestId, said)); // re-read: the poll may have saved meanwhile
     }
-    return { ok: true, ...journeyView(await synced(await getSeeker(seekerId))) };
+    return { ok: true, ...outcome, ...journeyView(await synced(await getSeeker(seekerId))) };
   },
 
   "/api/notifications/read": async ({ seekerId, ids, all }) => {
-    const f = markNotificationsRead(await seekerWithPool(seekerId), all === true ? { all: true } : { ids });
-    await putSeeker(f);
+    const seen = await seekerWithPool(seekerId);
+    const f = markNotificationsRead(seen, all === true ? { all: true } : { ids });
+    // Only when something changed, and merged onto a fresh read of the file: the pool round trip above is slow, and a save of
+    // that older copy would undo whatever the poll or another request saved meanwhile.
+    const added = (f.notificationsRead ?? []).filter((id) => !(seen.notificationsRead ?? []).includes(id));
+    if (added.length) await saveNotificationsRead(seekerId, added, { getSeeker, putSeeker });
     return { ok: true, notifications: notificationsView(f) };
   },
 

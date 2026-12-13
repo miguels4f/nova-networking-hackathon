@@ -4,7 +4,7 @@
 // and the seeker joins the community of what they want to become. Pure functions over the seeker's record; server.ts saves.
 // A decline never reaches the seeker and the agent never swaps in another mentor (docs/DECISIONS.md, 12 Dec).
 import crypto from "node:crypto";
-import { rawStatus, statusOf, type IntroRequest, type MentorCard, type MentorSide, type MeetingAnalysis, type Post, type SeekerFile, type Turn } from "./interview";
+import { rawStatus, statusOf, type IntroRequest, type JoinAnswer, type MentorCard, type MentorSide, type MeetingAnalysis, type Post, type SeekerFile, type Turn } from "./interview";
 import { whenText } from "./mailText";
 
 export class JourneyError extends Error {}
@@ -183,6 +183,7 @@ export function syncFromPool(f: SeekerFile, updates: PoolUpdate[]): SeekerFile {
 export function seekerView(f: SeekerFile) {
   return (f.requests ?? []).map((r) => {
     const status = statusOf(r);
+    const answer = r.via === "pool" && r.poolRequestId ? joinAnswerOf(f, r.poolRequestId) : undefined;
     return {
       mentorId: r.mentorId,
       firstName: r.firstName,
@@ -201,6 +202,8 @@ export function seekerView(f: SeekerFile) {
       scheduledFor: r.via === "pool" && (status === "scheduled" || status === "met") ? (r.scheduledFor ?? null) : null,
       meetingUrl: r.via === "pool" && (status === "scheduled" || status === "met") ? (r.meetingUrl ?? null) : null,
       shared: !!r.shared,
+      // the seeker's answer to "did the mentor join?": the app opens no feedback chat for a call they said was missed
+      joinAnswer: (answer ? (answer.joined ? "yes" : "no") : null) as "yes" | "no" | null,
       meeting: r.meeting ? { metAt: r.meeting.metAt, feedback: r.meeting.feedback, feedbackDone: !!r.meeting.feedbackDone, hasTranscript: !!r.meeting.transcript, analysis: r.meeting.analysis } : undefined,
     };
   });
@@ -212,7 +215,7 @@ export function seekerView(f: SeekerFile) {
 // the mentor cannot make it, and the question after the call. NEVER a waiting, declined or expired request, nor a count of
 // requests: a pool request is read only from the accepted state on, and a legacy request (no pool) never shows here.
 
-export type NotificationKind = "accepted" | "scheduled" | "upcoming" | "confirmed" | "cancelled" | "joined_question";
+export type NotificationKind = "accepted" | "scheduled" | "upcoming" | "confirmed" | "cancelled" | "joined_question" | "no_show_noted";
 export type Notification = {
   id: string; // requestId + ":" + kind: stable, so a read mark survives the next poll
   kind: NotificationKind;
@@ -225,9 +228,11 @@ export type Notification = {
 
 /** "Coming up" shows from this many hours before the call. */
 export const UPCOMING_HOURS = 24;
-/** "Did <Name> join your chat?" is asked this long after the call time (a mentor can be a few minutes late), for DAYS days, until answered. */
-export const JOIN_ASK_AFTER_MIN = 10;
+/** "Did <Name> join your chat?" is asked once the call slot is over (a no-show cannot be told before), for DAYS days, until answered. */
+export const JOIN_ASK_AFTER_MIN = CALL_MIN;
 export const JOIN_ASK_DAYS = 7;
+/** A "no" can be taken back ("Actually, they joined") for this many hours; the pool allows the same (pool/src/reminders.ts NO_SHOW_UNDO_HOURS). */
+export const JOIN_UNDO_HOURS = 24;
 /** A cancelled chat stays in the list this many days. */
 export const CANCELLED_DAYS = 14;
 const MAX_NOTIFICATIONS = 20;
@@ -240,11 +245,29 @@ const iso = (s: string | undefined, fallback: string) => {
   const t = s ? Date.parse(s) : NaN;
   return Number.isFinite(t) ? new Date(t).toISOString() : fallback;
 };
+/** When the pool says only the day ("2026-12-12"), that is midnight UTC (01:00 in Madrid): the later of it and the moment the request was sent is the best instant we have. */
+const answeredInstant = (answeredAt: string | undefined, sentAt: string) => {
+  const day = answeredAt ? Date.parse(answeredAt) : NaN;
+  const sent = Date.parse(sentAt);
+  return Number.isFinite(day) && Number.isFinite(sent) ? new Date(Math.max(day, sent)).toISOString() : iso(answeredAt, sentAt);
+};
+/** The seeker's answer for this pool request, if any (an older file kept the bare request id: a "yes"). */
+export const joinAnswerOf = (f: SeekerFile, requestId: string): JoinAnswer | undefined => {
+  const x = (f.joinAnswered ?? []).find((a) => (typeof a === "string" ? a : a.requestId) === requestId);
+  return typeof x === "string" ? { requestId: x, joined: true, at: "" } : x;
+};
+/**
+ * The seeker's own record shows the call happened: something THEY said in the feedback chat (a 'seeker' turn), a finished
+ * feedback, or an analysis. The agent's own opening turn ("How did it go?") is not evidence: it is there whether or not the
+ * mentor came.
+ */
+export const callHappened = (r: IntroRequest) => !!r.meeting && (r.meeting.feedback.some((t) => t.role === "seeker") || !!r.meeting.feedbackDone || !!r.meeting.analysis);
+/** A "no" the seeker can still take back at `now`. */
+const undoable = (a: JoinAnswer | undefined, now: Date) => !!a && !a.joined && now.getTime() - Date.parse(a.at) <= JOIN_UNDO_HOURS * HOUR;
 const poolRequests = (f: SeekerFile) => (f.requests ?? []).filter((r) => r.via === "pool" && !!r.poolRequestId);
 
 export function notificationsView(f: SeekerFile, now = new Date()): Notification[] {
   const read = new Set(f.notificationsRead ?? []);
-  const answered = new Set(f.joinAnswered ?? []);
   const t = now.getTime();
   const out: Notification[] = [];
   for (const r of poolRequests(f)) {
@@ -254,15 +277,21 @@ export function notificationsView(f: SeekerFile, now = new Date()): Notification
     const made = (kind: NotificationKind, text: string, at: string) => out.push({ id: `${requestId}:${kind}`, kind, text, at, read: read.has(`${requestId}:${kind}`), requestId, mentorFirstName: name });
     const start = r.scheduledFor ? Date.parse(r.scheduledFor) : NaN;
     const booked = (status === "scheduled" || status === "met") && Number.isFinite(start);
-    if (status === "accepted") made("accepted", `${upper(name)} accepted to talk with you. Pick a time.`, iso(r.answeredAt, r.at));
+    if (status === "accepted") made("accepted", `${upper(name)} accepted to talk with you. Pick a time.`, answeredInstant(r.answeredAt, r.at));
     if (status === "scheduled" && booked && start > t) {
       const when = `${whenText(r.scheduledFor!)} (Madrid time)`;
       made("scheduled", `Your chat with ${name} is booked for ${when}.`, iso(r.scheduledAt, r.at));
       if (start - t <= UPCOMING_HOURS * HOUR) made("upcoming", `Coming up: your chat with ${name} at ${when}.`, new Date(start - UPCOMING_HOURS * HOUR).toISOString());
       if (r.mentorConfirmedAt) made("confirmed", `${upper(name)} confirmed for ${when}.`, iso(r.mentorConfirmedAt, r.at));
     }
-    if (booked && t >= start + JOIN_ASK_AFTER_MIN * 60_000 && t < start + JOIN_ASK_DAYS * DAY && !answered.has(requestId)) {
+    const answer = joinAnswerOf(f, requestId);
+    // Asked only when the seeker has not answered and nothing on their record shows the call happened (feedback, conclusions).
+    if (booked && t >= start + JOIN_ASK_AFTER_MIN * 60_000 && t < start + JOIN_ASK_DAYS * DAY && !answer && !callHappened(r)) {
       made("joined_question", `Did ${name} join your chat?`, new Date(start + JOIN_ASK_AFTER_MIN * 60_000).toISOString());
+    }
+    // After a "no": for a day the sheet keeps "Actually, they joined". Never news, so it is always shown as read.
+    if (undoable(answer, now)) {
+      out.push({ id: `${requestId}:no_show_noted`, kind: "no_show_noted", text: `You told us ${name} did not join.`, at: answer!.at, read: true, requestId, mentorFirstName: name });
     }
     // The seeker's own cancel is not news to them: only the mentor's.
     if (status === "cancelled" && r.cancelledBy === "mentor") {
@@ -282,21 +311,46 @@ export function markNotificationsRead(f: SeekerFile, which: { ids: string[] } | 
 }
 
 /**
+ * Merges ids the seeker has just read onto a FRESH read of the file: the union of the fresh set and `added`, the last 200.
+ * Saves only when that changed the set, so a slow caller never writes back an older copy over what the poll saved meanwhile.
+ * `deps` are the store's getSeeker / putSeeker (a test stubs them).
+ */
+export async function saveNotificationsRead(
+  seekerId: string,
+  added: string[],
+  deps: { getSeeker: (id: string) => Promise<SeekerFile>; putSeeker: (f: SeekerFile) => Promise<void> },
+): Promise<SeekerFile> {
+  const fresh = await deps.getSeeker(seekerId);
+  const have = new Set(fresh.notificationsRead ?? []);
+  if (added.every((id) => have.has(id))) return fresh;
+  const merged = { ...fresh, notificationsRead: [...new Set([...have, ...added])].slice(-MAX_READ_IDS) };
+  await deps.putSeeker(merged);
+  return merged;
+}
+
+/**
  * The seeker's answer to "did the mentor join?", on their own record. 'not_found' covers a request that is not theirs,
  * not a pool request, not booked or cancelled; 'too_early' is before the call time. `answered`: they already answered
  * (the first answer stands). The pool is told separately (outreach.ts reportNoShow); this only checks and records.
  */
 export type JoinCheck = { ok: true; answered: boolean } | { ok: false; reason: "not_found" | "too_early" };
-export function checkJoinAnswer(f: SeekerFile, requestId: string, now = new Date()): JoinCheck {
+export function checkJoinAnswer(f: SeekerFile, requestId: string, now = new Date(), joined?: boolean): JoinCheck {
   const r = poolRequests(f).find((x) => x.poolRequestId === requestId);
   const status = r ? rawStatus(r) : null;
   const start = r?.scheduledFor ? Date.parse(r.scheduledFor) : NaN;
   if (!r || !(status === "scheduled" || status === "met") || !Number.isFinite(start)) return { ok: false, reason: "not_found" };
-  if (start > now.getTime()) return { ok: false, reason: "too_early" };
-  return { ok: true, answered: (f.joinAnswered ?? []).includes(requestId) };
+  if (start + CALL_MIN * 60_000 > now.getTime()) return { ok: false, reason: "too_early" }; // no-show only once the slot is over
+  const prior = joinAnswerOf(f, requestId);
+  if (joined === true && undoable(prior, now)) return { ok: true, answered: false }; // "Actually, they joined", within a day of the "no"
+  return { ok: true, answered: !!prior || callHappened(r) }; // a call with feedback or conclusions evidently happened: nothing to ask or record
 }
-export const recordJoinAnswer = (f: SeekerFile, requestId: string): SeekerFile =>
-  (f.joinAnswered ?? []).includes(requestId) ? f : { ...f, joinAnswered: [...(f.joinAnswered ?? []), requestId].slice(-MAX_READ_IDS) };
+/** Keeps the seeker's answer with its value and time; a new answer for the same request (taking a "no" back) replaces the old one. */
+export function recordJoinAnswer(f: SeekerFile, requestId: string, joined: boolean, now = new Date()): SeekerFile {
+  const prior = joinAnswerOf(f, requestId);
+  if (prior && prior.joined === joined) return f;
+  const rest = (f.joinAnswered ?? []).filter((a) => (typeof a === "string" ? a : a.requestId) !== requestId);
+  return { ...f, joinAnswered: [...rest, { requestId, joined, at: now.toISOString() }].slice(-MAX_READ_IDS) };
+}
 
 /** Community names are job titles: one community per title, whatever the capitals or spaces. */
 export const communityKey = (name: string) => name.trim().toLowerCase().replace(/\s+/g, " ");

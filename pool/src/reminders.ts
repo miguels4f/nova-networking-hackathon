@@ -198,25 +198,43 @@ export function confirmAttendance(db: Db, requestId: string, side: "mentor" | "s
 
 /** A mentor with a no-show reported in the last this many days is left out of the export, so nobody is introduced to them again next week. */
 export const NO_SHOW_DAYS = 30;
+/** A booked call lasts this many minutes (pages.ts CALL_MINUTES, caminos CALL_MIN): a no-show can only be reported once the slot is over. */
+const NO_SHOW_SLOT_MIN = 30;
+/** A "no" the seeker gave can be taken back ("Actually, they joined") for this many hours. */
+export const NO_SHOW_UNDO_HOURS = 24;
 
-export type NoShowResult = { ok: true; recorded: boolean } | { ok: false; reason: "not_found" | "too_early" };
+export type NoShowResult = { ok: true; recorded: boolean; withdrawn?: boolean; reason?: "call_happened" } | { ok: false; reason: "not_found" | "too_early" };
 
 /**
- * The seeker says whether the mentor joined their call. Only the seeker's own scheduled, not cancelled call whose time has
- * passed counts: 'not_found' otherwise (missing, another seeker's, not accepted, never scheduled, cancelled: always the same
- * answer), 'too_early' before the call time. joined = false sets no_show_by = 'mentor' and no_show_at and logs 'no_show'
- * { requestId, by: 'mentor' } (only the first report counts: recorded is true once); joined = true records nothing.
+ * The seeker says whether the mentor joined their call. Only the seeker's own scheduled, not cancelled call whose slot is
+ * over (start + 30 minutes) counts: 'not_found' otherwise (missing, another seeker's, not accepted, never scheduled,
+ * cancelled: always the same answer), 'too_early' before the slot ends. joined = false sets no_show_by = 'mentor' and
+ * no_show_at and logs 'no_show' { requestId, by: 'mentor' } (only the first report counts: recorded is true once); it
+ * records nothing when either side already left feedback for the call (it evidently happened). joined = true records
+ * nothing, except that within NO_SHOW_UNDO_HOURS after a recorded no-show it clears no_show_by and no_show_at and logs
+ * 'no_show_withdrawn' { requestId, by: 'seeker' }, so a mis-tap can be undone (recorded stays false, withdrawn is true; only
+ * then does the answer carry withdrawn). A no that is not recorded because feedback exists answers reason 'call_happened'.
  */
 export function recordNoShow(db: Db, a: { requestId: string; seekerId: string; joined: boolean }, at: Date = clock()): Promise<NoShowResult> {
   return tx(db, async (db) => {
-    const r = await get<{ mentor_id: string; seeker_id: string; scheduled_for: string | null; cancelled_at: string | null; no_show_by: string | null }>(
+    const r = await get<{ mentor_id: string; seeker_id: string; scheduled_for: string | null; cancelled_at: string | null; no_show_by: string | null; no_show_at: string | null }>(
       db,
-      "SELECT mentor_id, seeker_id, scheduled_for, cancelled_at, no_show_by FROM pool_request WHERE id = ? AND status = 'accepted' FOR UPDATE",
+      "SELECT mentor_id, seeker_id, scheduled_for, cancelled_at, no_show_by, no_show_at FROM pool_request WHERE id = ? AND status = 'accepted' FOR UPDATE",
       a.requestId,
     );
     if (!r || r.seeker_id !== a.seekerId || !r.scheduled_for || r.cancelled_at) return { ok: false, reason: "not_found" };
-    if (ms(r.scheduled_for) > at.getTime()) return { ok: false, reason: "too_early" };
-    if (a.joined || r.no_show_by) return { ok: true, recorded: false };
+    if (ms(r.scheduled_for) + NO_SHOW_SLOT_MIN * 60_000 > at.getTime()) return { ok: false, reason: "too_early" };
+    if (a.joined) {
+      if (r.no_show_by && at.getTime() - ms(r.no_show_at) <= NO_SHOW_UNDO_HOURS * HOUR_MS) {
+        await run(db, "UPDATE pool_request SET no_show_by = NULL, no_show_at = NULL WHERE id = ?", a.requestId);
+        await logEvent(db, "no_show_withdrawn", { personId: r.mentor_id, data: { requestId: a.requestId, by: "seeker" } });
+        return { ok: true, recorded: false, withdrawn: true };
+      }
+      return { ok: true, recorded: false };
+    }
+    if (r.no_show_by) return { ok: true, recorded: false };
+    const m = await get<{ mentor_feedback: string | null; seeker_feedback: string | null }>(db, "SELECT mentor_feedback, seeker_feedback FROM pool_meeting WHERE request_id = ?", a.requestId);
+    if (m?.mentor_feedback || m?.seeker_feedback) return { ok: true, recorded: false, reason: "call_happened" };
     await run(db, "UPDATE pool_request SET no_show_by = 'mentor', no_show_at = ? WHERE id = ?", iso(at), a.requestId);
     await logEvent(db, "no_show", { personId: r.mentor_id, data: { requestId: a.requestId, by: "mentor" } });
     return { ok: true, recorded: true };

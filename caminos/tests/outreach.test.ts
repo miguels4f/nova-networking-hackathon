@@ -316,6 +316,11 @@ describe("reportNoShow", () => {
     expect(await reportNoShow(db, { seekerId: "g-1", requestId: "r_1", joined: true }, no.deps)).toEqual({ ok: false, reason: "too_early" });
     const joined = fakes({ recordNoShow: vi.fn(async () => ({ ok: true, recorded: false })) } as unknown as Partial<OutreachDeps>);
     expect(await reportNoShow(db, { seekerId: "g-1", requestId: "r_1", joined: true }, joined.deps)).toEqual({ ok: true, recorded: false });
+    // what the pool says about a taken-back no or a call that evidently happened reaches the caller untouched
+    const back = fakes({ recordNoShow: vi.fn(async () => ({ ok: true, recorded: false, withdrawn: true })) } as unknown as Partial<OutreachDeps>);
+    expect(await reportNoShow(db, { seekerId: "g-1", requestId: "r_1", joined: true }, back.deps)).toEqual({ ok: true, recorded: false, withdrawn: true });
+    const happened = fakes({ recordNoShow: vi.fn(async () => ({ ok: true, recorded: false, reason: "call_happened" })) } as unknown as Partial<OutreachDeps>);
+    expect(await reportNoShow(db, { seekerId: "g-1", requestId: "r_1", joined: false }, happened.deps)).toEqual({ ok: true, recorded: false, reason: "call_happened" });
   });
   it("sends no mail and logs no event itself (the pool records the no-show)", async () => {
     const { deps, events, log } = fakes();

@@ -1915,7 +1915,7 @@ img.avatar {
   left: auto;
   right: 12px;
 }
-.rtNote.new {
+.rtNotif.new {
   box-shadow: inset 3px 0 0 var(--blue);
 }
 .rtMenu {

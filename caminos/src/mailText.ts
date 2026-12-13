@@ -66,7 +66,7 @@ export function logoUrl(publicUrl: string | undefined = process.env.PUBLIC_URL):
 function header(): string {
   const logo = logoUrl();
   if (!logo) return wordmark;
-  return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="background:#ffffff;border:1px solid ${C.deckLine};border-radius:30px"><tr>` +
+  return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="background:#ffffff;border:1px solid ${C.deckLine};border-radius:30px"><tr>` +
     `<td style="padding:5px 4px 5px 8px">` +
     `<img src="${esc(logo)}" alt="Routes" width="83" height="44" style="display:block;width:83px;height:44px;border:0"></td>` +
     `<td style="padding:0 18px 0 8px;font:600 15px/1 ${SANS};color:${C.ink};white-space:nowrap">Routes agent</td></tr></table>`;
@@ -93,7 +93,7 @@ function frame(title: string, rows: string[], footerLines: string[]): string {
 <table role="presentation" align="center" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:560px;margin:0 auto;font:15px/1.55 ${SANS};color:${C.ink}">
 <tr><td style="padding:6px 0 16px">${header()}</td></tr>
 <tr><td style="padding:0">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;background:#ffffff;border:1px solid ${C.deckLine};border-radius:24px;box-shadow:0 10px 24px rgba(23,41,89,0.08)">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="width:100%;background:#ffffff;border:1px solid ${C.deckLine};border-radius:24px;box-shadow:0 10px 24px rgba(23,41,89,0.08)">
 <tr><td style="padding:0;font-size:0;line-height:12px;height:12px">&nbsp;</td></tr>
 ${rows.join("\n")}
 <tr><td style="padding:0;font-size:0;line-height:10px;height:10px">&nbsp;</td></tr>

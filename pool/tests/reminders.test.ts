@@ -592,7 +592,7 @@ dbDescribe("the attendance page", () => {
 });
 
 dbDescribe("no-show tracking", () => {
-  const AFTER = new Date(CALL_AT.getTime() + 20 * 60_000); // 20 minutes into the call
+  const AFTER = new Date(CALL_AT.getTime() + 35 * 60_000); // 5 minutes after the 30-minute slot is over
   it("constant: a no-show keeps the mentor out for 30 days", () => expect(NO_SHOW_DAYS).toBe(30));
 
   it("joined = false records no_show_by = 'mentor', no_show_at and one 'no_show' event; the first report counts, a repeat records nothing", async () => {
@@ -629,8 +629,11 @@ dbDescribe("no-show tracking", () => {
     const db = await memdb();
     const { a, b, c } = await people(db);
     const r = await booked(db, a);
-    // before the call time (and exactly at it: the call time has passed from the first instant)
+    // before the slot is over (start + 30 minutes): too early, even in the middle of the call
     expect(await recordNoShow(db, { requestId: r, seekerId: "s1", joined: false }, new Date(CALL_AT.getTime() - 1))).toEqual({ ok: false, reason: "too_early" });
+    expect(await recordNoShow(db, { requestId: r, seekerId: "s1", joined: false }, CALL_AT)).toEqual({ ok: false, reason: "too_early" });
+    expect(await recordNoShow(db, { requestId: r, seekerId: "s1", joined: false }, new Date(CALL_AT.getTime() + 30 * 60_000 - 1))).toEqual({ ok: false, reason: "too_early" });
+    expect(await recordNoShow(db, { requestId: r, seekerId: "s1", joined: true }, new Date(CALL_AT.getTime() + 10 * 60_000))).toEqual({ ok: false, reason: "too_early" });
     // another seeker's, a cancelled one, one never scheduled, one not accepted, an unknown one: always the same answer
     expect(await recordNoShow(db, { requestId: r, seekerId: "s2", joined: false }, AFTER)).toEqual({ ok: false, reason: "not_found" });
     const gone = await booked(db, b, { cancelledAt: "2026-12-13T10:00:00.000Z" });
@@ -641,7 +644,44 @@ dbDescribe("no-show tracking", () => {
     expect(await recordNoShow(db, { requestId: sent, seekerId: "s1", joined: false }, AFTER)).toEqual({ ok: false, reason: "not_found" });
     expect(await recordNoShow(db, { requestId: "r_nope", seekerId: "s1", joined: false }, AFTER)).toEqual({ ok: false, reason: "not_found" });
     expect(await events(db, "no_show")).toEqual([]);
-    expect(await recordNoShow(db, { requestId: r, seekerId: "s1", joined: false }, CALL_AT)).toEqual({ ok: true, recorded: true });
+    expect(await recordNoShow(db, { requestId: r, seekerId: "s1", joined: false }, new Date(CALL_AT.getTime() + 30 * 60_000))).toEqual({ ok: true, recorded: true }); // from the instant the slot is over
+  });
+
+  it("records nothing when either side left feedback for the call: it evidently happened", async () => {
+    const db = await memdb();
+    const { a, b } = await people(db);
+    for (const [mentor, col] of [[a, "mentor_feedback"], [b, "seeker_feedback"]] as const) {
+      const r = await booked(db, mentor);
+      await run(db, "INSERT INTO pool_meeting (request_id, seeker_id, mentor_id, scheduled_for, room, booked_at) VALUES (?, 's1', ?, ?, 'room', ?)", r, mentor, CALL, AT.toISOString());
+      expect(await recordNoShow(db, { requestId: r, seekerId: "s1", joined: false }, AFTER)).toEqual({ ok: true, recorded: true }); // a meeting row without feedback does not stop it
+      await run(db, "UPDATE pool_request SET no_show_by = NULL, no_show_at = NULL WHERE id = ?", r);
+      await run(db, `UPDATE pool_meeting SET ${col} = '{"rating":5}' WHERE request_id = ?`, r);
+      expect(await recordNoShow(db, { requestId: r, seekerId: "s1", joined: false }, AFTER), col).toEqual({ ok: true, recorded: false, reason: "call_happened" });
+      expect(await row(db, r), col).toMatchObject({ no_show_by: null, no_show_at: null });
+    }
+    expect(await events(db, "no_show")).toHaveLength(2);
+  });
+
+  it("joined = true within 24 hours after a recorded no-show clears it (event 'no_show_withdrawn'); later it changes nothing, and a new no is possible again", async () => {
+    const db = await memdb();
+    const { a } = await people(db);
+    const r = await booked(db, a);
+    await recordNoShow(db, { requestId: r, seekerId: "s1", joined: false }, AFTER);
+    expect(await poolMentors(db).then((m) => m.map((x) => x.id))).not.toContain(a);
+    expect(await recordNoShow(db, { requestId: r, seekerId: "s2", joined: true }, new Date(AFTER.getTime() + HOUR))).toEqual({ ok: false, reason: "not_found" }); // only the same seeker
+    expect(await row(db, r)).toMatchObject({ no_show_by: "mentor" });
+    const undo = new Date(AFTER.getTime() + 24 * HOUR); // exactly 24 hours later still counts
+    expect(await recordNoShow(db, { requestId: r, seekerId: "s1", joined: true }, undo)).toEqual({ ok: true, recorded: false, withdrawn: true });
+    expect(await row(db, r)).toMatchObject({ no_show_by: null, no_show_at: null });
+    expect(await events(db, "no_show_withdrawn")).toEqual([{ person: a, data: { requestId: r, by: "seeker" } }]);
+    expect(await poolMentors(db).then((m) => m.map((x) => x.id))).toContain(a);
+    expect(await recordNoShow(db, { requestId: r, seekerId: "s1", joined: true }, undo)).toEqual({ ok: true, recorded: false }); // nothing left to withdraw
+    expect(await events(db, "no_show_withdrawn")).toHaveLength(1);
+    // after 24 hours the no stands
+    const r2 = await booked(db, a, { seeker: "s1" });
+    await recordNoShow(db, { requestId: r2, seekerId: "s1", joined: false }, AFTER);
+    expect(await recordNoShow(db, { requestId: r2, seekerId: "s1", joined: true }, new Date(AFTER.getTime() + 24 * HOUR + 1))).toEqual({ ok: true, recorded: false });
+    expect(await row(db, r2)).toMatchObject({ no_show_by: "mentor" });
   });
 
   it("the export leaves out a mentor with a no-show in the last 30 days, and takes them back after", async () => {
