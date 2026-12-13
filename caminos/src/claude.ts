@@ -454,14 +454,15 @@ export async function selfIntro(p: Intake, destination: string, link: { why: str
 What carries it is the bond between the two: the reader once stood where the writer stands today, and made the move the writer wants. Tell that bond as a small human story, not as a list of matching facts.
 
 Shape:
-- A real opening first: one or two short lines that reach out person to person and name the bond ("You don't know me." / "A few years ago you were where I am now.").
-- Then the reader's move, concretely, in a line or two, from the facts given about them only.
+- The first line is for the reader, not about the writer: it gives them something. Name, precisely, the move they made and what is rare or hard about it, from the facts given about them only ("You went from running an engineering team to leading technology at a health AI company. Almost nobody makes that jump."). They should feel seen for something they actually did. Never open with "You don't know me", "I hope this finds you well", an apology, a greeting, or anything about the writer.
+- Then the bond, in a line or two: that is the move the writer is trying to make, from where the reader once stood.
 - Then the writer: where they are, what pulls them, what they are afraid of or tired of, in their own terms. Honest, a little vulnerable, never needy.
-- Close with what they would love to hear, as one plain question, and a short human last line.
+- Then why the reader in particular: what only someone who made that move can tell them.
+- Close with what they would love to hear, as one plain question that is easy to answer, and a short last line that leaves the reader free ("No pressure either way.").
 
 Form: 8 to 12 very short paragraphs of ONE line each, separated by a blank line. Each line is one short sentence (some of three or four words). Everyday spoken English with contractions. No hashtags, no emojis, no bullet points, no exclamation marks, no buzzwords ("passionate", "leverage", "journey", "excited to"). 90 to 130 words in all.
 
-Rules: English (job titles from the facts go into natural English). Do not name the reader, no greeting with a name, no sign-off or signature, no links or contact details, no mention of emails, apps, platforms or assistants. Invent nothing about either person: if a fact is not given, leave it out. Only the message.`,
+Rules: English (job titles from the facts go into natural English). Do not name the reader, no greeting with a name, no sign-off or signature, no links or contact details, no mention of emails, apps, platforms or assistants. Invent nothing about either person: if a fact is not given, leave it out, and do not dress a fact up with details they did not give (no made-up frustrations, time spans, numbers or examples). Only the message.`,
     messages: [{
       role: "user",
       content: `The route the writer picked leads to this sector (named in Spanish; it is a sector, never a company: say it in English and lower case, and only if it fits what they said they want): ${destination}\nThe writer's profile: ${JSON.stringify({ today: p.currentRole, studied: p.education, city: p.city, likes: p.likes, dislikes: p.dislikes, wants: p.motivation, destinationInMind: p.destinationHint, theirQuestion: p.question })}\n\nWhat connects the writer and the reader (written about the writer in the third person; the reader is "you"):\n${link.why}\n${link.common.map((c) => `- ${c}`).join("\n")}`,
