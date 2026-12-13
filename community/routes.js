@@ -281,8 +281,8 @@ function rtSignInBody() {
     <div class="rtEntryArt" role="img" aria-label="Drawing of a path up a hill to a flag"></div>
     <span class="rtKicker"><span class="routesLogo" aria-hidden="true"><img src="assets/routes-green.png" alt=""></span>Routes</span>
     <div class="rtEntryBody">
-      <h2>Find someone who already <em>made your move</em></h2>
-      <p class="rtLead">Your Routes personal assistant gets to know you, shows you the real routes of people who started where you are, and asks them for a chat on your behalf. You only hear back when someone says yes.</p>
+      <h2>Find someone who already <em>made your move</em>. <span>Then make yours.</span></h2>
+      <p class="rtLead">Your Routes personal assistant gets to know you, introduces you to people who started where you are, and then helps you make the same move: what to learn, who to talk to, what to do next.</p>
       ${google || demo || rt.note ? `<div class="rtEntryCard">
         ${google ? '<div id="routesGis"></div>' : ''}
         ${demo ? (google ? action('rDemo', 'Skip sign-in (demo)', '', 'link') : action('rDemo', 'Continue in demo mode', 'arrow-right')) : ''}
