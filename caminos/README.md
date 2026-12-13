@@ -107,7 +107,7 @@ turn-taking and interruptions, instead of the browser's push-to-talk.
   server) and two dynamic variables: `primer_mensaje` (a returning seeker is greeted with what
   they said last time) and `contexto_previo` (their earlier profile, injected into the prompt).
 - **Set-up (once):** put `ELEVENLABS_API_KEY` in `.env.local`, optionally `ELEVENLABS_VOICE_ID` (another
-  English voice from their library; the default is "Laura", a premade woman's voice every account has), then run `npm run voice:setup`. It creates the agent and writes
+  English voice from their library; the default is "Sarah", a premade woman's voice every account has), then run `npm run voice:setup`. It creates the agent and writes
   `ELEVENLABS_AGENT_ID` to `.env.local`; run it again after changing the prompt.
 - Without those keys nothing changes: the browser-voice interview above is the fallback.
 - **Spoken replies after the interview.** After the interview (and in the after-call feedback chat) the person dictates

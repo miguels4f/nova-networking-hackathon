@@ -10,7 +10,7 @@ import { DEFAULT_VOICE, TTS_MODEL } from "./tts";
 // conversation (extractProfile in claude.ts).
 //
 // Keys in .env.local: ELEVENLABS_API_KEY, ELEVENLABS_AGENT_ID (written by `npm run voice:setup`),
-// optional ELEVENLABS_VOICE_ID (another English voice from the ElevenLabs voice library; the default is "Laura") and
+// optional ELEVENLABS_VOICE_ID (another English voice from the ElevenLabs voice library; the default is "Sarah") and
 // ELEVENLABS_LLM (defaults to claude-sonnet-5-5 without reasoning: see "How fast the agent answers" below).
 //
 // Live words: the call only returns a line once the person has finished it, so the page also streams the

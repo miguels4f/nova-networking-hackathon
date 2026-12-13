@@ -23,7 +23,7 @@ test("asks ElevenLabs for the agent's voice and model, with the key in the heade
   const audio = await speak("  Hello   there.\n");
   expect(audio.length).toBe(6);
   const [url, init] = real.mock.calls[0] as [string, RequestInit];
-  expect(url).toContain("/v1/text-to-speech/FGY2WhTYpPnrIDTdsKH5/stream"); // "Laura"
+  expect(url).toContain("/v1/text-to-speech/EXAVITQu4vr4xnSDxMaL/stream"); // "Sarah"
   expect((init.headers as Record<string, string>)["xi-api-key"]).toBe(KEY);
   expect(JSON.parse(init.body as string)).toMatchObject({ text: "Hello there.", model_id: "eleven_flash_v2" });
 });
