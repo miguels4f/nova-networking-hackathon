@@ -129,15 +129,16 @@ export type PoolUpdate = {
 // A demo account's request never reaches the pool or anyone's inbox (server.ts), so nobody can say yes.
 // These two steps stand in for the mentor and for the pool's booking; everything after is the real flow.
 
-/** Three times the "mentor" offers: tomorrow 10:00 and 18:00, the day after 13:00 (Madrid, UTC+1 in winter). */
+/** Five times the "mentor" offers over the week, as a real mentor picks them on their page: tomorrow 10:00 and 18:00,
+ * the day after 13:00, then 10:00 and 18:00 on the next two days (Madrid, UTC+1 in winter). */
 export function demoSlots(now = new Date()): string[] {
   const day = (n: number, hourUtc: number) => {
     const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + n, hourUtc));
     return d.toISOString();
   };
-  return [day(1, 9), day(1, 17), day(2, 12)];
+  return [day(1, 9), day(1, 17), day(2, 12), day(3, 9), day(4, 17)];
 }
-/** The mentor's simulated yes: a waiting demo request becomes accepted with three offered times. */
+/** The mentor's simulated yes: a waiting demo request becomes accepted with five offered times. */
 export function demoAccept(f: SeekerFile, mentorId: string, now = new Date()): SeekerFile {
   const r = find(f, mentorId);
   if (r.via !== "pool" || rawStatus(r) !== "sent" || (r.poolRequestId && !r.poolRequestId.startsWith("demo_"))) return f;

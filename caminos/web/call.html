@@ -125,7 +125,22 @@
   const $ = (id) => document.getElementById(id)
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
   const t = decodeURIComponent((location.pathname.match(/^\/call\/([^/?]+)/) || [])[1] || '')
-  const side = new URLSearchParams(location.search).get('me') === 'mentor' ? 'mentor' : 'seeker'
+  const query = new URLSearchParams(location.search)
+  // Who is opening it. The app's own button says so (?me=seeker). The link from the email is one for both people, so
+  // there the page looks at who is signed in here: the person whose call this is, or else their mentor (mentors have
+  // no account; they come from the email). The call's key starts with the person's account id.
+  const side = (() => {
+    const me = query.get('me')
+    if (me === 'mentor' || me === 'seeker') return me
+    try {
+      const mine = JSON.parse(localStorage.getItem('caminos.auth') || 'null')?.account?.seekerId
+      return mine && mine === t.split('.')[0] ? 'seeker' : 'mentor'
+    } catch {
+      return 'mentor'
+    }
+  })()
+  // Where the email's link came from (the meeting page), to go back to after the call. Only that page.
+  const back = /^\/reunion\/[A-Za-z0-9._~-]+$/.test(query.get('back') || '') ? query.get('back') : ''
   const sid = Array.from(crypto.getRandomValues(new Uint8Array(14)), (b) => (b % 36).toString(36)).join('')
   const HOME = '/community/' // where the person's side of the app goes on after the call
   const S = { stream: null, pc: null, peerSid: null, after: 0, live: false, liveAt: 0, lastPeer: 0, ended: false, front: true, offering: false, notes: null, wantNotes: false, info: null }
@@ -457,7 +472,7 @@
       await sleep(held ? 900 : 250)
       return location.replace(HOME)
     }
-    gate('Call ended', held ? 'Thank you for your time. Routes kept the notes of this call for you both.' : '', '', null)
+    gate('Call ended', held ? 'Thank you for your time. Routes kept the notes of this call for you both.' : '', back ? 'Back to your chat page' : '', back ? () => location.replace(back) : null)
   }
 
   if (!t || !navigator.mediaDevices?.getUserMedia || !window.RTCPeerConnection) gate('This call cannot open here', 'Open it in Routes or in an up-to-date browser.', '', null)

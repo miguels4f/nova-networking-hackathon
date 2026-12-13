@@ -112,6 +112,8 @@ export function IntroThread({ p, back }: { p: Phone; back: () => void }) {
   const name = cap(intro.firstName) || 'Your mentor'
   const slots = intro.slots ?? []
   const slot = slots.length ? slots[ix % slots.length] : undefined
+  // The mentor offers up to five times over the week: all of them are shown, the person taps the one that suits.
+  const [day, hour] = [(t: string) => t.replace(/,?\s*\d{1,2}:\d{2}.*$/, ''), (t: string) => t.match(/\d{1,2}:\d{2}/)?.[0] ?? '']
   useEffect(() => { if (intro) askReminders(intro) }, [intro?.stage, intro?.scheduledFor])
   async function refresh(justBooked = false) {
     const res = await post(p, '/api/community/stage', {}, 6000)
@@ -150,13 +152,25 @@ export function IntroThread({ p, back }: { p: Phone; back: () => void }) {
           {intro.stage === 'accepted' ? (
             <>
               <strong>{name} accepted to talk with you</strong>
-              {slot ? <p><Clock size={15} /> {slot.text} (Madrid time) · 30 minutes</p> : <p>The times they offered have passed. They will offer new ones.</p>}
+              {slot ? (
+                <>
+                  <p><Clock size={15} /> {slots.length > 1 ? 'Pick the time that suits you' : slot.text} · 30 minutes, Madrid time</p>
+                  {slots.length > 1 && (
+                    <div className="introSlots" role="radiogroup" aria-label="Times offered">
+                      {slots.map((s, i) => (
+                        <button key={s.iso} type="button" role="radio" aria-checked={i === ix % slots.length} className="introSlot" disabled={busy} onClick={() => setIx(i)}>
+                          <span>{day(s.text)}</span><strong>{hour(s.text)}</strong>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </>
+              ) : <p>The times they offered have passed. They will offer new ones.</p>}
               <small>Approving shares your name and email with {name}.</small>
               {note && <small className="introNote">{note}</small>}
               {slot && (
                 <div className="introActions">
-                  <button type="button" className="primary" disabled={busy} onClick={() => void approve()}><Check size={16} /> {busy ? 'Booking…' : 'Approve'}</button>
-                  {slots.length > 1 && <button type="button" className="secondary" disabled={busy} onClick={() => setIx(ix + 1)}>Another time</button>}
+                  <button type="button" className="primary" disabled={busy} onClick={() => void approve()}><Check size={16} /> {busy ? 'Booking…' : slots.length > 1 ? `Book ${hour(slot.text)}` : 'Approve'}</button>
                 </div>
               )}
             </>
@@ -167,8 +181,8 @@ export function IntroThread({ p, back }: { p: Phone; back: () => void }) {
               {intro.callUrl
                 ? <>
                     <small>The call happens here, in Routes. Routes takes notes while you talk, for you both.</small>
-                    {inPhoneApp() && <small className="introRemind"><Bell size={14} /> I’ll remind you 24 hours, 12 hours and 1 hour before.</small>}
-                    <a className="primary introJoin" href={intro.callUrl}><Video size={17} /> Join the call</a>
+                    {inPhoneApp() && <small className="introRemind"><Bell size={14} /> I’ll remind you 24 hours, 12 hours and 1 hour before, and when it starts.</small>}
+                    <a className="primary introJoin" href={`${intro.callUrl}?me=seeker`}><Video size={17} /> Join the call</a>
                   </>
                 : intro.meetingUrl
                   ? <a className="primary" href={intro.meetingUrl} target="_blank" rel="noreferrer">Join the call</a>

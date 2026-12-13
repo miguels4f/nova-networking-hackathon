@@ -576,6 +576,24 @@ function introStage(f: SeekerFile): IntroStage {
   return { ...base, stage: "met" };
 }
 
+/** The app's call room for a meeting link from an email (a pool "v" token), or null: not ours to open (no database, bad or cancelled link). */
+async function callOfMeeting(token: string): Promise<string | null> {
+  if (!process.env.DATABASE_URL) return null;
+  try {
+    const db = await sharedDb();
+    const tok = readToken(await getSecret(db), token);
+    if (tok?.kind !== "v") return null;
+    const row = await poolGet<{ seeker_id: string; mentor_id: string }>(
+      db, "SELECT seeker_id, mentor_id FROM pool_request WHERE id = ? AND status = 'accepted' AND scheduled_for IS NOT NULL AND cancelled_at IS NULL", tok.id,
+    );
+    if (!row || !readCallToken(callToken(row.seeker_id, row.mentor_id))) return null; // ids a call link cannot carry: the pool's page
+    return `/call/${callToken(row.seeker_id, row.mentor_id)}?back=${encodeURIComponent(`/reunion/${token}`)}`;
+  } catch (err) {
+    console.warn(`[caminos] meeting call link: ${codeOf(err)}`);
+    return null;
+  }
+}
+
 type CallRoomOf = { key: string; side: CallSide; sid: string; seekerId: string; mentorId: string; names: Record<CallSide, string>; when: string; requestId: string | null };
 const callNames = new Map<string, { names: Record<CallSide, string>; when: string; requestId: string | null }>();
 /** Who is calling and in which room, from the signed link in the body. `full` reads the names from the record (once per call). */
@@ -1773,6 +1791,17 @@ http
   .createServer(async (req, res) => {
     try {
       if (await handleMentor(req, res)) return; // the mentor pages, /mentor/... (pool/)
+      // «Join the call» on the meeting page both people get by email (/reunion/<token>/llamada) opens the app's own
+      // call: the same room as «Join the call» in the app, so mentor and seeker meet in one place. If the link cannot be
+      // read here, the pool's page answers as before.
+      const emailCall = req.method === "GET" && /^\/reunion\/([^/?]+)\/llamada\/?(\?.*)?$/.exec(req.url!);
+      if (emailCall) {
+        const to = await callOfMeeting(emailCall[1]);
+        if (to) {
+          res.writeHead(302, { location: to, "cache-control": "no-store" });
+          return res.end();
+        }
+      }
       if (await handleMeeting(req, res)) return; // the meeting page, /reunion/<token> (pool/)
       // The product is Javi's community app with the Routes agent inside: the root leads there (302, so it can change).
       // The React seeker web keeps its own paths (its interview is /entrevista), served by serveApp below.
