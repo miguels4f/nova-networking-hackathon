@@ -27,6 +27,7 @@
     css.textContent = `#roleSwitch{position:fixed;z-index:99999;top:8px;left:50%;transform:translateX(-50%);display:flex;gap:2px;align-items:center;padding:3px;border-radius:999px;background:#fff;box-shadow:0 2px 12px rgba(18,55,55,.22),inset 0 0 0 1px #d3e2da;font:600 12px/1 -apple-system,BlinkMacSystemFont,'Helvetica Neue',Arial,sans-serif}
 #roleSwitch button{border:0;border-radius:999px;padding:7px 12px;background:transparent;color:#123737;cursor:pointer;font:inherit}
 #roleSwitch button[aria-pressed="true"]{background:#005e52;color:#fff}
+@media (min-width:900px){#roleSwitch{left:24px;top:24px;transform:none}}
 #roleSwitch small{padding:0 8px 0 4px;color:#b3261e;font-weight:500}`
     document.head.appendChild(css)
     document.body.appendChild(el)

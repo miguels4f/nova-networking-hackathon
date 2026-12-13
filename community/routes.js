@@ -48,6 +48,7 @@ const rt = {
   terms: [],
   mentors: {}, // mentorId -> { m, dest }
   drafts: {}, // mentorId -> draft from /api/draft, or 'loading'
+  edits: {}, // mentorId -> { subject?, why?, ask? } the seeker typed over the draft
   requests: [],
   sentTo: {}, // mentorId -> true once the seeker sent an intro (a waiting request is never listed back)
   slotIx: {}, // mentorId -> which offered time the card shows
@@ -94,6 +95,7 @@ function rtSay(role, text, extra = {}) {
   const item = { role, text, ...extra }
   rt.log.push(item)
   if (role === 'seeker') rt.stick = true // the person acted: follow the conversation to the end
+  if (extra.kind === 'routes' || extra.kind === 'mentors') rt.focusItem = item // a long list opens at its first card, to be read downwards
   if (page === 'Routes') paintRoutes()
   return item
 }
@@ -133,7 +135,7 @@ function rtRoutesBlock(its) {
       </button>
       <ul class="rtPaths">${(it.paths || [])
         .map(
-          (p) => `<li><small><b>${esc(p.firstName)}</b> · ${p.yearsToMove < 1 ? 'got there in under a year' : 'took ' + p.yearsToMove + ' years'} · there for ${rtYears(p.yearsSinceArrival)}${p.companyKind ? ' · ' + esc(p.companyKind) : ''}</small>
+          (p, n) => `<li><small><b>Profile ${n + 1}</b> · ${p.yearsToMove < 1 ? 'got there in under a year' : 'took ' + p.yearsToMove + ' years'} · there for ${rtYears(p.yearsSinceArrival)}${p.companyKind ? ' · ' + esc(p.companyKind) : ''}</small>
           <span class="rtRoute">${p.steps.map(rtTerm).join(icon('arrow-right', 14))}</span></li>`,
         )
         .join('')}</ul>
@@ -143,11 +145,24 @@ function rtRoutesBlock(its) {
     )
     .join('')
 }
+// Who a mentor is called on screen. Until they accept, the seeker sees "Profile N" and no name or initial (GDPR: a mentor
+// reveals their identity by saying yes). accepted, scheduled and met are the revealed states.
+const rtRevealed = (mentorId) => ['accepted', 'scheduled', 'met'].includes(rt.requests.find((x) => x.mentorId === mentorId)?.status)
+function rtWho(mentorId, firstName) {
+  if (rtRevealed(mentorId)) return firstName || 'your mentor'
+  const known = Object.keys(rt.mentors || {})
+  const i = known.indexOf(mentorId)
+  if (i >= 0) return 'Profile ' + (i + 1)
+  const j = rt.requests.findIndex((x) => x.mentorId === mentorId)
+  return j >= 0 ? 'Profile ' + (known.length + j + 1) : 'Profile'
+}
+const rtAvatar = (mentorId, firstName) =>
+  rtRevealed(mentorId) ? rtInitials(firstName) : `<span aria-hidden="true" class="avatar initials" style="--size:40px">${esc(rtWho(mentorId, firstName).replace('Profile ', '') || '?')}</span>`
 function rtMentorsBlock(ms) {
   return ms
     .map(
       (m) => `<div class="panel rtCard">
-      <div class="row">${rtInitials(m.firstName)}<span class="identity"><strong>${esc(m.firstName)}</strong><small>Got there ${rtYears(m.yearsSinceArrival)} ago${m.now ? ' · ' + esc(m.now) : ''}</small></span></div>
+      <div class="row">${rtAvatar(m.id, m.firstName)}<span class="identity"><strong>${esc(rtWho(m.id, m.firstName))}</strong><small>Got there ${rtYears(m.yearsSinceArrival)} ago${m.now ? ' · ' + esc(m.now) : ''}</small></span></div>
       <span class="rtRoute">${m.path.filter((t, i) => t !== m.path[i - 1]).map(rtTerm).join(icon('arrow-right', 14))}</span>
       <ul class="rtReasons">${m.reasons.map((r) => `<li title="From the profile: ${esc(r.field)}">${esc(r.text)}</li>`).join('')}</ul>
       ${rt.requests.some((x) => x.mentorId === m.id) ? action('rSaved:' + m.id, 'View my request', 'check', 'secondary') : rt.sentTo[m.id] ? `<button class="secondary" disabled>Request sent${icon('check', 17)}</button>` : action('routesAsk:' + m.id, 'Ask for a chat', 'message-circle-plus')}
@@ -158,8 +173,8 @@ function rtMentorsBlock(ms) {
 function rtItem(x) {
   const j = rjItem(x) // the journey's cards: meeting, analysis (journey.js)
   if (j != null) return j
-  if (x.kind === 'routes') return `<div class="rtBlock">${rtRoutesBlock(x.its)}</div>`
-  if (x.kind === 'mentors') return `<div class="rtBlock">${rtMentorsBlock(x.ms)}</div>`
+  if (x.kind === 'routes') return `<div class="rtBlock" data-log="${rt.log.indexOf(x)}">${rtRoutesBlock(x.its)}</div>`
+  if (x.kind === 'mentors') return `<div class="rtBlock" data-log="${rt.log.indexOf(x)}">${rtMentorsBlock(x.ms)}</div>`
   return `<div class="bubble ${x.role === 'seeker' ? 'mine' : ''} ${x.typing ? 'rtTyping' : ''}">${esc(x.text)}</div>`
 }
 
@@ -256,6 +271,12 @@ function paintRoutes() {
   const log = screenEl.querySelector('.log')
   if (log) log.scrollTop = nearEnd || rt.stick ? log.scrollHeight : position
   if (log && !rt.busy) rt.stick = false
+  // A new list of routes or mentors starts at its first card; the person scrolls down to read on, never up from the end.
+  if (log && rt.focusItem) {
+    const block = log.querySelector(`[data-log="${rt.log.indexOf(rt.focusItem)}"]`)
+    if (block) log.scrollTop = Math.max(0, block.getBoundingClientRect().top - log.getBoundingClientRect().top + log.scrollTop - 10)
+    rt.focusItem = null
+  }
   const box = screenEl.querySelector('#routesSend textarea')
   if (box) {
     rtFit(box)
@@ -721,22 +742,26 @@ function rtPhoto(u) {
     return ''
   }
 }
-/** The email as the mentor gets it: who is asking, then subject, intro, why, what you have in common and the ask. */
-function rtDraftCard(d, destination) {
+/** The email as the mentor gets it. The first lines (who writes, the seeker card, what you have in common) are fixed; the subject,
+ *  the main paragraph and the ask are the seeker's to change: whatever was forgotten in the chat goes here. */
+function rtDraftCard(d, destination, id) {
   const s = d.seeker || {}
   const photo = rtPhoto(s.picture)
   const avatar = photo
     ? `<img class="avatar" style="--size:40px" src="${esc(photo)}" alt="" referrerpolicy="no-referrer">`
     : rtInitials(s.firstName)
   const cited = Array.isArray(d.cited) ? d.cited : []
-  return `<div class="panel rtCard">
-    <div class="row">${avatar}<span class="identity"><strong>${esc(s.firstName || '')}</strong>${s.line ? `<small>${esc(s.line)}</small>` : ''}${s.studies ? `<small>${esc(s.studies)}</small>` : ''}</span></div>
+  const e = rt.edits[id] || {}
+  const v = (k) => esc(e[k] ?? d[k])
+  return `<div class="rtIntro">
+    <div class="row">${avatar}<span class="identity">${s.firstName ? `<strong>${esc(s.firstName)}</strong>` : '<strong>You</strong>'}${s.line ? `<small>${esc(s.line)}</small>` : ''}${s.studies ? `<small>${esc(s.studies)}</small>` : ''}</span></div>
     <p class="fine">Wants to reach ${esc(s.destination || destination)}</p>
-    <p class="copy"><b>${esc(d.subject)}</b></p>
-    <p class="copy rtEmail">${esc(d.intro)}</p>
-    <p class="copy rtEmail">${esc(d.why)}</p>
+    <label class="rtField">Subject<input data-edit="${esc(id)}:subject" maxlength="200" value="${v('subject')}"></label>
+    <p class="fine rtFixed">${esc(d.intro)}</p>
+    <label class="rtField">Your message<textarea data-edit="${esc(id)}:why" rows="7" maxlength="2000">${v('why')}</textarea></label>
     ${cited.length ? `<h3>In common</h3><ul class="rtReasons">${cited.map((c) => `<li>${esc(c.text)}</li>`).join('')}</ul>` : ''}
-    <p class="copy rtEmail">${esc(d.ask)}</p>
+    <label class="rtField">What you ask<textarea data-edit="${esc(id)}:ask" rows="3" maxlength="1000">${v('ask')}</textarea></label>
+    ${Object.keys(e).length ? action('rEditReset:' + id, 'Back to the agent’s version', 'rotate-ccw', 'link') : ''}
   </div>`
 }
 function routesView(type, id) {
@@ -749,9 +774,9 @@ function routesView(type, id) {
     if (!d?.subject) return ['Your intro', `<p>${esc(d?.error || 'Could not write the intro.')}</p>${action('close', 'Close', '', 'secondary')}`]
     const seen = [d.seeker?.firstName && 'your name', rtPhoto(d.seeker?.picture) && 'your Google photo'].filter(Boolean).join(' and ')
     return [
-      'Your intro' + (d.to ? ' to ' + esc(d.to) : ''),
-      `<p class="fine">${icon('mail', 15)} This is how the email will reach them.${seen ? " They'll see " + seen + '.' : ''}</p>
-      ${rtDraftCard(d, entry.dest.destination)}
+      'Your intro to ' + esc(rtWho(id, d.to)),
+      `<p class="fine">${icon('mail', 15)} This is how the email will reach them. Edit anything you want to add or change.${seen ? " They'll see " + seen + '.' : ''}</p>
+      ${rtDraftCard(d, entry.dest.destination, id)}
       ${action('rConfirm:' + id, 'Request intro', 'send')}`,
     ]
   }
@@ -760,7 +785,7 @@ function routesView(type, id) {
     if (!r) return null
     return [
       'My request',
-      `<div class="row">${rtInitials(r.firstName)}<span class="identity"><strong>${esc(r.firstName)}</strong><small>${esc(r.destination)} · via the Routes agent</small></span></div>
+      `<div class="row">${rtAvatar(r.mentorId, r.firstName)}<span class="identity"><strong>${esc(rtWho(r.mentorId, r.firstName))}</strong><small>${esc(r.destination)} · via the Routes agent</small></span></div>
       ${r.via !== 'pool' && r.question ? `<p class="copy">${esc(r.question)}</p>` : ''}
       <p class="fine">Sent on ${new Date(r.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} · ${esc(rjStatusLabel(r))}</p>
       <h3>The intro</h3><p class="fine rtEmail">${esc(r.email)}</p>`,
@@ -793,7 +818,9 @@ async function rtConfirm(id) {
   let r
   try {
     // Exactly what the draft returned (the signature covers it); `to` and `by` are not part of the request.
-    r = await rtPost('/api/request', { mentorId: id, subject: d.subject, intro: d.intro, why: d.why, ask: d.ask, seeker: d.seeker, cited: d.cited, sig: d.sig })
+    const e = rt.edits[id] || {}
+    const edit = Object.fromEntries(['subject', 'why', 'ask'].filter((k) => e[k] !== undefined && e[k].trim() !== d[k]).map((k) => [k, e[k]]))
+    r = await rtPost('/api/request', { mentorId: id, subject: d.subject, intro: d.intro, why: d.why, ask: d.ask, seeker: d.seeker, cited: d.cited, sig: d.sig, ...(Object.keys(edit).length ? { edit } : {}) })
   } catch (e) {
     return notify('Could not send the request: ' + e.message) // the draft changed or the interview is not finished: the button stays usable
   } finally {
@@ -819,7 +846,7 @@ function routesRequestRows() {
   return rt.requests
     .map(
       (r) =>
-        `<button class="row person" data-act="routesRequest:${esc(r.mentorId)}">${rtInitials(r.firstName)}<span class="identity"><strong>${esc(r.firstName)}</strong><small>${esc(rjStatusLabel(r))}</small></span>${icon('chevron-right', 17)}</button>`,
+        `<button class="row person" data-act="routesRequest:${esc(r.mentorId)}">${rtAvatar(r.mentorId, r.firstName)}<span class="identity"><strong>${esc(rtWho(r.mentorId, r.firstName))}</strong><small>${esc(rjStatusLabel(r))}</small></span>${icon('chevron-right', 17)}</button>`,
     )
     .join('')
 }
@@ -865,6 +892,10 @@ function routesAction(act, id) {
     case 'rConfirm':
       rtConfirm(id)
       return true
+    case 'rEditReset':
+      delete rt.edits[id]
+      openSheet('routesDraft:' + id, true)
+      return true
     case 'rSaved':
       openSheet('routesRequest:' + id)
       return true
@@ -891,3 +922,11 @@ function bindRoutes() {
     rtSend()
   })
 }
+
+// Typing in the intro sheet: kept per mentor, and the sheet is not repainted while the person writes.
+document.addEventListener('input', (e) => {
+  const spec = e.target?.dataset?.edit
+  if (!spec) return
+  const [id, field] = [spec.slice(0, spec.lastIndexOf(':')), spec.slice(spec.lastIndexOf(':') + 1)]
+  ;(rt.edits[id] ||= {})[field] = e.target.value
+})

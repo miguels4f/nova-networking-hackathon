@@ -138,8 +138,15 @@ export function RewriteCard({ rewrite }: { rewrite: ProfileRewrite }) {
 export function RoadmapView({ p, roadmap }: { p: Phone; roadmap: CareerRoadmap }) {
   const [growing, setGrowing] = useState(false)
   const doneIds = p.completedNodes
-  const nodes = roadmap.nodes.slice(0, 4).map((n) => p.extraRoadmapNodes[n.id] ?? n)
-  const doneCount = nodes.filter((n) => doneIds.includes(n.id)).length
+  const nodes = roadmap.nodes.slice(0, 4)
+  const waves = p.treeWave
+  // Each first-level branch is a lineage: its first step, then the steps grown after it. Only the last step can grow.
+  const chain = (lineage: number) => [nodes[lineage].id, ...p.grown.filter((g) => g.lineage === lineage).sort((a, b) => a.wave - b.wave).map((g) => g.id)]
+  const leafOf = (lineage: number) => chain(lineage).at(-1)!
+  const nodeById = (id: string): RoadmapNode => p.extraRoadmapNodes[id] ?? nodes.find((n) => n.id === id)!
+  const growable = nodes.map((_, i) => i).filter((i) => doneIds.includes(leafOf(i)))
+  const everyNode = [...nodes, ...p.grown.map((g) => nodeById(g.id))]
+  const doneCount = everyNode.filter((n) => doneIds.includes(n.id)).length
 
   function openChatNow() {
     p.activeChat = 'routes'
@@ -148,13 +155,16 @@ export function RoadmapView({ p, roadmap }: { p: Phone; roadmap: CareerRoadmap }
   }
 
   async function growNextBranches() {
-    if (growing || doneCount === 0) return
+    if (growing || !growable.length) return
     setGrowing(true)
-    const completedList = nodes.filter((n) => doneIds.includes(n.id))
     const waveNum = p.treeWave + 2
-    for (const node of completedList) {
+    const added: { id: string; parentId: string; lineage: number; wave: number }[] = []
+    for (const lineage of growable) {
+      const parentId = leafOf(lineage)
+      const node = nodeById(parentId)
       let nextNode: RoadmapNode = {
         ...node,
+        id: `${nodes[lineage].id}-w${waveNum}` as RoadmapNode['id'],
         label: node.kind === 'build'
           ? `Ship v${waveNum} demo`
           : node.kind === 'learn'
@@ -193,15 +203,19 @@ export function RoadmapView({ p, roadmap }: { p: Phone; roadmap: CareerRoadmap }
           }
         } catch { /* fallback nextNode ready */ }
       }
-      p.extraRoadmapNodes[node.id] = nextNode
+      // The finished step stays done; the new step is its own node, hanging from it.
+      p.extraRoadmapNodes[nextNode.id] = nextNode
+      added.push({ id: nextNode.id, parentId, lineage, wave: p.treeWave + 1 })
     }
-    p.completedNodes = p.completedNodes.filter((id) => !completedList.some((n) => n.id === id))
+    p.grown.push(...added)
     p.treeWave += 1
     p.recordAction(`Grew next roadmap branches (wave ${p.treeWave + 1})`)
     setGrowing(false)
     p.notify('Your route grew new branches')
     p.render()
   }
+
+  const destPill = <div className="rmDestPill"><Sparkles size={13} /> {roadmap.destinationLabel}</div>
 
   return (
     <div className="rmWrap">
@@ -211,7 +225,7 @@ export function RoadmapView({ p, roadmap }: { p: Phone; roadmap: CareerRoadmap }
         </strong>
         <span className="rmChip">
           <span className="rmChipDot" aria-hidden="true" />
-          {doneCount > 0 ? `${doneCount} of ${nodes.length} done` : 'Your route'}
+          {doneCount > 0 ? `${doneCount} of ${everyNode.length} done` : 'Your route'}
         </span>
       </div>
 
@@ -220,7 +234,7 @@ export function RoadmapView({ p, roadmap }: { p: Phone; roadmap: CareerRoadmap }
         <p>Choose a step to see what to do next</p>
       </div>
 
-      <div key={p.treeWave} className="rmGraphBox">
+      <div className="rmGraphBox">
         <svg className="rmSvg" preserveAspectRatio="none" viewBox="0 0 360 426" aria-hidden="true">
           <path className="rmGreyLine" d="M180 26 C166 70 108 86 84 140" />
           <path className="rmGreyLine" d="M180 26 C172 72 144 92 132 140" />
@@ -228,7 +242,7 @@ export function RoadmapView({ p, roadmap }: { p: Phone; roadmap: CareerRoadmap }
           <path className="rmGreyLine" d="M180 26 C194 70 252 86 276 140" />
           <path className="rmMainLine" d="M180 26 C180 60 162 86 173 114 C178 124 180 134 180 140" />
           <line className="rmBar" x1="46" y1="142" x2="314" y2="142" />
-          <path className="rmSynapse" d="M86 226 Q180 250 274 236 M274 236 Q180 280 86 324 M86 324 Q180 352 274 334 M86 334 Q124 388 180 404 M274 344 Q236 388 180 404" />
+          {waves === 0 && <path className="rmSynapse" d="M86 226 Q180 250 274 236 M274 236 Q180 280 86 324 M86 324 Q180 352 274 334 M86 334 Q124 388 180 404 M274 344 Q236 388 180 404" />}
           {[
             'M180 146 C170 176 114 170 84 202',
             'M180 146 C190 178 246 174 276 204',
@@ -254,7 +268,7 @@ export function RoadmapView({ p, roadmap }: { p: Phone; roadmap: CareerRoadmap }
           const isDone = doneIds.includes(node.id)
           return (
             <button
-              key={`${node.id}-${p.treeWave}`}
+              key={node.id}
               type="button"
               className={`rmNodeBtn n${i} ${isDone ? 'done' : ''}`}
               data-act={`roadmap:${node.id}`}
@@ -270,10 +284,41 @@ export function RoadmapView({ p, roadmap }: { p: Phone; roadmap: CareerRoadmap }
             </button>
           )
         })}
-        <div className="rmDestPill"><Sparkles size={13} /> {roadmap.destinationLabel}</div>
+        {waves === 0 && destPill}
       </div>
 
-      {doneCount > 0 && (
+      {Array.from({ length: waves }, (_, w) => w + 1).map((wave) => (
+        <div key={wave} className="rmWave" data-wave={wave}>
+          <span className="rmWaveTag">Next branches · {wave}</span>
+          <div className="rmWaveGrid">
+            {p.grown.filter((g) => g.wave === wave).sort((a, b) => a.lineage - b.lineage).map((g) => {
+              const node = nodeById(g.id)
+              const isDone = doneIds.includes(node.id)
+              return (
+                <button
+                  key={g.id}
+                  type="button"
+                  className={`rmNodeBtn rmGrown ${isDone ? 'done' : ''} ${wave === waves ? 'fresh' : ''}`}
+                  style={{ gridColumn: (g.lineage % 2) + 1 }}
+                  data-act={`roadmap:${node.id}`}
+                  onClick={() => p.openSheet('roadmap:' + node.id)}
+                >
+                  <span className="rmNodeTop">
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                      {nodeIcon(node.kind)} {node.kind === 'community' ? 'Connect' : node.kind}
+                    </span>
+                    {isDone && <Check size={13} />}
+                  </span>
+                  <strong>{node.label}</strong>
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      ))}
+      {waves > 0 && <div className="rmWave rmWaveEnd">{destPill}</div>}
+
+      {growable.length > 0 && (
         <button
           type="button"
           className="rmGrowBtn"
@@ -296,7 +341,7 @@ export function RoadmapView({ p, roadmap }: { p: Phone; roadmap: CareerRoadmap }
 
 export function roadmapNodeView(p: Phone, nodeId: string): View | undefined {
   const base = p.roadmap?.nodes.find((n) => n.id === nodeId)
-  const node = base ? (p.extraRoadmapNodes[base.id] ?? base) : undefined
+  const node = base ?? (p.grown.some((g) => g.id === nodeId) ? p.extraRoadmapNodes[nodeId] : undefined)
   if (!node) return undefined
   const isDone = p.completedNodes.includes(node.id)
   return [

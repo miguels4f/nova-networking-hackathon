@@ -48,7 +48,7 @@
 //   GET  /mentor?t=<token>                                 -> the old mentor page (web/mentor.html)
 //   POST /api/mentor/view { t }                            -> the intro and times to pick from
 //   POST /api/mentor/answer { t, answer, slot? }           -> accept (with a time), decline, or stop requests
-import { asksForArticle, fieldReading, pickArticle, type ArticleHit } from "./articles";
+import { asksForArticle, curatedFallback, fieldReading, pickArticle, type ArticleHit } from "./articles";
 import { reviewedTurn } from "./judge";
 import { addCallMessage, addEntry, callKey, journalFor, messagesFor } from "./journal";
 import fs from "node:fs";
@@ -61,7 +61,7 @@ import {
   recordFeedback as recordMeetingFeedback, savePrep, seekerMeetings, setOnMeetingCancelled, sharedDb, warmMentors, withTimeout,
   get as poolGet, getSecret, readToken,
 } from "../../pool/src/index";
-import { buildDraft, draftSigParts, validateIntroRequest, type Draft, type DraftDeps } from "./draft";
+import { applyEdit, buildDraft, draftSigParts, validateIntroRequest, type Draft, type DraftDeps } from "./draft";
 import { BadRequest, codeOf, loggable } from "./errors";
 import { analyzeMeeting, askCommunity, askGuide, claudeFailure, draftIntroWhy, matchCommunityQuestion, recommendMember, extractProfile, feedbackTurn, interviewTurn, writePrep, mentorCard, mentorRoomTurn, runRoutesSkill, judgeRoutes, editArticles } from "./claude";
 import { buildPersonalizeInput, generateCircleForPerson, hasRealContext, listRecentLocalSessions, pickPrimaryRequest } from "./communityPersonalize";
@@ -380,8 +380,10 @@ const seekerWithPool = async (seekerId: string) => {
 };
 
 /** The seeker presses "Send" on a signed draft: the pool records the request and the mentor gets the intro email. */
-async function poolRequest({ seekerId, mentorId, subject, intro, why, ask, seeker, cited, sig }: any) {
+async function poolRequest({ seekerId, mentorId, subject, intro, why, ask, seeker, cited, sig, edit }: any) {
   if (!checkDraft(draftSigParts(seekerId, mentorId, { subject, intro, why, ask, seeker, cited }), sig)) throw new BadRequest("the draft changed, ask for it again");
+  // The seeker's own wording (subject, main paragraph, ask) replaces the signed text only after the signature held (draft.ts applyEdit).
+  ({ subject, why, ask } = applyEdit({ subject, why, ask }, edit));
   const f = await getSeeker(seekerId);
   if (missingFields(f.profile).length) throw new BadRequest("finish your conversation with the agent first");
   const to = await shownName(mentorId);
@@ -1236,10 +1238,15 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
           onSearch: results => hits.push(...results)}).catch(() => undefined);
         if (suggested?.resource?.kind === "article") hits.unshift(suggested.resource);
         const found = await pickArticle(request, hits, editArticles);
-        return found ? {mode:"claude", ...found} : {mode:"unverified"};
+        return {mode:"claude", ...(found ?? curatedFallback("radar", goal, seen))};
       }
       const out = await reviewedTurn({ skill, prompt: prompt.trim(), history, context: enriched }, runRoutesSkill, judgeRoutes);
-      if (!out) return { mode: "unverified" };
+      if (!out) {
+        // Nothing passed the live check: a curated answer (courses) or an honest next step, never a dead end.
+        const goalText = [parsedCtx.goal, (parsedCtx.roadmap as { destination?: string } | undefined)?.destination, ctxMe.goal].filter((v): v is string => typeof v === "string").join(" / ");
+        if (skill === "course" || skill === "radar") return { mode: "claude", ...curatedFallback(skill, goalText, []) };
+        return { mode: "unverified" };
+      }
       return { mode: "claude", ...out };
     } catch (err) {
       console.warn(`[community] Routes skill (${skill}) failed: ${claudeFailure(err)}`);

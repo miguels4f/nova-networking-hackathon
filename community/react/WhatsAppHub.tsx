@@ -263,10 +263,7 @@ function RoutesWhatsAppThread({ p }: { p: Phone }) {
               headline: p.roadmap.headline,
               wave: p.treeWave + 1,
               completed: p.completedNodes,
-              nodes: p.roadmap.nodes.map((n) => {
-                const cur = p.extraRoadmapNodes[n.id] ?? n
-                return { id: cur.id, title: cur.title, done: p.completedNodes.includes(cur.id) }
-              }),
+              nodes: [...p.roadmap.nodes, ...p.grown.map((g) => p.extraRoadmapNodes[g.id])].filter(Boolean).map((cur) => ({ id: cur.id, title: cur.title, done: p.completedNodes.includes(cur.id) })),
             }
           : undefined,
       })

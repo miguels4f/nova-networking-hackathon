@@ -71,3 +71,28 @@ export async function pickArticle(request: ArticleRequest, hits: ArticleHit[], e
     }
   }
 }
+
+// Short courses the team has opened and checked by hand. Only used when the live check cannot run (the page does not
+// answer from this server, or no search result passes the review): the chat then still gives a useful answer, and says so.
+const vettedCourses: ArticleHit[] = [
+  { title: "Generative AI with Large Language Models (DeepLearning.AI and AWS)", url: "https://www.coursera.org/learn/generative-ai-with-llms" },
+  { title: "Short courses on building with LLMs (DeepLearning.AI)", url: "https://www.deeplearning.ai/short-courses/" },
+  { title: "Python (Kaggle Learn)", url: "https://www.kaggle.com/learn/python" },
+];
+
+/** A curated answer when nothing could be verified live. Never a dead end; the reply says the page was not re-checked just now. */
+export function curatedFallback(skill: "radar" | "course", goal: string, seen: string[]): SkillRunReply {
+  const kind = skill === "course" ? "course" : "article";
+  const pool = skill === "course" ? vettedCourses : fieldReading(goal);
+  const keys = new Set(seen.map(articleKey));
+  const hit = pool.find(h => !keys.has(articleKey(h.url))) ?? pool[0];
+  if (!hit) {
+    return { skillUsed: skill, reply: skill === "course"
+      ? "I couldn't open a course page to check it just now, so I won't send a link I haven't verified. Tell me the skill you want to learn first and I'll look again, or ask me for a next step on your route instead."
+      : "I couldn't open an article page to check it just now, so I won't send a link I haven't verified. Ask me again in a moment, or ask me for a next step on your route instead." } as SkillRunReply;
+  }
+  const why = kind === "course"
+    ? "This is from the short list our team already checked by hand; I couldn't re-open the page just now. It fits where you are going and you can take it at your own pace."
+    : "This is from the short list our team already checked by hand; I couldn't re-open the page just now. It is a first-hand account of the role you are aiming for.";
+  return { skillUsed: skill, reply: why, resource: { kind, title: hit.title.slice(0, 155), url: hit.url, source: new URL(hit.url).hostname.replace(/^www\./, ""), why } } as SkillRunReply;
+}
