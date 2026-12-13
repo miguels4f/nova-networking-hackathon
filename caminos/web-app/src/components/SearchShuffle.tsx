@@ -113,7 +113,7 @@ export function SearchShuffle({ routes }: { routes: Route[] }) {
       </div>
       <div className="ssh-head">
         <span className="ssh-kicker"><span className="ssh-logo"><img src={ASSETS + "routes.png"} alt="" /></span>Routes</span>
-        <h2 className="ssh-title">Buscando a quien hizo <em>tu camino</em></h2>
+        <h2 className="ssh-title">Buscando a quién hizo <em>tu camino</em></h2>
         <p className={"ssh-status" + (swap ? " swap" : "")} role="status" aria-live="polite"><span>{LINES[line]}</span></p>
       </div>
     </div>

@@ -14,7 +14,7 @@ function rtShuffle(routes, opts = {}) {
       via: 'Via ',
     },
     es: {
-      title: ['Buscando a quien hizo ', 'tu camino'],
+      title: ['Buscando a quién hizo ', 'tu camino'],
       lines: ['Buscando entre trayectorias de Nova…', 'Buscando entre alumni de tu universidad…', 'Mirando en qué empresas están hoy…', 'Comparando los puestos puente…', 'Contando los años que tardaron en llegar…'],
       years: (n) => (n < 1 ? 'Llegó en menos de un año' : `Llegó en ${Math.round(n)} año${Math.round(n) === 1 ? '' : 's'}`),
       direct: 'Salto directo',
