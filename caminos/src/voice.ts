@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import { voicePrompt } from "./claude";
 import { asidesText, missingFields, type SeekerFile } from "./interview";
-import { TTS_MODEL } from "./tts";
+import { DEFAULT_VOICE, TTS_MODEL } from "./tts";
 
 // Natural voice conversation via ElevenLabs Agents. ElevenLabs runs listening, turn-taking,
 // interruptions and the voice; the brain is Claude with our interviewer prompt
@@ -10,7 +10,7 @@ import { TTS_MODEL } from "./tts";
 // conversation (extractProfile in claude.ts).
 //
 // Keys in .env.local: ELEVENLABS_API_KEY, ELEVENLABS_AGENT_ID (written by `npm run voice:setup`),
-// optional ELEVENLABS_VOICE_ID (an English voice from the ElevenLabs voice library) and
+// optional ELEVENLABS_VOICE_ID (another English voice from the ElevenLabs voice library; the default is "Laura") and
 // ELEVENLABS_LLM (defaults to claude-sonnet-5-5 without reasoning: see "How fast the agent answers" below).
 //
 // Live words: the call only returns a line once the person has finished it, so the page also streams the
@@ -47,8 +47,8 @@ const reasoning = (llm: string) => (/sonnet|haiku/.test(llm) ? "none" : "low");
 
 export function agentConfig() {
   const llm = process.env.ELEVENLABS_LLM ?? LLM;
-  const tts: Record<string, string> = { model_id: TTS_MODEL /* English agents must use turbo or flash v2 */ };
-  if (process.env.ELEVENLABS_VOICE_ID) tts.voice_id = process.env.ELEVENLABS_VOICE_ID;
+  // The same voice as the lines read aloud outside the call (tts.ts), whatever the platform's default is.
+  const tts = { model_id: TTS_MODEL /* English agents must use turbo or flash v2 */, voice_id: process.env.ELEVENLABS_VOICE_ID || DEFAULT_VOICE };
   return {
     name: "Routes: interview",
     conversation_config: {

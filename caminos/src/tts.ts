@@ -9,8 +9,12 @@ import crypto from "node:crypto";
 // Env: ELEVENLABS_API_KEY (the interview voice uses it too), ELEVENLABS_VOICE_ID (optional), ELEVENLABS_TTS=off (kill
 // switch: spoken replies fall back to the browser voice), TTS_MAX_CHARS (characters sent to ElevenLabs per process, default 50000).
 
-/** The voice the interview agent uses when ELEVENLABS_VOICE_ID is unset (read from the agent on 13 Dec 2026). */
-const DEFAULT_VOICE = "cjVigY5qzO86Huf0OWal";
+/**
+ * Routes' voice when ELEVENLABS_VOICE_ID is unset: "Laura", one of ElevenLabs' premade voices (a young woman, native
+ * American English), so every account has it. The call and the lines read aloud use the same one (voice.ts agentConfig).
+ * Until 13 Dec 2026 it was the platform's default for a new agent, a man's voice ("Eric", cjVigY5qzO86Huf0OWal).
+ */
+export const DEFAULT_VOICE = "FGY2WhTYpPnrIDTdsKH5";
 /** Same model as the interview agent (English agents must use turbo or flash v2). voice.ts agentConfig uses it too. */
 export const TTS_MODEL = "eleven_flash_v2";
 const VOICE_SETTINGS = { stability: 0.5, similarity_boost: 0.8, speed: 1 }; // the agent's own settings
