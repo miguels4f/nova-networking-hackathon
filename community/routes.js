@@ -669,9 +669,12 @@ function rtMentorsFor(it) {
   return rt.mentorSearch.get(it)
 }
 async function rtShowMentors(it) {
-  rtSay('seeker', `I’m interested in ${rtEn(it.destination)}. Who can I talk to?`)
+  // One branch open at a time: choosing another sector closes the one before (its lines and its profiles). What was
+  // sent from it stays sent, and shows again if that sector is chosen again.
+  for (let i = rt.log.length - 1; i >= 0; i--) if (rt.log[i].branch) rt.log.splice(i, 1)
+  rtSay('seeker', `I’m interested in ${rtEn(it.destination)}. Who can I talk to?`, { branch: true })
   rt.busy = true
-  const wait = rtSay('agent', 'Looking for who can tell you best…', { typing: true })
+  const wait = rtSay('agent', 'Looking for who can tell you best…', { typing: true, branch: true })
   let ms
   // Full-screen search animation (shuffle.js) until the answer, success or error.
   const stopShuffle = typeof rtShuffle === 'function' ? rtShuffle([it, ...rt.routes.filter((r) => r !== it)], { lang: 'en' }) : () => {}
@@ -687,7 +690,7 @@ async function rtShowMentors(it) {
   rt.busy = false
   for (const m of ms) rt.mentors[m.id] = { m, dest: it }
   rtUpdate(wait, ms.length ? `To get to ${rtEn(it.destination)}, these profiles took a route like the one you’re after. Open one:` : `Nobody is available to talk about ${rtEn(it.destination)} right now.`)
-  if (ms.length) rtSay('agent', '', { kind: 'mentors', ms })
+  if (ms.length) rtSay('agent', '', { kind: 'mentors', ms, branch: true })
 }
 async function rtAsk(q) {
   rtSay('seeker', q)
