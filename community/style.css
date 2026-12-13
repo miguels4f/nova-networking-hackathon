@@ -1879,3 +1879,212 @@ img.avatar {
 .rtProfile { margin: 10px 0 4px; }
 .rtProfile dt { font-size: 13px; color: var(--grey); margin-top: 10px; }
 .rtProfile dd { margin: 2px 0 0; }
+
+/* Voice-first Routes chat (routes.js routesBody, Mario's pick "v2 Only the words", 13 Dec): no header,
+   no bubbles, no text box. Tap anywhere to talk. The line being said is large, the line before small,
+   older lines faded. Light rises from the bottom: blue while the agent talks, gold while you talk. */
+.rtVoz {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  isolation: isolate;
+  overflow: hidden;
+  background: white;
+  cursor: pointer;
+}
+.rtVoz.typing {
+  cursor: auto;
+}
+.rtVozMark {
+  position: absolute;
+  z-index: 3;
+  top: calc(12px + env(safe-area-inset-top, 0px));
+  left: 12px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  color: var(--blue);
+  background: rgb(255 255 255 / 0.8);
+  cursor: pointer;
+}
+.rtMenu {
+  position: absolute;
+  z-index: 4;
+  top: calc(60px + env(safe-area-inset-top, 0px));
+  left: 12px;
+  display: grid;
+  min-width: 200px;
+  padding: 6px;
+  border-radius: 16px;
+  background: white;
+  box-shadow: 0 0 0 1px var(--line), 0 12px 32px rgb(25 42 107 / 0.18);
+  cursor: auto;
+}
+.rtMenu button {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 12px;
+  border-radius: 10px;
+  background: none;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.rtMenu button:hover,
+.rtMenu button:focus-visible {
+  background: var(--tint);
+}
+.rtVoz .log {
+  position: relative;
+  z-index: 1;
+  padding: calc(68px + env(safe-area-inset-top, 0px)) 26px 24px;
+  background: none;
+  -webkit-mask-image: linear-gradient(180deg, transparent 40px, #000 140px);
+  mask-image: linear-gradient(180deg, transparent 40px, #000 140px);
+}
+.rtLine {
+  margin: 0 0 16px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.rtLine.old {
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--grey);
+  opacity: 0.55;
+}
+.rtLine.prev {
+  font-size: 15px;
+  line-height: 1.4;
+  color: var(--grey);
+  opacity: 0.85;
+}
+.rtLine.now {
+  margin: 4px 0 22px;
+}
+.rtLine.now.agent {
+  font: 23px/1.3 var(--serif);
+  letter-spacing: -0.015em;
+  color: var(--ink);
+}
+.rtLine.now.you {
+  font-size: 21px;
+  line-height: 1.35;
+  color: #6b7591;
+}
+.rtLine.rtLive:empty::before {
+  content: 'Listening…';
+  opacity: 0.5;
+}
+.rtVoz .rtBlock {
+  cursor: auto;
+}
+.rtHint {
+  position: relative;
+  z-index: 2;
+  margin: 0;
+  min-height: 52px;
+  padding: 12px 20px calc(18px + var(--safe));
+  text-align: center;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.rtVoz .rtActions {
+  position: relative;
+  z-index: 2;
+  border-top: none;
+}
+.rtVoz #routesSend {
+  position: relative;
+  z-index: 2;
+  border-top: 1px solid var(--line);
+  background: white;
+}
+/* The light: three soft clouds that drift along the bottom edge. */
+.rtAurora {
+  position: absolute;
+  z-index: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: var(--h, 14%);
+  pointer-events: none;
+  opacity: var(--o, 0.5);
+  filter: blur(28px);
+  transition: height 0.7s ease, opacity 0.7s ease;
+  -webkit-mask-image: linear-gradient(0deg, #000 35%, transparent);
+  mask-image: linear-gradient(0deg, #000 35%, transparent);
+  --c1: #4d86ff;
+  --c2: #7fa6ff;
+  --c3: var(--blue);
+}
+.rtAurora i {
+  position: absolute;
+  bottom: -30%;
+  width: 70%;
+  height: 120%;
+  border-radius: 50%;
+  animation: rtDrift var(--t, 9s) ease-in-out infinite alternate;
+}
+.rtAurora i:nth-child(1) {
+  left: -20%;
+  background: var(--c1);
+}
+.rtAurora i:nth-child(2) {
+  left: 15%;
+  background: var(--c2);
+  animation-duration: calc(var(--t, 9s) * 1.3);
+  animation-direction: alternate-reverse;
+}
+.rtAurora i:nth-child(3) {
+  left: 50%;
+  background: var(--c3);
+  animation-duration: calc(var(--t, 9s) * 0.8);
+}
+@keyframes rtDrift {
+  0% {
+    transform: translateX(-12%) scaleY(0.85);
+  }
+  100% {
+    transform: translateX(14%) scaleY(1.15);
+  }
+}
+.rtVoz.agent .rtAurora {
+  --h: 42%;
+  --t: 2.4s;
+  --o: 1;
+}
+.rtVoz.you .rtAurora {
+  --h: 38%;
+  --t: 1.8s;
+  --o: 1;
+  --c1: #ffb81c;
+  --c2: #ffd56b;
+  --c3: #ff9e3d;
+}
+.rtVoz.wait .rtAurora {
+  --h: 22%;
+  --o: 0.35;
+}
+.rtVoz.typing .rtAurora {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .rtAurora i {
+    animation: none;
+  }
+}
+.rtHint span {
+  display: inline-block;
+  padding: 7px 16px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.78);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
