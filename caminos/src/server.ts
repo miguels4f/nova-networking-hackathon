@@ -528,11 +528,12 @@ async function resolveCallFile(
   throw new BadRequest("Call not found");
 }
 
-function resolveSeekerName(f: SeekerFile, _mentorName: string): string {
+/** The person's name in a community. Without one (a demo account): "You" in their own community, "Your mentee" in their mentor's. */
+function resolveSeekerName(f: SeekerFile, _mentorName: string, own = false): string {
   const raw = (f.contact?.firstName || f.displayName || "").trim();
   const generic = !raw || ["you", "member", "your mentee", "mentee"].includes(raw.toLowerCase());
   if (!generic) return raw;
-  return "Your mentee";
+  return own ? "You" : "Your mentee";
 }
 
 function replacePeerToken<T>(value: T, peerFirst: string): T {
@@ -1240,7 +1241,7 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
     const r = pickPrimaryRequest(f, typeof mentorId === "string" ? mentorId : undefined);
     const mentor = r ? await findMentor(r.mentorId) : undefined;
     const mentorName = r?.firstName || (r ? await firstNameOf(r.mentorId) : "") || "Your mentor";
-    const seekerName = resolveSeekerName(f, mentorName);
+    const seekerName = resolveSeekerName(f, mentorName, true);
     const input = buildPersonalizeInput({
       role: "seeker",
       profile: f.profile,

@@ -158,3 +158,52 @@ body:has(#app.career) { background: radial-gradient(ellipse at 0% 0%, #ffffff 0%
 #app.career .qaTop {
   padding-top: 12px;
 }
+
+/* The bottom bar is a bubble floating on the page's own light, like the hint on the talk screen: no solid bar across
+   the screen. The current tab is a filled pill. The page's content ends above it. */
+#app.unifiedNav nav {
+  position: absolute;
+  z-index: 5;
+  left: 14px;
+  right: 14px;
+  bottom: calc(10px + var(--safe));
+  gap: 4px;
+  padding: 6px;
+  border: 1px solid rgb(255 255 255 / 0.94);
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.78);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 10px 28px rgb(6 103 86 / 0.14);
+}
+#app.unifiedNav nav button {
+  position: relative;
+  min-height: 50px;
+  gap: 3px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  color: #536663;
+  transition: background 0.2s ease, color 0.2s ease;
+}
+#app.unifiedNav nav button[aria-current] {
+  color: white;
+  background: linear-gradient(135deg, #0c8971 0%, #066756 100%);
+  box-shadow: 0 6px 16px rgb(6 103 86 / 0.24);
+}
+#app.unifiedNav nav button[aria-current]::before {
+  content: none;
+}
+#app.unifiedNav nav button[aria-current] svg {
+  fill: none;
+}
+#app.unifiedNav main {
+  padding-bottom: calc(82px + var(--safe));
+}
+/* The route screen uses its whole height: the title on top, the route itself in the middle of what is free, and the
+   button at the bottom, just above the bar. Before, everything sat at the top with an empty half screen below. */
+#app .rmWrap > .rmGraphBox {
+  margin-block: auto;
+}
+#app .rmWrap {
+  padding-bottom: 14px;
+}
