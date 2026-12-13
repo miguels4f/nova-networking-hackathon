@@ -681,25 +681,19 @@
   }
 }
 
-/* Grown branches: the finished step stays in the tree and the next one hangs below it, wave after wave. */
-.rmWave { position: relative; width: 100%; max-width: 356px; margin: 0 auto; padding-top: 30px; }
-.rmWaveTag {
-  position: absolute; top: 4px; left: 50%; transform: translateX(-50%);
-  padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 650; letter-spacing: 0;
-  color: #066756; background: rgba(255, 255, 255, 0.9); box-shadow: inset 0 0 0 1px rgba(16, 185, 129, 0.35);
-}
-.rmWave::before {
-  content: ''; position: absolute; top: -6px; left: 25%; right: 25%; height: 30px;
-  border-left: 2px solid rgba(16, 185, 129, 0.55); border-right: 2px solid rgba(16, 185, 129, 0.55); border-bottom: 0;
-  border-radius: 0 0 14px 14px / 0 0 14px 14px; opacity: .55; pointer-events: none;
-}
+/* Grown branches: the call's branches keep growing. Each wave hangs from the same trunk and curves as the first tree. */
+.rmWave { position: relative; width: 100%; max-width: 356px; margin: 0 auto; padding-top: 44px; }
+.rmWave::before { content: ''; position: absolute; top: -14px; left: 50%; width: 2px; height: 14px; transform: translateX(-50%); background: linear-gradient(#10b981, #066756); border-radius: 2px; }
+.rmWaveSvg { position: absolute; top: 0; left: 0; width: 100%; height: 44px; pointer-events: none; overflow: visible; }
+.rmWaveSvg .rmBranch.fresh { stroke-dasharray: 160; stroke-dashoffset: 160; animation: rmGrowPath .7s .1s ease-out forwards; }
+@keyframes rmGrowPath { to { stroke-dashoffset: 0; } }
 .rmWaveGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 26px 14px; }
 .rmGrown::before {
   content: ''; position: absolute; left: 50%; top: -26px; width: 2px; height: 26px; transform: translateX(-50%);
-  background: linear-gradient(#10b981, #066756); border-radius: 2px; transform-origin: bottom;
+  background: linear-gradient(#10b981, #066756); border-radius: 2px; display: none;
 }
-.rmGrown.fresh { animation: rmNodePop .5s .15s cubic-bezier(0.34, 1.56, 0.64, 1) backwards; }
-.rmGrown.fresh::before { animation: rmGrowLine .6s ease-out backwards; }
-@keyframes rmGrowLine { from { transform: translateX(-50%) scaleY(0); } to { transform: translateX(-50%) scaleY(1); } }
-.rmWaveEnd { display: flex; justify-content: center; padding-top: 18px; }
-.rmWaveEnd::before { display: none; }
+.rmWaveGrid .rmGrown ~ .rmGrown::before { display: none; }
+.rmGrown.fresh { animation: rmNodePop .5s .5s cubic-bezier(0.34, 1.56, 0.64, 1) backwards; }
+.rmAfter { display: block; margin-top: 2px; font-size: 10.5px; font-weight: 500; color: var(--grey); letter-spacing: 0; line-height: 1.25; }
+.rmWaveEnd { display: flex; justify-content: center; padding-top: 22px; }
+.rmWaveEnd::before { height: 22px; top: 0; }

@@ -21,5 +21,9 @@ describe("applyEdit: the seeker's own wording", () => {
     expect(() => applyEdit(d, [])).toThrow(/object/);
     expect(() => applyEdit(d, { why: "write me at someone@example.com" })).toThrow(/emails and phone/);
     expect(() => applyEdit(d, { ask: "call +34 612 345 678" })).toThrow(/emails and phone/);
+    expect(() => applyEdit(d, { why: "see https://evil.example/login" })).toThrow(/links/);
+    expect(() => applyEdit(d, { why: "go to www.example.org now" })).toThrow(/links/);
+    expect(() => applyEdit(d, { ask: "my site is bit.ly or mysite.io" })).toThrow(/links/);
+    expect(() => applyEdit(d, { ask: "Yes, I accept" })).toThrow(/own words/);
   });
 });

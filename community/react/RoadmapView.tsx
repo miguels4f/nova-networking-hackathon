@@ -287,35 +287,47 @@ export function RoadmapView({ p, roadmap }: { p: Phone; roadmap: CareerRoadmap }
         {waves === 0 && destPill}
       </div>
 
-      {Array.from({ length: waves }, (_, w) => w + 1).map((wave) => (
-        <div key={wave} className="rmWave" data-wave={wave}>
-          <span className="rmWaveTag">Next branches · {wave}</span>
-          <div className="rmWaveGrid">
-            {p.grown.filter((g) => g.wave === wave).sort((a, b) => a.lineage - b.lineage).map((g) => {
-              const node = nodeById(g.id)
-              const isDone = doneIds.includes(node.id)
-              return (
-                <button
-                  key={g.id}
-                  type="button"
-                  className={`rmNodeBtn rmGrown ${isDone ? 'done' : ''} ${wave === waves ? 'fresh' : ''}`}
-                  style={{ gridColumn: (g.lineage % 2) + 1 }}
-                  data-act={`roadmap:${node.id}`}
-                  onClick={() => p.openSheet('roadmap:' + node.id)}
-                >
-                  <span className="rmNodeTop">
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                      {nodeIcon(node.kind)} {node.kind === 'community' ? 'Connect' : node.kind}
+      {Array.from({ length: waves }, (_, w) => w + 1).map((wave) => {
+        const items = p.grown.filter((g) => g.wave === wave).sort((a, b) => a.lineage - b.lineage)
+        const cols = new Set(items.map((g) => g.lineage % 2))
+        return (
+          <div key={wave} className="rmWave" data-wave={wave}>
+            {/* The same trunk and curves as the first tree: the call's branches keep growing from where they ended. */}
+            <svg className="rmWaveSvg" preserveAspectRatio="none" viewBox="0 0 360 44" aria-hidden="true">
+              <path className="rmMainLine" d="M180 0 L180 14" />
+              <line className="rmBar" x1="86" y1="14" x2="274" y2="14" />
+              {cols.has(0) && <path className={`rmBranch ${wave === waves ? 'fresh' : 'done'}`} d="M180 14 C170 24 100 22 86 44" />}
+              {cols.has(1) && <path className={`rmBranch ${wave === waves ? 'fresh' : 'done'}`} d="M180 14 C190 24 260 22 274 44" />}
+            </svg>
+            <div className="rmWaveGrid">
+              {items.map((g) => {
+                const node = nodeById(g.id)
+                const parent = nodeById(g.parentId)
+                const isDone = doneIds.includes(node.id)
+                return (
+                  <button
+                    key={g.id}
+                    type="button"
+                    className={`rmNodeBtn rmGrown ${isDone ? 'done' : ''} ${wave === waves ? 'fresh' : ''}`}
+                    style={{ gridColumn: (g.lineage % 2) + 1 }}
+                    data-act={`roadmap:${node.id}`}
+                    onClick={() => p.openSheet('roadmap:' + node.id)}
+                  >
+                    <span className="rmNodeTop">
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                        {nodeIcon(node.kind)} {node.kind === 'community' ? 'Connect' : node.kind}
+                      </span>
+                      {isDone && <Check size={13} />}
                     </span>
-                    {isDone && <Check size={13} />}
-                  </span>
-                  <strong>{node.label}</strong>
-                </button>
-              )
-            })}
+                    <strong>{node.label}</strong>
+                    <small className="rmAfter">↳ after “{parent.label}”</small>
+                  </button>
+                )
+              })}
+            </div>
           </div>
-        </div>
-      ))}
+        )
+      })}
       {waves > 0 && <div className="rmWave rmWaveEnd">{destPill}</div>}
 
       {growable.length > 0 && (

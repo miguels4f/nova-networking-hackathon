@@ -150,5 +150,11 @@ export function applyEdit<T extends { subject: string; why: string; ask: string 
   }
   try { assertNoContact({ subject: out.subject, why: out.why, ask: out.ask }); } // the same rule as the draft: no email or phone leaves in a message
   catch { throw new BadRequest("remove emails and phone numbers from your message"); }
+  // The mail comes from the platform: the seeker's own words never carry a link or a domain (phishing), nor the accept/decline wording of the platform's buttons.
+  const edited = [out.subject, out.why, out.ask].join("\n");
+  if (/(?:https?:|ftp:|mailto:|www\.)|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|org|net|io|ai|es|eu|co|me|ly|app|dev|link|xyz|info|biz|gl|to|cc|site|online|page)\b/i.test(edited))
+    throw new BadRequest("remove links from your message: the mentor gets only the Routes buttons");
+  if (/yes,? i accept|no,? thanks|unsubscribe|don't want to receive more messages/i.test(edited))
+    throw new BadRequest("please use your own words; the answer buttons are added by Routes");
   return out;
 }
