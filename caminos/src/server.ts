@@ -26,6 +26,9 @@
 //   POST /api/schedule { requestId, when }                        -> { ok: true, scheduledFor, meetingUrl } | { ok: false, reason: ScheduleError code }
 //                      the seeker approves one offered slot; each side gets its own email with the date and the link
 //   GET  /mentor/..., /reunion/<token>                            -> mentor pages and the meeting page (pool/, need DATABASE_URL)
+//   GET  /api/push/key                                            -> { key: string | null } the VAPID public key to subscribe with; null when push is off or for a demo account
+//   POST /api/push/subscribe   { subscription }                   -> { ok: true } | { ok: false, reason: off | demo } the browser's PushSubscription (https endpoint of a push service, keys.p256dh, keys.auth); at most 5 devices per seeker
+//   POST /api/push/unsubscribe { endpoint }                       -> { ok: true } forgets this seeker's own subscription (push.ts, pushEvents.ts)
 //   POST /api/no-show  { requestId, joined: boolean }            -> { ok: true, ...journey } | { ok: false, reason: not_found | too_early | too_late }
 //                      after the call time the seeker says whether the mentor joined (only their own scheduled, not cancelled call);
 //                      joined = false records the no-show in the pool (the mentor is left out of the list for 30 days), joined = true
@@ -67,7 +70,7 @@ import { discover, kitMentors, kitProfile, matchMentors } from "./index";
 import {
   appMentors, displayName, feedbackOpen, forgetMentors, getMeeting, handleMeeting, handleMentor, meetingLinks, optOut, readFeedback,
   recordFeedback as recordMeetingFeedback, savePrep, seekerMeetings, setOnMeetingCancelled, sharedDb, warmMentors, withTimeout,
-  get as poolGet, getSecret, readToken,
+  get as poolGet, getSecret, readToken, setOnMentorConfirmed, setOnRequestAccepted,
 } from "../../pool/src/index";
 import { buildDraft, draftSigParts, validateIntroRequest, type Draft, type DraftDeps } from "./draft";
 import { BadRequest, codeOf, loggable } from "./errors";
@@ -79,6 +82,8 @@ import { inDemo, recording, replayStats } from "./replay";
 import { checkDraft, contactOf, demoAccount, issueSession, mentorToken, readMentorToken, readSession, sameContact, signDraft, verifyGoogleToken } from "./auth";
 import { approveSchedule, introDryRun, reportNoShow, requestIntro, seekerUpdatesView } from "./outreach";
 import { onMeetingCancelled, reminderGate, runReminders } from "./reminders";
+import { checkEndpoint, checkSubscription, publicKeyFor, subscribe } from "./push";
+import { onCancelledPush, onMentorConfirmedPush, onRequestAccepted, runPushPass } from "./pushEvents";
 import { groundedReasons, introText } from "./intro";
 import {
   JourneyError, callHappened, checkJoinAnswer, joinAnswerOf, markNotificationsRead, notificationsView, saveNotificationsRead, recordJoinAnswer, demoAccept, demoSchedule, addPost, answerRequest, communityFeed, feedbackScriptTurn, joinCommunity, markMet, markSwapped, mentorSlots,
@@ -90,7 +95,7 @@ import {
   MAX_ANSWERS, wrapUp, askForMissing, asidesText, missingFields, mergeProfile, rawStatus, settleAskedTwice, recordAside, recordRequest, recordTurn, scriptTurn, toSeeker, validId,
   type Intake, type IntroRequest, type SeekerFile, type Turn,
 } from "./interview";
-import { communityMembers, countReplays, getSeeker, putSeeker, storeKind } from "./store";
+import { communityMembers, countReplays, deletePushSub, getSeeker, putSeeker, storeKind } from "./store";
 import { years } from "./text";
 import { jobFit } from "./workstyle";
 import { checkTestKey, isStage, isTestSeeker, newTestSeekerId, reachesPool, sampleMatch, seedFile, testKey, testMeetings } from "./testmode";
@@ -103,7 +108,7 @@ if (fs.existsSync(envFile)) process.loadEnvFile(envFile);
 const communityDir = path.resolve(here, "../../community");
 // Javi's React community demo, one self-contained file built by `npm run build` in community/.
 const communityReact = path.resolve(communityDir, "dist/index.html");
-const MIME: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".jpg": "image/jpeg", ".png": "image/png" };
+const MIME: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".jpg": "image/jpeg", ".png": "image/png", ".webmanifest": "application/manifest+json; charset=utf-8" };
 
 // The seeker web (React, web-app/): `npm run web:build` writes web-app/dist. Files from there; any other
 // path without a file gets index.html, so the app's own paths (/caminos, /charla/<id>…) survive a reload.
@@ -190,7 +195,7 @@ const MENTOR_TOKEN_COMMUNITY_ROUTES = new Set([
   "/api/community/match",
 ]);
 const SEEKER_ROUTES = [
-  "/api/seeker", "/api/turn", "/api/voice/start", "/api/voice/turns", "/api/draft", "/api/request", "/api/updates", "/api/schedule", "/api/no-show", "/api/notifications/read", "/api/demo/accept", "/api/demo/mentor-room", ...JOURNEY_ROUTES,
+  "/api/seeker", "/api/turn", "/api/voice/start", "/api/voice/turns", "/api/draft", "/api/request", "/api/updates", "/api/schedule", "/api/no-show", "/api/notifications/read", "/api/push/subscribe", "/api/push/unsubscribe", "/api/demo/accept", "/api/demo/mentor-room", ...JOURNEY_ROUTES,
   "/api/community/journal", "/api/community/chat", "/api/community/sync", "/api/community/recommend", "/api/community/bootstrap", "/api/community/mentor-interview", "/api/community/use-session", "/api/community/skill",
   ...MEETING_ROUTES,
 ];
@@ -258,6 +263,14 @@ function check(b: any, path: string) {
   if (path === "/api/no-show") {
     if (typeof b.requestId !== "string" || !b.requestId || b.requestId.length > 191) throw new BadRequest("requestId is required");
     if (typeof b.joined !== "boolean") throw new BadRequest("joined must be true or false");
+    return;
+  }
+  if (path === "/api/push/subscribe") {
+    b.subscription = checkSubscription(b.subscription);
+    return;
+  }
+  if (path === "/api/push/unsubscribe") {
+    checkEndpoint(b.endpoint);
     return;
   }
   if (path === "/api/notifications/read") {
@@ -809,6 +822,13 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
       if (save) await putSeeker(recordJoinAnswer(await getSeeker(seekerId), requestId, joined)); // re-read: the poll may have saved meanwhile
     }
     return { ok: true, ...outcome, ...journeyView(await synced(await getSeeker(seekerId))) };
+  },
+
+  // Web Push (push.ts): the seeker's phone or desktop gets the in-app notifications even when the app is closed.
+  "/api/push/subscribe": async ({ seekerId, subscription }) => subscribe(seekerId, subscription),
+  "/api/push/unsubscribe": async ({ seekerId, endpoint }) => {
+    if (process.env.DATABASE_URL) await deletePushSub(endpoint, seekerId);
+    return { ok: true };
   },
 
   "/api/notifications/read": async ({ seekerId, ids, all }) => {
@@ -1565,7 +1585,14 @@ const REMINDER_PASS_TIMEOUT_MS = 5 * 60_000; // a hung pass must release the run
 function startReminders(): void {
   setOnMeetingCancelled(async (c) => {
     await onMeetingCancelled(c, { db: await sharedDb() });
+    // The seeker's phone, when the mentor cancelled (push.ts: off without VAPID keys). Fired, not awaited: the mentor's page never waits for a push.
+    void sharedDb()
+      .then((db) => onCancelledPush(c, { db }))
+      .catch((err) => console.error(`[push] cancel_callback ${codeOf(err)}`));
   });
+  // The other seeker-side news of a mentor's page (pool/src/web.ts): "<Name> accepted. Pick a time." and "<Name> confirmed for <time>".
+  setOnRequestAccepted(async (a) => onRequestAccepted(a, { db: await sharedDb() }));
+  setOnMentorConfirmed(async (c) => onMentorConfirmedPush(c, { db: await sharedDb() }));
   const gate = reminderGate();
   if (!gate.run) {
     console.log(`[reminders] ${gate.reason}`);
@@ -1577,6 +1604,7 @@ function startReminders(): void {
     running = true;
     try {
       await withTimeout(runReminders(await sharedDb()), REMINDER_PASS_TIMEOUT_MS);
+      await withTimeout(runPushPass(await sharedDb()), REMINDER_PASS_TIMEOUT_MS); // "Coming up" and "Did <Name> join?" on the seeker's phone
     } catch (err) {
       console.warn(`[reminders] pass failed: ${codeOf(err)}`);
     } finally {
@@ -1626,7 +1654,9 @@ http
         const file = path.resolve(communityDir, rel);
         const type = MIME[path.extname(file)];
         if (!file.startsWith(communityDir + path.sep) || !type || !fs.statSync(file, { throwIfNoEntry: false })?.isFile()) return send(res, 404, { error: "not found" });
-        res.writeHead(200, { "content-type": type });
+        // The service worker must always be fresh (a stale one keeps a stale push handler); its scope is its own folder.
+        const extra: Record<string, string> = rel === "sw.js" ? { "cache-control": "no-cache", "service-worker-allowed": "/comunidad/" } : rel === "manifest.webmanifest" ? { "cache-control": "no-cache" } : {};
+        res.writeHead(200, { "content-type": type, ...extra });
         return res.end(fs.readFileSync(file));
       }
       if (req.method === "GET" && req.url === "/vendor/elevenlabs-client.js") {
@@ -1642,6 +1672,11 @@ http
         return send(res, 200, fs.readFileSync(path.resolve(here, "../web/mentor.html"), "utf8"), "text/html; charset=utf-8");
       }
       if (req.method === "GET" && req.url === "/api/config") return send(res, 200, { googleClientId, demo: demoAllowed() });
+      if (req.method === "GET" && req.url === "/api/push/key") {
+        const seekerId = readSession(req.headers.authorization?.replace(/^Bearer /, ""));
+        if (!seekerId) throw new Unauthorized("sign in first");
+        return send(res, 200, { key: publicKeyFor(seekerId) });
+      }
       if (req.method === "GET" && !/^\/(api|mentor)(\/|\?|$)/.test(req.url!) && serveApp(req.url!, res)) return;
       const route = req.method === "POST" && routes[req.url ?? ""];
       if (!route) return send(res, 404, { error: "not found" });

@@ -123,3 +123,111 @@ export async function countReplays(): Promise<number> {
   const [rows] = await p.query<mysql.RowDataPacket[]>("SELECT COUNT(*) AS n FROM demo_replay");
   return Number(rows[0].n);
 }
+
+// Web Push (src/push.ts): one row per browser or phone that agreed to notifications, and one row per notification already
+// pushed (so each event is pushed once). MySQL only: without DATABASE_URL push is off, there is no file fallback. Created on first use.
+let pushReady: Promise<unknown> | null = null;
+function pushDb(): mysql.Pool | null {
+  const p = db();
+  if (p && !pushReady) {
+    pushReady = Promise.all([
+      p.query(`CREATE TABLE IF NOT EXISTS push_subscriptions (
+        seeker_id VARCHAR(64) NOT NULL,
+        endpoint VARCHAR(700) NOT NULL,
+        p256dh VARCHAR(128) NOT NULL,
+        auth VARCHAR(64) NOT NULL,
+        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE KEY push_endpoint (endpoint),
+        KEY push_seeker (seeker_id)
+      )`),
+      p.query(`CREATE TABLE IF NOT EXISTS push_sent (
+        seeker_id VARCHAR(64) NOT NULL,
+        notif_id VARCHAR(250) NOT NULL,
+        pushed_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (seeker_id, notif_id)
+      )`),
+    ]).catch((err) => { pushReady = null; throw err; }); // a failed CREATE is tried again on the next call
+  }
+  return p;
+}
+
+export type PushSub = { endpoint: string; p256dh: string; auth: string };
+/** Each seeker keeps at most this many devices; a sixth replaces the oldest. */
+export const MAX_PUSH_DEVICES = 5;
+
+/** Stores a subscription for the seeker. An endpoint belongs to one browser: when somebody else signs in there it moves to them. */
+export async function putPushSub(seekerId: string, s: PushSub): Promise<void> {
+  const p = pushDb();
+  if (!p) throw new Error("push needs DATABASE_URL");
+  await pushReady;
+  const [rows] = await p.query<mysql.RowDataPacket[]>("SELECT endpoint FROM push_subscriptions WHERE seeker_id = ? AND endpoint <> ? ORDER BY created_at, endpoint", [seekerId, s.endpoint]);
+  for (const old of rows.slice(0, Math.max(0, rows.length - (MAX_PUSH_DEVICES - 1)))) await p.query("DELETE FROM push_subscriptions WHERE endpoint = ?", [old.endpoint]);
+  await p.query(
+    "INSERT INTO push_subscriptions (seeker_id, endpoint, p256dh, auth) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE seeker_id = VALUES(seeker_id), p256dh = VALUES(p256dh), auth = VALUES(auth)",
+    [seekerId, s.endpoint, s.p256dh, s.auth],
+  );
+}
+
+export async function listPushSubs(seekerId: string): Promise<PushSub[]> {
+  const p = pushDb();
+  if (!p) return [];
+  await pushReady;
+  const [rows] = await p.query<mysql.RowDataPacket[]>("SELECT endpoint, p256dh, auth FROM push_subscriptions WHERE seeker_id = ?", [seekerId]);
+  return rows.map((r) => ({ endpoint: r.endpoint, p256dh: r.p256dh, auth: r.auth }));
+}
+
+/** Deletes one subscription. With a seeker id only that seeker's own (the unsubscribe route); without, whoever has it (a 404 or 410 from the push service). */
+export async function deletePushSub(endpoint: string, seekerId?: string): Promise<void> {
+  const p = pushDb();
+  if (!p) return;
+  await pushReady;
+  await p.query(`DELETE FROM push_subscriptions WHERE endpoint = ?${seekerId ? " AND seeker_id = ?" : ""}`, seekerId ? [endpoint, seekerId] : [endpoint]);
+}
+
+/** How far back and ahead of now the timer pass looks at calls: "Did <Name> join?" up to a day after the slot, "Coming up" a day ahead. */
+const PUSH_WINDOW_BEFORE_MS = 25 * 60 * 60_000;
+const PUSH_WINDOW_AFTER_MS = 24 * 60 * 60_000;
+/** The pool's scheduled_for is Madrid local time with its offset (+01:00 or +02:00, or Z): its first 19 characters compared
+ *  as text with UTC bounds widened by this much on the late side select every call in the window (the pass checks exactly). */
+const MADRID_MAX_OFFSET_MS = 2 * 60 * 60_000;
+
+/**
+ * Seekers the timer-driven pushes must look at: at least one subscription AND a call in the pool (pool/src/schema.sql
+ * pool_request: status 'accepted', scheduled_for set, not cancelled) that starts between 25 hours ago and 24 hours ahead.
+ * At most `limit` (far more than the calls of a day); when there are more, a count line is logged (no ids) and the seekers
+ * beyond it are left out of this pass.
+ */
+export async function pushSeekers(limit = 2000, at: Date = new Date()): Promise<string[]> {
+  const p = pushDb();
+  if (!p) return [];
+  await pushReady;
+  const text = (ms: number) => new Date(ms).toISOString().slice(0, 19);
+  const now = at.getTime();
+  const [rows] = await p.query<mysql.RowDataPacket[]>(
+    `SELECT DISTINCT s.seeker_id FROM push_subscriptions s
+      JOIN pool_request r ON r.seeker_id = s.seeker_id
+      WHERE r.status = 'accepted' AND r.scheduled_for IS NOT NULL AND r.cancelled_at IS NULL
+        AND LEFT(r.scheduled_for, 19) >= ? AND LEFT(r.scheduled_for, 19) <= ?
+      ORDER BY s.seeker_id LIMIT ?`,
+    [text(now - PUSH_WINDOW_BEFORE_MS), text(now + PUSH_WINDOW_AFTER_MS + MADRID_MAX_OFFSET_MS), limit + 1],
+  );
+  if (rows.length > limit) console.log(`[push] pass capped at ${limit} seekers with a call in the window: the others are left out of this pass`);
+  return rows.slice(0, limit).map((r) => r.seeker_id);
+}
+
+/** Marks a notification as pushed. True only for the caller that inserted it: two runs never push the same event twice. */
+export async function claimPush(seekerId: string, notifId: string): Promise<boolean> {
+  const p = pushDb();
+  if (!p) return false;
+  await pushReady;
+  const [res] = await p.query<mysql.ResultSetHeader>("INSERT IGNORE INTO push_sent (seeker_id, notif_id) VALUES (?, ?)", [seekerId, notifId]);
+  return res.affectedRows === 1;
+}
+
+/** Takes the mark back (nothing reached any device, so the next pass may try again). */
+export async function releasePush(seekerId: string, notifId: string): Promise<void> {
+  const p = pushDb();
+  if (!p) return;
+  await pushReady;
+  await p.query("DELETE FROM push_sent WHERE seeker_id = ? AND notif_id = ?", [seekerId, notifId]);
+}
