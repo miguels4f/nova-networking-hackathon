@@ -551,6 +551,9 @@ async function rtLoad() {
         // accounts.google.com/gsi/transform tab): there the page goes to Google and comes back through the server
         // (POST /api/auth/google/redirect stores the session and reopens /comunidad/). Computers keep the popup.
         ...(rtAndroid() ? { ux_mode: 'redirect', login_uri: location.origin + '/api/auth/google/redirect' } : {}),
+        // The installed app: the sign-in finishes in the browser, which keeps its own storage. A one-time code in the token's
+        // nonce lets the app collect it from the server when the person comes back (rtHandoffPoll).
+        ...(rtInstalled() ? { nonce: rtHandoffCode(true) } : {}),
       })
       paintRoutes()
     }
@@ -580,7 +583,41 @@ function rtAdoptStoredAuth() {
   rtEnter()
 }
 window.addEventListener('storage', (e) => e.key === 'caminos.auth' && rtAdoptStoredAuth())
-document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && rtAdoptStoredAuth())
+document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && (rtAdoptStoredAuth(), rtHandoffPoll()))
+// The installed app's one-time code for a sign-in that finishes in the browser: made once, reused for an hour (the server
+// keeps a finished sign-in 10 minutes).
+const RT_HANDOFF_MS = 60 * 60 * 1000
+function rtHandoffCode(make) {
+  let h = null
+  try {
+    h = JSON.parse(rtStore.get('routes.handoff'))
+  } catch {}
+  if (h?.n && Date.now() - h.at < RT_HANDOFF_MS) return h.n
+  if (!make) return ''
+  const bytes = crypto.getRandomValues(new Uint8Array(18))
+  const n = btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+  rtStore.set('routes.handoff', JSON.stringify({ n, at: Date.now() }))
+  return n
+}
+let rtHandoffBusy = false
+async function rtHandoffPoll() {
+  if (rt.auth?.token || rtHandoffBusy || document.visibilityState !== 'visible') return
+  const n = rtHandoffCode(false)
+  if (!n) return
+  rtHandoffBusy = true
+  try {
+    const r = await (await fetch('/api/auth/handoff?n=' + encodeURIComponent(n))).json()
+    if (r?.ready && r.token && r.account && !rt.auth?.token) {
+      rt.auth = { token: r.token, account: r.account }
+      rtStore.set('caminos.auth', JSON.stringify(rt.auth))
+      rtStore.set('routes.handoff', null)
+      rt.note = ''
+      rtEnter()
+    }
+  } catch {}
+  rtHandoffBusy = false
+}
+setInterval(rtHandoffPoll, 3000)
 async function rtSignIn(url, data) {
   try {
     const r = await rtPost(url, data)

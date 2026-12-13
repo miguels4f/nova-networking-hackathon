@@ -562,6 +562,12 @@ function replacePeerToken<T>(value: T, peerFirst: string): T {
   return value;
 }
 
+// One-time codes of sign-ins started in the installed app (POST /api/auth/google/redirect, GET /api/auth/handoff):
+// 22-64 url-safe characters (the app makes 24 from 18 random bytes), kept 10 minutes in memory, given out once.
+const HANDOFF_ID = /^[A-Za-z0-9_-]{22,64}$/;
+const HANDOFF_MS = 10 * 60_000;
+const handoffs = new Map<string, { token: string; account: unknown; at: number }>();
+
 const routes: Record<string, (b: any) => Promise<unknown>> = {
   // Sign-in: Google (the ID token is checked with Google) or demo. Both return a session token.
   "/api/auth/google": async ({ credential }) => {
@@ -1718,9 +1724,33 @@ http
         const form = new URLSearchParams(raw);
         const cookie = /(?:^|;\s*)g_csrf_token=([^;]+)/.exec(req.headers.cookie || "")?.[1];
         if (cookie && cookie !== form.get("g_csrf_token")) throw new BadRequest("sign-in check failed, try again");
-        const out = (await routes["/api/auth/google"]({ credential: form.get("credential") ?? "" })) as { token: string; account: unknown };
+        const credential = form.get("credential") ?? "";
+        const out = (await routes["/api/auth/google"]({ credential })) as { token: string; account: unknown };
         const stored = JSON.stringify(JSON.stringify({ token: out.token, account: out.account })).replace(/</g, "\\u003c");
+        // Started in the installed app: the app put a one-time code in the token's nonce and collects this session with it
+        // (GET /api/auth/handoff), because this page opens in the browser, which keeps its own storage.
+        let nonce = "";
+        try {
+          nonce = String(JSON.parse(Buffer.from(credential.split(".")[1] ?? "", "base64url").toString("utf8")).nonce ?? "");
+        } catch {}
+        if (HANDOFF_ID.test(nonce)) {
+          for (const [k, h] of handoffs) if (Date.now() - h.at > HANDOFF_MS) handoffs.delete(k);
+          handoffs.set(nonce, { token: out.token, account: out.account, at: Date.now() });
+          return send(res, 200, `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Routes</title>
+<body style="margin:0;font:16px/1.5 -apple-system,'Segoe UI',Roboto,sans-serif;color:#123737;background:#f3fbf7;display:flex;min-height:100vh;align-items:center;justify-content:center;text-align:center;padding:24px;box-sizing:border-box">
+<div><h1 style="font:normal 28px/1.2 Georgia,serif;margin:0 0 12px">You're signed in</h1><p style="margin:0 0 20px">Close this page and go back to the Routes app: it signs you in by itself.</p>
+<p><a href="/comunidad/" style="color:#066756">Or continue here</a></p></div>
+<script>try{localStorage.setItem("caminos.auth",${stored})}catch(e){}</script></body></html>`, "text/html; charset=utf-8");
+        }
         return send(res, 200, `<!doctype html><meta charset="utf-8"><title>Routes</title><script>try{localStorage.setItem("caminos.auth",${stored})}catch(e){}location.replace("/comunidad/")</script>`, "text/html; charset=utf-8");
+      }
+      // The installed app collects a sign-in that finished in the browser, once, with its one-time code (see above).
+      if (req.method === "GET" && req.url!.startsWith("/api/auth/handoff?")) {
+        const n = new URL(req.url!, "http://local").searchParams.get("n") ?? "";
+        const h = HANDOFF_ID.test(n) ? handoffs.get(n) : undefined;
+        if (!h || Date.now() - h.at > HANDOFF_MS) return send(res, 200, { ready: false });
+        handoffs.delete(n);
+        return send(res, 200, { ready: true, token: h.token, account: h.account });
       }
       if (req.method === "GET" && req.url === "/api/config") return send(res, 200, { googleClientId, demo: demoAllowed() });
       if (req.method === "GET" && req.url === "/api/push/key") {
