@@ -8,7 +8,7 @@ import type { Db } from "../../pool/src/db";
 import {
   RequestRefused, ScheduleError, logEvent, meetingLink, mentorContact, mentorLink, recordNoShow, recordRequest, requestLink, scheduleRequest, seekerUpdates, stopLink, type MentorContact,
 } from "../../pool/src/index";
-import { sendMail } from "./mail";
+import { mailRedirect, sendMail } from "./mail";
 import type { IntroCard } from "./intro";
 import { introEmail, scheduleEmail, type Rendered } from "./mailText";
 
@@ -66,16 +66,17 @@ async function deliver(d: OutreachDeps, db: Db, tag: "intro" | "schedule", to: s
 
 async function sendIntro(d: OutreachDeps, db: Db, a: IntroRequest, requestId: string): Promise<void> {
   const c = await d.mentorContact(db, a.mentorId);
-  if (!c.email || c.optedOut) {
+  const demoTo = mailRedirect(); // demo: every mail goes to one team inbox (mail.ts), so a mentor without an address or from Nova still gets a copy there
+  if ((!c.email && !demoTo) || c.optedOut) {
     d.log("[mail] not sent (intro): no reachable address");
     return outcome(d, db, a.mentorId, requestId, "mail_skipped");
   }
-  if (c.novaSource) {
+  if (c.novaSource && !demoTo) {
     d.log(`[mail] not sent (intro): ${NOVA_LINE}`);
     return outcome(d, db, a.mentorId, requestId, "mail_skipped");
   }
   const r = introEmail({
-    mentorFirstName: c.firstName,
+    mentorFirstName: c.novaSource ? null : c.firstName, // a Nova person's name never leaves the database
     subject: a.subject,
     intro: a.intro,
     why: a.why,
@@ -89,7 +90,7 @@ async function sendIntro(d: OutreachDeps, db: Db, a: IntroRequest, requestId: st
     contactOrigin: c.contactOrigin,
     stopUrl: await d.stopLink(db, requestId),
   });
-  await deliver(d, db, "intro", [c.email], r, a.mentorId, requestId);
+  await deliver(d, db, "intro", [c.email || demoTo], r, a.mentorId, requestId);
 }
 
 /**
@@ -215,7 +216,8 @@ export async function approveSchedule(
     } catch (err) {
       d.log(`[mail] not delivered (schedule): ${codeOf(err)}`); // no mentor copy; the seeker's copy still goes, without a reply line
     }
-    const mentorEmail = c && c.email && !c.optedOut && !c.novaSource ? c.email : null;
+    const demoTo = mailRedirect();
+    const mentorEmail = c && !c.optedOut && (!c.novaSource || demoTo) ? c.email || demoTo || null : null;
     const seekerEmail = a.seekerContact?.email || null;
     const seekerName = a.seekerContact?.firstName || null;
     const attempt = async (who: "mentor" | "seeker", send: () => Promise<void>) => {
@@ -232,7 +234,7 @@ export async function approveSchedule(
     }
     if (mentorEmail) {
       await attempt("mentor", async () => {
-        const mail = scheduleEmail({ toFirstName: c!.firstName, otherFirstName: seekerName, whenIso: r.scheduledFor, meetingUrl, stopUrl: null, canReply: !!seekerEmail });
+        const mail = scheduleEmail({ toFirstName: c!.novaSource ? null : c!.firstName, otherFirstName: seekerName, whenIso: r.scheduledFor, meetingUrl, stopUrl: null, canReply: !!seekerEmail });
         await deliver(d, db, "schedule", [mentorEmail], mail, r.mentorId, r.requestId, seekerEmail ?? undefined);
       });
     }

@@ -398,6 +398,7 @@ function rtSignInBody() {
       <p class="rtLead">Your Routes personal assistant gets to know you, introduces you to people who started where you are, and then helps you make the same move: what to learn, who to talk to, what to do next.</p>
       ${google || demo || rt.note ? `<div class="rtEntryCard">
         ${google ? '<div id="routesGis"></div>' : ''}
+        ${google && rtAndroidApp() ? `<a class="link rtChromeSignIn" href="intent://${location.host}/comunidad/#Intent;scheme=https;package=com.android.chrome;end">Trouble signing in? Sign in in Chrome</a>` : ''}
         ${demo ? (google ? action('rDemo', 'Skip sign-in (demo)', '', 'link') : action('rDemo', 'Continue in demo mode', 'arrow-right')) : ''}
         ${rt.note ? `<p class="fine rtNote" role="status">${esc(rt.note)}</p>` : ''}
       </div>` : ''}
@@ -547,7 +548,11 @@ async function rtLoad() {
       google.accounts.id.initialize({
         client_id: rt.config.googleClientId,
         callback: (r) => rtSignIn('/api/auth/google', { credential: r.credential }),
+        // The installed app has no browser around it: Google's popup cannot hand the sign-in back (a blank
+        // accounts.google.com/gsi/transform page). The browser's own account sheet (FedCM) needs no popup.
+        ...(rtInstalled() ? { use_fedcm_for_prompt: true, use_fedcm_for_button: true } : {}),
       })
+      if (rtInstalled() && !rt.auth?.token) google.accounts.id.prompt()
       paintRoutes()
     }
     s.onerror = () => {
@@ -559,6 +564,24 @@ async function rtLoad() {
   }
   paintRoutes()
 }
+// Opened from the home-screen icon (display-mode standalone), not in a browser tab.
+const rtInstalled = () => window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone === true
+const rtAndroidApp = () => rtInstalled() && /android/i.test(navigator.userAgent)
+// On Android the installed app shares Chrome's storage: a sign-in finished in Chrome ("Sign in in Chrome") is picked up
+// here as soon as it is stored, or when the person comes back to the app.
+function rtAdoptStoredAuth() {
+  if (rt.auth?.token) return
+  let a = null
+  try {
+    a = JSON.parse(rtStore.get('caminos.auth'))
+  } catch {}
+  if (!a?.token || !a.account) return
+  rt.auth = a
+  rt.note = ''
+  rtEnter()
+}
+window.addEventListener('storage', (e) => e.key === 'caminos.auth' && rtAdoptStoredAuth())
+document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && rtAdoptStoredAuth())
 async function rtSignIn(url, data) {
   try {
     const r = await rtPost(url, data)
