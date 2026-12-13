@@ -48,18 +48,14 @@ function demoSteps() {
     { label: 'Ask the mentor for a chat', on: signedIn && !!demoMentor() && !rt.sentTo?.[demoMentor()], run: demoAsk },
     { label: 'Mentor says yes (simulated)', on: signedIn && !!id && !!rt.sentTo?.[id] && !r, run: demoYes },
     { label: 'Approve the time', on: signedIn && !!r && r.status === 'accepted' && !rt.sched?.[r.mentorId], run: () => rjApprove(r.mentorId) },
-    // After the call the demo continues in Javi's after-call guide (/comunidad/stage?solo), same tab; Back returns here.
-    { label: 'The chat took place ↗ after the call', on: signedIn && !!r && r.status === 'scheduled' && !rt.busy, run: () => { location.href = '/comunidad/stage?solo' } },
-    { label: 'Add a sample transcript', on: signedIn && !!r && r.status === 'met' && !r.meeting?.hasTranscript && !rt.analyses?.[r.mentorId] && !rt.busy, run: () => demoTranscript(r.mentorId) },
-    { label: rt.fb && !rt.fb.history.some((t) => t.role === 'seeker') ? 'Give feedback' : 'Finish the feedback', on: signedIn && !!rt.fb && !rt.fb.done && !rt.busy, run: demoFeedback },
-    { label: 'Share how it went with the mentor', on: signedIn && !!r && !!rt.analyses?.[r.mentorId] && !r.shared, run: () => rjAction('rjShare', r.mentorId) },
-    { label: 'Join the community', on: signedIn && !!r && !!rt.analyses?.[r.mentorId] && !rt.community, run: () => openSheet('rjJoin:' + r.mentorId) },
-    { label: 'Open the mentor’s room ↗', on: signedIn && !!r && ['accepted', 'scheduled', 'met'].includes(r.status), run: () => demoMentorRoom(r.mentorId) },
-    { label: 'Open my profile', on: signedIn && rt.phase !== 'signin', run: () => openSheet('rjProfile:me') },
+    // Everything after the call (private note, invitation, personalized community and mentor interview)
+    // runs in the personalized React community at /community/.
+    { label: 'The chat took place → Open community', on: signedIn && !!r && (r.status === 'scheduled' || r.status === 'met') && !rt.busy, run: () => demoOpenCommunity(r.mentorId) },
+    { label: 'Open mentor interview & community ↗', on: signedIn && !!r && ['accepted', 'scheduled', 'met'].includes(r.status), run: () => demoMentorCommunity(r.mentorId) },
   ]
 }
 
-// A fictional transcript for the demo: the call itself is skipped on stage. Matches the feedback line above.
+// A fictional transcript for the demo: the call itself is skipped on stage.
 const DEMO_TRANSCRIPT = `Mentor: So you're at Indra after Airbus and motorsport. What pulls you towards AI?
 Me: I miss people. I want to be close to clients, solving their problem with them.
 Mentor: That's the forward deployed job. I came from structural engineering too. Start with Python and the LLM APIs; that took me two months of evenings.
@@ -70,20 +66,36 @@ Mentor: It's your selling point. Clients in industry trust someone who has shipp
 Me: Would you look at my first workflow?
 Mentor: Yes, send it to me in a month and we'll talk again.`
 
-async function demoTranscript(mentorId) {
+// Marks the booked call as held, attaches the demo call transcript so Routes has full call context,
+// and opens the personalized post-call community at /community/ (same tab; Back returns here).
+async function demoOpenCommunity(mentorId) {
+  const r = rjReq(mentorId)
+  if (!r) return
+  rt.busy = true
+  demoPaint()
   try {
-    rjApply(await rtPost('/api/meeting/transcript', { mentorId, transcript: DEMO_TRANSCRIPT }), false)
-    notify('Sample transcript added')
+    if (r.status !== 'met') {
+      rjApply(await rtPost('/api/meeting/met', { mentorId }), false)
+    }
+    if (!r.meeting?.hasTranscript) {
+      rjApply(await rtPost('/api/meeting/transcript', { mentorId, transcript: DEMO_TRANSCRIPT }), false)
+    }
+    location.href = '/community/'
   } catch (e) {
-    notify('Could not add it: ' + e.message)
+    rt.busy = false
+    notify('Could not open community: ' + e.message)
   }
 }
 
-// Opens the mentor's room in a new tab (demo accounts: the server signs the link). The tab opens first, so the browser allows it.
-function demoMentorRoom(mentorId) {
+// Opens the mentor's personalized interview & community in a new tab (demo accounts: the server signs the link).
+function demoMentorCommunity(mentorId) {
   const tab = window.open('about:blank', '_blank')
   rtPost('/api/demo/mentor-room', { mentorId })
-    .then(({ url }) => { if (tab) tab.location = url; else location.assign(url) })
+    .then(({ communityUrl, url }) => {
+      const target = communityUrl || url
+      if (tab) tab.location = target
+      else location.assign(target)
+    })
     .catch((e) => { tab?.close(); notify('Could not open it: ' + e.message) })
 }
 
@@ -101,7 +113,13 @@ async function demoSay() {
   if (!t || rt.busy || rt.phase !== 'interview') return
   demo.line++
   rt.text = t
-  await rtSend()
+  const isLast = demo.line >= DEMO_LINES.length
+  if (isLast) rt.ending = true
+  try {
+    await rtSend()
+  } finally {
+    if (isLast) rt.ending = false
+  }
 }
 function demoAsk() {
   demo.mentorId = demoMentor()
@@ -124,12 +142,14 @@ function demoFeedback() {
 function demoPaint() {
   if (!demo.el) return
   const steps = demoSteps()
-  const screens = ['Routes', 'Home', 'Circles', 'Messages', 'Meetups', 'Saved']
-  const locked = typeof journeyLocked === 'function' && journeyLocked()
+  const signedIn = !!rt.auth?.account
   const html = `<h2>Demo controls</h2>
     <ol>${steps.map((s, i) => `<li><button data-demo="${i}" ${s.on ? '' : 'disabled'}>${esc(s.label)}</button></li>`).join('')}</ol>
-    <h3>Screens${locked ? ' <small>(open after joining a community)</small>' : ''}</h3>
-    <div class="demoTabs">${screens.map((n) => `<button data-demo-go="${n}" ${n === page ? 'aria-current="page"' : ''} ${locked && n !== 'Routes' ? 'disabled' : ''}>${n}</button>`).join('')}</div>
+    <h3>Screens</h3>
+    <div class="demoTabs">
+      <button data-demo-go="Routes" aria-current="page">Routes</button>
+      <button data-demo-url="/community/" ${signedIn ? '' : 'disabled'}>Community ↗</button>
+    </div>
     <p>${rt.auth ? (rt.auth.account?.demo ? 'Demo account' : 'Signed in with Google: “Mentor says yes” needs a demo account') : 'Not signed in'} · phase: ${esc(rt.phase || '')}</p>`
   if (html !== demo.html) demo.el.innerHTML = demo.html = html // repaint only on change, so a click is never lost
 }
@@ -143,6 +163,7 @@ function demoMount() {
   demo.el.addEventListener('click', (e) => {
     const b = e.target.closest('button')
     if (!b || b.disabled) return
+    if (b.dataset.demoUrl) { location.href = b.dataset.demoUrl; return }
     if (b.dataset.demoGo) return go(b.dataset.demoGo)
     const step = demoSteps()[+b.dataset.demo]
     if (step?.on) Promise.resolve(step.run()).finally(demoPaint)

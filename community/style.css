@@ -631,6 +631,7 @@ textarea {
 }
 #toast:not(:empty) {
   position: absolute;
+  z-index: 60;
   bottom: calc(78px + var(--safe));
   padding: 12px 17px;
   background: #10223e;

@@ -5,7 +5,7 @@
 @end
 @implementation Routes
 @end
-@interface RoutesScene : UIResponder <UIWindowSceneDelegate, WKNavigationDelegate>
+@interface RoutesScene : UIResponder <UIWindowSceneDelegate, WKNavigationDelegate, WKUIDelegate>
 @property(nonatomic,strong) UIWindow *window;
 @end
 @implementation RoutesScene
@@ -26,9 +26,20 @@
     ]];
     [self.window makeKeyAndVisible];
     web.navigationDelegate = self;
+    web.UIDelegate = self;
     BOOL preview = [NSProcessInfo.processInfo.arguments containsObject:@"--community"];
     NSURL *url = [NSURL URLWithString:preview ? @"http://127.0.0.1:5187/community/?worker&preview" : @"http://127.0.0.1:5187/community/?worker"];
     [web loadRequest:[NSURLRequest requestWithURL:url cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:5]];
+}
+// A resource opens outside the demo so returning keeps the chat in place.
+- (WKWebView *)webView:(WKWebView *)web createWebViewWithConfiguration:(WKWebViewConfiguration *)configuration
+    forNavigationAction:(WKNavigationAction *)action windowFeatures:(WKWindowFeatures *)features {
+    NSURL *url = action.request.URL;
+    if (!action.targetFrame && action.navigationType == WKNavigationTypeLinkActivated &&
+        [url.scheme.lowercaseString isEqualToString:@"https"]) {
+        [UIApplication.sharedApplication openURL:url options:@{} completionHandler:nil];
+    }
+    return nil;
 }
 - (void)webView:(WKWebView *)web didFailProvisionalNavigation:(WKNavigation *)nav withError:(NSError *)error {
     if (error.code == NSURLErrorCancelled || [error.userInfo[NSURLErrorFailingURLErrorKey] isFileURL]) return;

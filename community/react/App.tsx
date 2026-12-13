@@ -1,9 +1,14 @@
+import { watchDaily } from './daily'
+import { post } from './api'
 import { RoutesLogo } from './RoutesLogo'
 // The phone: one profile's view of the app. It renders the same structure as the classic
 // prototype (#app > main, nav, dialog, #toast) so the original stylesheets apply unchanged.
 import { Fragment, useEffect, useLayoutEffect, useRef, useSyncExternalStore, type MouseEvent, type ReactNode } from 'react'
 import { QuestionsMenu } from './Community'
 import { Routes } from './Routes'
+import { WhatsAppChatsList, WhatsAppThreadRouter } from './WhatsAppHub'
+import { RoadmapView } from './RoadmapView'
+import { MentorInvite, MentorNetworkHome, MentorPrivateSpace } from './MentorSpace'
 import { Invitation } from './Invitation'
 import '../style.css'
 import '../debrief.css'
@@ -14,6 +19,7 @@ import { pathHeader, privatePath } from './path'
 import { question, header, home, peoplePage, saved, view } from './circle'
 import { allMeetups, explorer, groupHome, groupPeople } from './groups'
 import { Chat, messageList } from './chat'
+import { useEarlyRecommendation } from './Exchange'
 
 const tabs = { Home: 'users', Routes: 'route', Messages: 'messages-square' }
 
@@ -73,6 +79,35 @@ function Sheet({ p }: { p: Phone }) {
 
 export function PhoneApp({ phone: p }: { phone: Phone }) {
   useSyncExternalStore(p.subscribe, p.snapshot)
+  useEffect(() => watchDaily(p), [p])
+  useEffect(() => {
+    const syncCallId = p.circle.directChat?.callId || p.circle.journal?.callId
+    if (!p.live || !p.circle.personalized || !syncCallId) return
+    let stopped = false
+    let inFlight = false
+    async function poll() {
+      if (stopped || inFlight || document.hidden || !syncCallId) return
+      inFlight = true
+      try {
+        const res = await post(p, '/api/community/sync', { callId: syncCallId, t: p.mentorToken }, 5000)
+        if (res.ok) {
+          const data = await res.json().catch(() => null)
+          if (data && !stopped) p.syncFromServer(data.messages, data.journal)
+        }
+      } catch { /* ignore transient poll errors */ } finally {
+        inFlight = false
+      }
+    }
+    const timer = window.setInterval(() => void poll(), 2200)
+    const onVis = () => { if (!document.hidden) void poll() }
+    document.addEventListener('visibilitychange', onVis)
+    return () => {
+      stopped = true
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', onVis)
+    }
+  }, [p])
+  useEarlyRecommendation(p)
   const main = useRef<HTMLElement>(null)
   useEffect(() => {
     if (main.current) main.current.scrollTop = 0
@@ -82,7 +117,7 @@ export function PhoneApp({ phone: p }: { phone: Phone }) {
     if (p.beforeInvitation && !p.sheetOpen) p.openSheet('callReflection')
   }, [p, p.selected, p.beforeInvitation, p.sheetOpen])
   const page = p.shown
-  const pages: Record<Exclude<Page, 'Chat' | 'Routes' | 'Q/A'>, () => ReactNode> = {
+  const pages: Record<Exclude<Page, 'Roadmap' | 'MentorHome' | 'Chat' | 'Routes' | 'Q/A'>, () => ReactNode> = {
     Path: () => privatePath(p),
     Home: () => (p.inMain() ? home(p) : groupHome(p, p.currentGroup())),
     People: () => (p.inMain() ? peoplePage(p) : groupPeople(p, p.currentGroup())),
@@ -91,28 +126,87 @@ export function PhoneApp({ phone: p }: { phone: Phone }) {
     Meetups: () => allMeetups(p),
     Saved: () => saved(p),
   }
-  const classes = [p.hasCircle() && 'joined', p.career && 'career', page === 'Path' && 'onPath', page === 'Chat' && 'chatting', page === 'Routes' && 'routing']
+  const hasWa = !!p.roadmap || p.isPersonalizedMentor
+  const isMentorApp = p.isPersonalizedMentor
+  const inWaThread = hasWa && page === 'Routes'
+  const classes = [
+    p.hasCircle() && 'joined',
+    p.career && 'career',
+    (hasWa || isMentorApp) && 'unifiedNav',
+    page === 'Path' && 'onPath',
+    page === 'Chat' && 'chatting',
+    page === 'Routes' && 'routing',
+  ]
   const unread = p.unreadCount()
-  const active = page === 'Chat' || page === 'Messages' ? 'Messages' : page === 'Routes' ? 'Routes' : 'Home'
+  const waChatsBadge = (p.routesUnread ? 1 : 0) + p.directUnread
+  const active =
+    page === 'Roadmap' ? 'Roadmap'
+    : page === 'MentorHome' ? 'MentorHome'
+    : page === 'Chat' || page === 'Messages' ? 'Messages'
+    : page === 'Routes' ? 'Routes'
+    : 'Home'
   return (
     <div id="app" className={classes.filter(Boolean).join(' ')}>
       <main id="screen" ref={main}>
         {p.beforeInvitation ? <div className="reflectionBackdrop"/> : page === 'Path' && !p.hasCircle() && !p.state.inviteLater
-          ? <Invitation p={p} />
+          ? (isMentorApp ? <MentorInvite p={p} /> : <Invitation p={p} />)
+          : page === 'Path' && !p.hasCircle() && p.state.inviteLater && isMentorApp
+          ? <MentorPrivateSpace p={p} />
+          : page === 'Roadmap' ? (p.roadmap ? <RoadmapView p={p} roadmap={p.roadmap} /> : null)
+          : page === 'MentorHome' ? <MentorNetworkHome p={p} />
           : page === 'Q/A' ? <QuestionsMenu key={p.scrolls} p={p}>{p.questions.map((_,i)=><Fragment key={i}>{question(p,i)}</Fragment>)}</QuestionsMenu>
-          : page === 'Routes' ? <Routes key={p.selected} p={p} />
+          : page === 'Routes' ? (hasWa ? <WhatsAppThreadRouter key={`${p.selected}:${p.activeChat}`} p={p} /> : <Routes key={p.selected} p={p} />)
+          : page === 'Messages' && hasWa ? <WhatsAppChatsList p={p} />
           : page === 'Chat'
           ? <Chat p={p} />
           : <>{page === 'Path' ? pathHeader(p) : header(p)}<section>{pages[page]()}</section></>}
       </main>
-      <nav aria-label="Community">
-        {page !== 'Path' && p.hasCircle() && Object.entries(tabs).map(([name, symbol]) => (
-          <button key={name} className={name === 'Routes' ? 'routesTab' : undefined} {...on(p, 'page:' + name)} aria-current={name === active ? 'page' : undefined}>
-            {name === 'Routes' ? <><RoutesLogo/><span className="routesLabel">Routes</span></> : <>{icon(symbol,22)}{name === 'Home' ? 'Community' : name}</>}
-            {name === 'Messages' && unread > 0 && <span className="counter">{unread}</span>}
-          </button>
-        ))}
-      </nav>
+      {hasWa && !isMentorApp ? (
+        !inWaThread && page !== 'Path' && p.hasCircle() && (
+          <nav aria-label="Routes navigation">
+            <button {...on(p, 'page:Roadmap')} aria-current={page === 'Roadmap' ? 'page' : undefined}>
+              {icon('route', 22)}Roadmap
+            </button>
+            <button {...on(p, 'page:Messages')} aria-current={page === 'Messages' ? 'page' : undefined}>
+              {icon('messages-square', 22)}Chats
+              {waChatsBadge > 0 && <span className="counter">{waChatsBadge}</span>}
+            </button>
+            <button {...on(p, 'page:Home')} aria-current={page === 'Home' || page === 'People' || page === 'Q/A' || page === 'Saved' ? 'page' : undefined}>
+              {icon('users', 22)}Community
+            </button>
+            <button {...on(p, 'profile')}>
+              {icon('user-round', 22)}You
+            </button>
+          </nav>
+        )
+      ) : isMentorApp ? (
+        !inWaThread && page !== 'Path' && p.hasCircle() && (
+          <nav aria-label="Mentor navigation">
+            <button {...on(p, 'page:MentorHome')} aria-current={page === 'MentorHome' ? 'page' : undefined}>
+              {icon('route', 22)}Network
+            </button>
+            <button {...on(p, 'page:Messages')} aria-current={page === 'Messages' ? 'page' : undefined}>
+              {icon('messages-square', 22)}Chats
+              {waChatsBadge > 0 && <span className="counter">{waChatsBadge}</span>}
+            </button>
+            <button {...on(p, 'page:Home')} aria-current={page === 'Home' || page === 'People' || page === 'Q/A' || page === 'Saved' ? 'page' : undefined}>
+              {icon('users', 22)}Community
+            </button>
+            <button {...on(p, 'profile')}>
+              {icon('user-round', 22)}You
+            </button>
+          </nav>
+        )
+      ) : (
+        <nav aria-label="Community">
+          {page !== 'Path' && p.hasCircle() && Object.entries(tabs).map(([name, symbol]) => (
+            <button key={name} className={name === 'Routes' ? 'routesTab' : undefined} {...on(p, 'page:' + name)} aria-current={name === active ? 'page' : undefined}>
+              {name === 'Routes' ? <><RoutesLogo/><span className="routesLabel">Routes</span></> : <>{icon(symbol,22)}{name === 'Home' ? 'Community' : name}</>}
+              {name === 'Messages' && unread > 0 && <span className="counter">{unread}</span>}
+            </button>
+          ))}
+        </nav>
+      )}
       <Sheet key={p.selected} p={p} />
       <div role="status" id="toast">{p.toast}</div>
     </div>

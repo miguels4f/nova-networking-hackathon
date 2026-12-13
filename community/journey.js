@@ -18,7 +18,7 @@ Object.assign(rt, {
   joinClosed: new Set(), // request ids whose "Did <Name> join your chat?" is closed for this session only (the pool says the chat happened)
 })
 
-const journeyLocked = () => routesAvailable && !rt.community
+const journeyLocked = () => routesAvailable
 
 /**
  * A pool call whose "Did <Name> join your chat?" is still open: the slot is over (status 'met'), the seeker has not answered and
@@ -54,14 +54,14 @@ function rjApply(v, announce = true) {
   if (announce)
     for (const r of v.requests) if (r.status === 'cancelled') rjShowMeeting(r.mentorId)
   // The real app knows when the call is over (the server marks it done 30 minutes after the booked time):
-  // the agent opens the conversation about it by itself. Demo accounts press "I had the chat" instead.
+  // show the meeting card so the seeker continues into their personalized community at /community/.
   if (announce && !rt.busy && !rt.fb && rt.phase !== 'interview') {
-    // A pool call asks "Did <Name> join your chat?" first (the notification does): no "ended" toast and no feedback chat until
-    // the seeker says Yes (rjJoinAnswer starts it), and never for a call they said the mentor missed (joinAnswer 'no').
+    // A pool call asks "Did <Name> join your chat?" first (the card and the notification do): no "ended" toast until the seeker
+    // says Yes (rjJoinAnswer shows the card, which then leads on to the community), never for a call the mentor missed.
     const ended = v.requests.find((r) => r.status === 'met' && !r.meeting?.analysis && r.joinAnswer !== 'no' && !rjJoinOpen(r) && before.get(r.mentorId) === 'scheduled')
     if (ended) {
       notify('Your chat with ' + ended.firstName + ' has ended')
-      rjStartFeedback(ended.mentorId, true)
+      rjShowMeeting(ended.mentorId)
     }
   }
   if (joinedNow) render()
@@ -160,7 +160,8 @@ async function rjJoinAnswer(requestId, joined) {
     rjShowMeeting(now.mentorId)
     paintRoutes()
   } else if (joined && now && now.joinAnswer === 'yes' && now.status === 'met' && !now.meeting?.analysis && (!takingBack || out.withdrawn) && !rt.busy && !rt.fb && rt.phase !== 'interview') {
-    rjStartFeedback(now.mentorId, true) // what the "ended" path does for a call that needs no question
+    rjShowMeeting(now.mentorId) // what the "ended" path does for a call that needs no question: the card leads on to the community
+    paintRoutes()
   }
   if (sheet.open && historyStack.at(-1) === 'updates') openSheet('updates', true)
 }
@@ -293,7 +294,7 @@ function rjItem(x) {
     return `<div class="rtBlock"><div class="panel rtCard">
       <div class="row">${rtInitials(r.firstName)}<span class="identity"><strong>Chat with ${esc(r.firstName)}</strong><small>Booked: ${esc(when)} · 30 minutes</small></span><span class="badge">${met ? (r.joinAnswer === 'no' && !r.meeting?.analysis ? 'Missed' : 'Done') : 'Booked'}</span></div>
       ${url && !met ? `<a class="secondary rtLink" href="${esc(url)}" target="_blank" rel="noopener">Join the call ${icon('arrow-up-right', 17)}</a>` : ''}
-      ${r.meeting?.analysis ? action('rjShow:' + r.mentorId, 'See what you learned', 'sparkles', 'secondary') : rt.fb?.mentorId === r.mentorId ? '' : met && r.joinAnswer === 'no' ? `<p class="fine">You told us ${esc(r.firstName)} did not join.</p>` : rjJoinOpen(r) ? `<p class="fine">Did ${esc(r.firstName)} join your chat?</p><div class="rtActions rtRow">${action('rjJoined:' + r.requestId, 'Yes', 'check')}${action('rjNotJoined:' + r.requestId, 'No', 'x', 'secondary')}</div>` : met ? action('rjMet:' + r.mentorId, 'Tell the agent how it went', 'message-circle-plus') : rt.auth?.account?.demo ? action('rjMet:' + r.mentorId, 'I had the chat', 'message-circle-plus') : '<p class="fine">When the call ends, I’ll ask you how it went.</p>'}
+      ${r.meeting?.analysis ? action('rjShow:' + r.mentorId, 'See what you learned', 'sparkles', 'secondary') : rt.fb?.mentorId === r.mentorId ? '' : met && r.joinAnswer === 'no' ? `<p class="fine">You told us ${esc(r.firstName)} did not join.</p>` : rjJoinOpen(r) ? `<p class="fine">Did ${esc(r.firstName)} join your chat?</p><div class="rtActions rtRow">${action('rjJoined:' + r.requestId, 'Yes', 'check')}${action('rjNotJoined:' + r.requestId, 'No', 'x', 'secondary')}</div>` : met ? action('rjOpenCommunity:' + r.mentorId, 'Continue to your community', 'arrow-right') : rt.auth?.account?.demo ? action('rjOpenCommunity:' + r.mentorId, 'I had the chat → Community', 'arrow-right') : '<p class="fine">When the call ends, your personalized community opens here.</p>'}
     </div></div>`
   }
   if (x.kind === 'analysis') return rjAnalysisCard(x.mentorId)
@@ -348,7 +349,7 @@ function rjAnalysisCard(mentorId) {
     ${a.nextSteps.length ? `<h3>Your next steps</h3><ul class="rtReasons">${a.nextSteps.map((s) => `<li>${esc(s)}</li>`).join('')}</ul>` : ''}
     ${a.secondChat ? `<div class="hint">${icon('calendar-days')} <span>A reason for a second chat: ${esc(a.secondChat)}</span></div>` : ''}
     ${rjShareBlock(r)}
-    ${rt.community ? action('page:Home', 'Go to your community', 'users', 'secondary') : action('rjJoin:' + mentorId, `Join the ${esc(a.targetRole)} community`, 'users')}
+    ${action('rjOpenCommunity:' + mentorId, 'Open your personalized community', 'users')}
   </div></div>`
 }
 // The mentor's reward is knowing it helped: the seeker chooses to show them the next steps and the advice they took
@@ -548,6 +549,23 @@ function rjSubmit(form, data) {
 }
 function rjAction(act, id) {
   switch (act) {
+    case 'rjOpenCommunity':
+      if (rt.busy) return true
+      rt.busy = true
+      ;(async () => {
+        try {
+          const r = rjReq(id)
+          if (r && r.status !== 'met') rjApply(await rtPost('/api/meeting/met', { mentorId: id }), false)
+          if (rt.auth?.account?.demo && typeof DEMO_TRANSCRIPT === 'string' && !r?.meeting?.hasTranscript) {
+            rjApply(await rtPost('/api/meeting/transcript', { mentorId: id, transcript: DEMO_TRANSCRIPT }), false)
+          }
+          location.href = '/community/'
+        } catch (e) {
+          rt.busy = false
+          notify('Could not open community: ' + e.message)
+        }
+      })()
+      return true
     case 'rjMet':
       if (!rt.busy) rjStartFeedback(id)
       return true

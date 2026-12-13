@@ -5,7 +5,7 @@
   width:40px;
   aspect-ratio:1068 / 560;
   overflow:hidden;
-  mix-blend-mode:multiply;
+  border-radius:0;
   pointer-events:none;
 }
 .routesLogo img {
@@ -18,7 +18,7 @@
 }
 #app nav {position:relative;z-index:1}
 /* Let the scrolling content show through on either side of the raised tab. */
-#app.joined:not(.onPath,.routing,.chatting) main {
+#app.joined:not(.onPath,.routing,.chatting,.unifiedNav) main {
   scroll-padding-bottom:40px;
   padding-bottom:36px;
 }

@@ -34,7 +34,7 @@ export function SharedQuestion({ p }: { p: Phone }) {
     </div>
     {!answers.length && <div className="questionActions">
       {preferAnswer && !p.state.joined && action(p, 'reply', 'Answer ' + count + ' people', 'message-circle-plus')}
-      {(p.career || !canAnswer) && <button aria-pressed={!!p.state.joined} className={preferAnswer && !p.state.joined ? 'link' : 'primary'} {...on(p, 'join')}>
+      {!p.isPersonalizedMentor && (p.career || !canAnswer) && <button aria-pressed={!!p.state.joined} className={preferAnswer && !p.state.joined ? 'link' : 'primary'} {...on(p, 'join')}>
         {p.state.joined ? 'Following this question' : 'I’m curious too'}{icon(p.state.joined ? 'check' : 'plus', 18)}
       </button>}
       {canAnswer && (!preferAnswer || p.state.joined) && action(p, 'reply', 'Share an answer', 'message-circle-plus', 'link')}
@@ -44,6 +44,20 @@ export function SharedQuestion({ p }: { p: Phone }) {
 }
 
 export function groupedQuestions(p: Phone): View {
+  if (p.circle.personalized) {
+    const askers = [3, 4, 6].map((id) => p.members[id]).filter(Boolean)
+    return ['One answer for everyone', <>
+      <p>These members in {p.circle.title} are all asking the same question.</p>
+      {askers.map((m) => <div key={m.id} className="networkRow">
+        {avatar(p, m.id, 35)}<span className="identity"><strong>{m.name}</strong><small>{m.role} · {m.topic}</small></span>
+      </div>)}
+      {(p.state.joined || p.otherAccount().joined) && <p>{Number(!!p.state.joined)+Number(!!p.otherAccount().joined)} more following privately</p>}
+      <div className="impactIntro"><small>Shared question</small><h3>{p.circle.question}</h3></div>
+      {!p.state.reply && !p.otherAccount().reply && (p.career || p.isMentor()) && action(p,'reply','Answer '+audience(p)+' people','send')}
+      {!p.isPersonalizedMentor && !p.state.reply && !p.otherAccount().reply && (p.career || !p.isMentor()) && action(p,'join',p.state.joined?'Unfollow':'I’m curious too','users','secondary')}
+      {(p.state.reply || p.otherAccount().reply) && action(p,'close','Back to the answer','arrow-right')}
+    </>]
+  }
   const versions = p.founders ? ['When did you quit your job?', 'How much traction was enough to leave?', 'When did you go full time?'] : p.career
     ? ['Which patient care skills belong on a research CV?', 'What should I keep from nursing on my CV?', 'How do I put hospital work on a clinical research CV?']
     : ['How can I rehearse a client interview?', 'Can I practice interviewing a client with a friend?', 'How do I simulate a client interview for an FDE role?']
@@ -55,17 +69,19 @@ export function groupedQuestions(p: Phone): View {
     {(p.state.joined || p.otherAccount().joined) && <p>{Number(!!p.state.joined)+Number(!!p.otherAccount().joined)} more following privately</p>}
     <div className="impactIntro"><small>Shared question</small><h3>{p.circle.question}</h3></div>
     {!p.state.reply && !p.otherAccount().reply && (p.career || p.isMentor()) && action(p,'reply','Answer '+audience(p)+' people','send')}
-    {!p.state.reply && !p.otherAccount().reply && (p.career || !p.isMentor()) && action(p,'join',p.state.joined?'Unfollow':'I’m curious too','users','secondary')}
+    {!p.isPersonalizedMentor && !p.state.reply && !p.otherAccount().reply && (p.career || !p.isMentor()) && action(p,'join',p.state.joined?'Unfollow':'I’m curious too','users','secondary')}
     {(p.state.reply || p.otherAccount().reply) && action(p,'close','Back to the answer','arrow-right')}
   </>]
 }
 
 export function answerSheet(p: Phone): View {
-  const example = p.founders ? (p.primaryMentor() ? p.members[0].story : 'I’m waiting for a second paying customer before deciding.') : p.career
-    ? !p.primaryMentor() && !p.state.arrival
-      ? 'I’m still exploring research. On my CV I replaced a list of ward duties with an example of checking records during handover.'
-      : 'I kept one handover example. I explained how I caught a missing detail, checked it and changed our checklist.'
-    : 'I asked a friend to play the client. I watched them use my app without explaining it. Their first mistake became my interview story.'
+  const example = p.circle.personalized
+    ? (p.primaryMentor() ? p.members[0].story : p.circle.sample)
+    : p.founders ? (p.primaryMentor() ? p.members[0].story : 'I’m waiting for a second paying customer before deciding.') : p.career
+      ? !p.primaryMentor() && !p.state.arrival
+        ? 'I’m still exploring research. On my CV I replaced a list of ward duties with an example of checking records during handover.'
+        : 'I kept one handover example. I explained how I caught a missing detail, checked it and changed our checklist.'
+      : 'I asked a friend to play the client. I watched them use my app without explaining it. Their first mistake became my interview story.'
   return ['Answer ' + audience(p) + ' people', <>
     <h2>{p.circle.question}</h2>
     <form id="advice">

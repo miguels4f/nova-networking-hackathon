@@ -93,7 +93,7 @@ const campusIdeas = [
   ['Applications','When should I apply for graduate roles?'],
   ['First month','What was the hardest part of your first deployment?'],
 ]
-export const questionIdeas = (p:Phone) => p.founders ? founderIdeas : p.career ? clinicalIdeas : campusIdeas
+export const questionIdeas = (p:Phone) => p.circle.personalized && p.circle.questionIdeas?.length ? p.circle.questionIdeas : p.circle.school ? campusIdeas : p.founders ? founderIdeas : p.career ? clinicalIdeas : campusIdeas
 
 function Ask({p,initial}:{p:Phone;initial:string}) {
   const [input,setInput]=useState(initial)
@@ -101,7 +101,7 @@ function Ask({p,initial}:{p:Phone;initial:string}) {
   const [checked,check]=useState<{route?:string; title?:string; ai:boolean}>()
   const choices=[{title:p.circle.question,route:'main'},...featured(p),...topics(p).map(t=>({title:t.title,route:'topic:'+t.id})),
     ...p.questions.map(([title],i)=>({title,route:'answer:'+i}))]
-  const online=/^https?:$/.test(location.protocol) && !p.paired
+  const online=p.live
   async function find() {
     if(!input.trim() || busy) return
     const titles=choices.map(c=>c.title).slice(0,20)
@@ -117,9 +117,9 @@ function Ask({p,initial}:{p:Phone;initial:string}) {
   }
   return <>
     <label>What would you like to know?<textarea name="question" maxLength={240} value={input} disabled={busy}
-      onChange={e=>{setInput(e.target.value);check(undefined)}} placeholder={p.founders?'When should I charge for a pilot?':p.career?'How do I put hospital work on my CV?':'How can I practice a client interview?'}/></label>
+      onChange={e=>{setInput(e.target.value);check(undefined)}} placeholder={p.circle.personalized ? p.circle.question : p.founders?'When should I charge for a pilot?':p.career?'How do I put hospital work on my CV?':'How can I practice a client interview?'}/></label>
     {!checked ? <>
-      <button className="link" onClick={()=>setInput(p.founders?'How did you get your first customers?':p.career?'How should I describe patient care on my CV?':'How can I practice a client interview?')}>Try a similar question</button>
+      <button className="link" onClick={()=>setInput(p.circle.personalized ? (p.circle.featuredQuestions?.[0] || p.circle.question) : p.founders?'How did you get your first customers?':p.career?'How should I describe patient care on my CV?':'How can I practice a client interview?')}>Try a similar question</button>
       <button className="primary" data-act="findQuestion" disabled={!input.trim()||busy} onClick={find}>{busy?'Checking…':'Find similar questions'} {icon('sparkles',18)}</button>
       <small className="center">{online?'Routes may use AI to compare your text with public questions.':'Local matching · No question has been posted.'}</small>
     </> : <>
@@ -139,7 +139,9 @@ function Ask({p,initial}:{p:Phone;initial:string}) {
         }}>{checked.route.startsWith('answer:')?'Read the answer':'Join this question'}</button>
       </div> : <p>No similar question found.</p>}
       <button className="secondary" data-act="postQuestion" onClick={()=>{
-        p.state.topics=[{title:input.trim(),owner:p.me,id:nextId(p)},...(p.state.topics??[])]
+        const q = input.trim()
+        p.state.topics=[{title:q,owner:p.me,id:nextId(p)},...(p.state.topics??[])]
+        p.onCommunityAction('asked', q)
         p.go('Q/A')
         save(p,'Question posted anonymously')
       }}>Post {checked.route?'separately':'anonymously'}</button>
@@ -164,7 +166,8 @@ export function toggleFollow(p:Phone,id:string) {
 }
 
 export function questionView(p:Phone,type:string,id:string):View|undefined {
-  if(type==='composeQuestion') return ['Ask the community',<Ask p={p} initial={id ? questionIdeas(p)[Number(id)]?.[1] ?? '' : ''}/>]
+  // 'composeQuestion:draft' opens the form on the wording the Routes agent proposed.
+  if(type==='composeQuestion') return ['Ask the community',<Ask p={p} initial={id==='draft' ? p.askDraft : id ? questionIdeas(p)[Number(id)]?.[1] ?? '' : ''}/>]
   if(type!=='topic' && type!=='featured')return
   const item=type==='featured' ? featured(p)[Number(id)] : undefined
   if(item) id=item.id
@@ -172,9 +175,9 @@ export function questionView(p:Phone,type:string,id:string):View|undefined {
   if(!topic)return ['Question',<p>This question is unavailable.</p>]
   const author=topic.owner===p.me
   const reply=p.accounts[author?p.otherId():p.me].answers?.[id]
-  return ['Community question',<>
+  return [p.isPersonalizedMentor ? 'Answer question' : 'Community question',<>
     <h2>{topic.title}</h2>
-    {item && <button className="secondary" aria-pressed={!!p.state.follows?.includes(id)} onClick={()=>{
+    {item && !p.isPersonalizedMentor && <button className="secondary" aria-pressed={!!p.state.follows?.includes(id)} onClick={()=>{
       toggleFollow(p,id)
     }}>{p.state.follows?.includes(id)?'Following this question':'I’m curious too'}</button>}
     {item && p.otherAccount().answers?.[id] && <><div className="row">{identity(p,p.otherId())}</div><p>{p.otherAccount().answers?.[id]}</p></>}
@@ -186,6 +189,7 @@ export function questionView(p:Phone,type:string,id:string):View|undefined {
       if(!answer)return
       const answers=p.state.answers??={}
       answers[id]=answer
+      p.onCommunityAction('answered', topic.title)
       save(p,'Answer shared')
     }}>
       <label>Your answer<textarea name="reply" required maxLength={500} defaultValue={reply??''}/></label>

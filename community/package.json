@@ -4,6 +4,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && node export.mjs",
+    "demo": "npm run build && ios/server.command",
     "test": "vitest run",
     "preview": "vite preview"
   },

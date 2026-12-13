@@ -3,7 +3,10 @@
 import original from '../circles'
 import { configureFounders, expandDirectory } from './founders'
 
-export const foundersDemo = typeof document === 'undefined' || document.documentElement.hasAttribute('data-founders') || new URLSearchParams(location.search).has('founders')
+// The person changing career wants to found a company (<html data-founders>, the default build).
+// ?clinical swaps in the other career change this app has: an ICU nurse moving into clinical research.
+const flags = typeof document === 'undefined' ? undefined : new URLSearchParams(location.search)
+export const foundersDemo = !flags || flags.has('founders') || (document.documentElement.hasAttribute('data-founders') && !flags.has('clinical'))
 const scenarios = structuredClone(original)
 
 export type Member = {
@@ -17,8 +20,71 @@ export type Member = {
   school?: string
   currentRole?: string
   directory?: boolean
+  initialsAvatar?: boolean
+  picture?: string
 }
+export type RoadmapResource = {
+  title: string
+  url: string
+  source: string
+  why: string
+  kind: 'article' | 'course'
+}
+
+export type ProfileRewrite = {
+  headlineBefore: string
+  headlineAfter: string
+  bulletBefore: string
+  bulletAfter: string
+  why: string
+}
+
+export type RoadmapNode = {
+  id: 'build' | 'learn' | 'profile' | 'community'
+  kind: 'build' | 'learn' | 'profile' | 'community'
+  label: string
+  phase: string
+  title: string
+  summary: string
+  whyFromCall: string
+  microSteps: string[]
+  resource?: RoadmapResource
+  profileRewrite?: ProfileRewrite
+  communityPeerId?: number
+}
+
+export type ProactiveDrop = {
+  id: string
+  skill: 'briefing' | 'radar' | 'course' | 'profile' | 'community'
+  skillLabel: string
+  time: string
+  text: string
+  resource?: RoadmapResource
+  profileRewrite?: ProfileRewrite
+  action?: { label: string; link: string }
+}
+
+export type CareerRoadmap = {
+  callId?: string
+  originLabel: string
+  originSub: string
+  callLabel: string
+  destinationLabel: string
+  headline: string
+  mentorDraft?: string
+  mentorJoined?: boolean
+  mentorInviteUrl?: string
+  nodes: RoadmapNode[]
+  proactiveDrops: ProactiveDrop[]
+  source: 'claude_web' | 'claude' | 'profile'
+}
+
+export type JournalEntry = { id: string; title: string; note: string; at: number }
+export type DirectMessage = { id: string; from: 'seeker' | 'mentor'; text: string; at: number }
+
 export type Circle = {
+  journal?: { callId: string; entries: JournalEntry[] }
+  directChat?: { callId: string; messages: DirectMessage[] }
   title: string
   goal: string
   job: string
@@ -45,6 +111,25 @@ export type Circle = {
   outcomes: string[]
   follow: string
   sample: string
+  // Populated when dynamically generated from a real Routes interview, call, feedback or mentor interview.
+  personalized?: boolean
+  roleMode?: 'seeker' | 'mentor'
+  headline?: string
+  inviteReason?: string
+  callSummary?: string
+  featuredQuestions?: string[]
+  questionIdeas?: [string, string][]
+  routesSuggestions?: { question: string; text: string; link: string; label: string }[]
+  practiceCopy?: string
+  landedLabel?: string
+  mentorHighlights?: {
+    path: string
+    turningPoints: string[]
+    helpsWith: string[]
+    adviceStyle: string
+    aboutTheChat: string
+    seekerReady: string
+  }
 }
 export type Group = {
   id: string
