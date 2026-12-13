@@ -119,9 +119,9 @@
         const st = document.createElement('style')
         st.id = 'rtPushStyle'
         st.textContent =
-          '#rtPushBar{position:fixed;z-index:30;left:0;right:0;margin:0 auto;width:min(456px,calc(100vw - 24px));bottom:calc(84px + env(safe-area-inset-bottom,0px));display:flex;align-items:center;gap:10px;padding:10px 10px 10px 16px;background:#fff;color:var(--ink,#192a6b);border:1px solid var(--line,#e6eaf1);border-radius:26px;box-shadow:0 8px 28px #132a5026;font:14px/1.3 -apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;letter-spacing:-0.01em}' +
+          '#rtPushBar{position:fixed;z-index:30;left:0;right:0;margin:0 auto;width:min(456px,calc(100vw - 24px));bottom:calc(84px + env(safe-area-inset-bottom,0px));display:flex;align-items:center;gap:10px;padding:10px 10px 10px 16px;background:#fff;color:var(--ink,#123737);border:1px solid var(--line,#d3e2da);border-radius:26px;box-shadow:0 8px 28px #12373726;font:14px/1.3 -apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;letter-spacing:-0.01em}' +
           '#rtPushBar span{flex:1}#rtPushBar button{font:inherit;cursor:pointer;border:0;border-radius:20px;min-height:36px;padding:0 14px;touch-action:manipulation}' +
-          '#rtPushBar .go{background:var(--blue,#003594);color:#fff;font-weight:600}#rtPushBar .no{background:none;color:var(--grey,#53565a);padding:0 8px}'
+          '#rtPushBar .go{background:var(--blue,#005e52);color:#fff;font-weight:600}#rtPushBar .no{background:none;color:var(--grey,#475e5b);padding:0 8px}'
         document.head.appendChild(st)
       }
       bar = document.createElement('div')
