@@ -8,21 +8,21 @@ function rtShuffle(routes, opts = {}) {
   const T = {
     en: {
       title: ['Finding people who took ', 'your route'],
-      lines: ['Searching Nova career paths…', 'Searching alumni from your university…', 'Checking where they work today…', 'Comparing bridge jobs…', 'Counting the years it took them…'],
+      lines: ['Searching real career paths…', 'Searching alumni from your university…', 'Checking where they work today…', 'Comparing bridge jobs…', 'Counting the years it took them…'],
       years: (n) => (n < 1 ? 'Got there in under a year' : `Got there in ${Math.round(n)} year${Math.round(n) === 1 ? '' : 's'}`),
       direct: 'Straight there',
       via: 'Via ',
     },
     es: {
       title: ['Buscando a quién hizo ', 'tu camino'],
-      lines: ['Buscando entre trayectorias de Nova…', 'Buscando entre alumni de tu universidad…', 'Mirando en qué empresas están hoy…', 'Comparando los puestos puente…', 'Contando los años que tardaron en llegar…'],
+      lines: ['Buscando entre trayectorias reales…', 'Buscando entre alumni de tu universidad…', 'Mirando en qué empresas están hoy…', 'Comparando los puestos puente…', 'Contando los años que tardaron en llegar…'],
       years: (n) => (n < 1 ? 'Llegó en menos de un año' : `Llegó en ${Math.round(n)} año${Math.round(n) === 1 ? '' : 's'}`),
       direct: 'Salto directo',
       via: 'Pasó por ',
     },
   }[opts.lang || 'en']
   const assets = opts.assets ?? 'assets/'
-  // Which card line each line of text is about: job (Nova, alumni), company, bridge, years.
+  // Which card line each line of text is about: job (career paths, alumni), company, bridge, years.
   const LINE_KEY = [0, 0, 1, 2, 3]
   const rm = matchMedia('(prefers-reduced-motion: reduce)').matches
 

@@ -647,8 +647,22 @@ async function rtShowRoutes() {
     return rtUpdate(wait, 'I couldn’t look for your routes right now (' + e.message + '). Write anything and I’ll try again.')
   }
   rt.routesFailed = false
-  await rtEnglish(its.flatMap((it) => [it.bridge?.title, ...(it.currentTitles || []), ...(it.companyKinds || []), ...(it.paths || []).flatMap((p) => [...p.steps, p.companyKind])]))
   rt.routes.push(...its)
+  // The search animation plays once, here, before the tree: while it plays, everything the tree will open is fetched
+  // (the people on every route, ranked, and their texts in English), so a tap on a sector opens its branch at once.
+  // Never shorter than 2.5 s (it should read as a search, not a flicker) nor longer than 20 s: past that the tree
+  // shows and whatever is still on its way arrives behind it.
+  if (its.length) {
+    const people = its.map((it) => rtMentorsFor(it)) // started now: they take the longest
+    people.forEach((p) => p.catch(() => {}))
+    // The animation's own cards show these titles: in English before it starts.
+    await rtEnglish(its.flatMap((it) => [it.bridge?.title, ...(it.currentTitles || []), ...(it.companyKinds || []), ...(it.paths || []).flatMap((p) => [...p.steps, p.companyKind])]))
+    const stopShuffle = typeof rtShuffle === 'function' ? rtShuffle(its, { lang: 'en' }) : () => {}
+    const pause = (ms) => new Promise((ok) => setTimeout(ok, ms))
+    const ready = Promise.all(people.map((p) => p.then((ms) => rtEnglish(ms.flatMap((m) => [m.now, ...m.path, ...m.reasons.map((q) => q.text)]))).catch(() => {})))
+    await Promise.all([pause(2500), Promise.race([ready, pause(20000)])])
+    stopShuffle()
+  }
   rtUpdate(
     wait,
     its.length
@@ -656,9 +670,9 @@ async function rtShowRoutes() {
       : 'I haven’t found anyone who left from where you are yet. Tell me more, or ask me anything.',
   )
   if (its.length) rtSay('agent', '', { kind: 'routes', its })
-  if (its.length) rtMentorsFor(its[0]).catch(() => {}) // ranking takes ~15 s: start the top route's while the person reads
 }
-// One mentor search per route (Claude ranks them, which is slow): started early, reused on tap, retried after a failure.
+// One mentor search per route (Claude ranks them, which takes 7 to 10 s): all started during the one search animation
+// before the tree, reused on tap, retried after a failure.
 function rtMentorsFor(it) {
   rt.mentorSearch ||= new Map()
   if (!rt.mentorSearch.has(it)) {
@@ -674,19 +688,17 @@ async function rtShowMentors(it) {
   for (let i = rt.log.length - 1; i >= 0; i--) if (rt.log[i].branch) rt.log.splice(i, 1)
   rtSay('seeker', `I’m interested in ${rtEn(it.destination)}. Who can I talk to?`, { branch: true })
   rt.busy = true
-  const wait = rtSay('agent', 'Looking for who can tell you best…', { typing: true, branch: true })
+  const wait = rtSay('agent', 'Opening that branch…', { typing: true, branch: true })
   let ms
-  // Full-screen search animation (shuffle.js) until the answer, success or error.
-  const stopShuffle = typeof rtShuffle === 'function' ? rtShuffle([it, ...rt.routes.filter((r) => r !== it)], { lang: 'en' }) : () => {}
+  // No animation here: the search already played once before the tree, and this route's people came with it. Only
+  // if they are still on their way (a slow answer, a retry) does this line show for a moment.
   try {
     ms = await rtMentorsFor(it)
-    await rtEnglish(ms.flatMap((m) => [m.now, ...m.path, ...m.reasons.map((r) => r.text)])) // while the search animation still plays
+    await rtEnglish(ms.flatMap((m) => [m.now, ...m.path, ...m.reasons.map((r) => r.text)]))
   } catch (e) {
-    stopShuffle()
     rt.busy = false
-    return rtUpdate(wait, 'I couldn’t look for mentors right now (' + e.message + '). Tap the route again.')
+    return rtUpdate(wait, 'I couldn’t open that branch right now (' + e.message + '). Tap it again.')
   }
-  stopShuffle()
   rt.busy = false
   for (const m of ms) rt.mentors[m.id] = { m, dest: it }
   rtUpdate(wait, ms.length ? `To get to ${rtEn(it.destination)}, these profiles took a route like the one you’re after. Open one:` : `Nobody is available to talk about ${rtEn(it.destination)} right now.`)
