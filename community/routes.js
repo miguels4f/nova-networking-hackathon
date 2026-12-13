@@ -304,16 +304,23 @@ function rtIntroLeaf(x, m, i) {
 // (their job, their city, where they want to go); they add the rest themselves.
 function rtIntroFallback(d) {
   // Without Claude's version (selfIntro in caminos/src/claude.ts), the same four lines Javi chose: the shared move, where the
-  // writer starts and is based, what pulls them, and the same call to action.
+  // writer starts and is based, what pulls them, and the same call to action. Without Claude the interview keeps whole answers
+  // in its fields ("I'm Miguel, an industrial engineer at Indra in Madrid."): only short, plain values go into a line.
   const p = rt.intake || {}
   const s = d.seeker || {}
-  const role = String(p.currentRole || '').trim()
-  const goal = rtEn(s.destination || '')
-  const why = String(p.motivation || p.likes || '').trim().replace(/[.!?]+$/, '')
+  const plain = (v, max) => {
+    const t = String(v || '').trim().replace(/[.!?\s]+$/, '')
+    return t && t.length <= max && !/[.!?;]/.test(t) && !/^(i|i'm|i am|my|we)\b/i.test(t) ? t : ''
+  }
+  const role = plain(p.currentRole, 45)
+  const city = plain(p.city, 30)
+  const goal = rtEn(s.destination || '').trim()
+  const why = String(p.motivation || '').trim().replace(/[.!?\s]+$/, '')
+  const move = role && goal ? ` From ${role} to ${goal}.` : goal ? ` I'm heading for ${goal}.` : ''
   return [
     'You made the move I want to make.',
-    `I'm trying to make the same move!${role || goal ? ` From ${role || 'where I am'} to ${goal || 'something new'}.` : ''}${p.city ? ` Based in ${p.city}.` : ''}`,
-    why ? `${why.charAt(0).toUpperCase() + why.slice(1)}.` : '', // their own words from the interview
+    `I'm trying to make the same move!${move}${city ? ` Based in ${city}.` : ''}`,
+    why && why.length <= 200 ? `${why.charAt(0).toUpperCase() + why.slice(1)}.` : '', // their own words from the interview
     'Would love to chat and hear your advice!',
   ].filter(Boolean).join('\n\n')
 }

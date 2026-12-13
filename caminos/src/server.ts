@@ -1828,6 +1828,7 @@ http
         return send(res, 200, fs.readFileSync(communityReact, "utf8"), "text/html; charset=utf-8");
       }
       if (req.method === "GET" && req.url === "/comunidad") { res.writeHead(301, { location: "/comunidad/" }); return res.end(); }
+      if (req.method === "GET" && req.url === "/favicon.ico") { res.writeHead(302, { location: "/comunidad/assets/icon-green-192.png" }); return res.end(); }
       // The QR on the slides points here: how to add Routes to the home screen on iPhone and Android (community/install.html).
       if (req.method === "GET" && (req.url === "/install" || req.url === "/install/" || req.url?.startsWith("/install?"))) { res.writeHead(302, { location: "/comunidad/install.html" }); return res.end(); }
       if (req.method === "GET" && req.url!.startsWith("/comunidad/")) {

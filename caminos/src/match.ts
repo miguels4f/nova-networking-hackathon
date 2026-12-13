@@ -79,7 +79,7 @@ export function scoreMentor(seeker: Seeker, m: Mentor, opts: MatchOptions): Matc
   const y = years(story.monthsSinceArrival);
   if (story.monthsSinceArrival >= 12 && story.monthsSinceArrival <= 36) {
     score += 2;
-    reasons.push({ text: `They arrived ${y} years ago: they still remember the jump`, field: `${at(story.arrival)}.from`, value: story.arrival.from });
+    reasons.push({ text: `They arrived ${y} ${y === 1 ? "year" : "years"} ago: they still remember the jump`, field: `${at(story.arrival)}.from`, value: story.arrival.from });
   } else if (story.monthsSinceArrival < 12) {
     score += 1;
     reasons.push({ text: `They have just arrived (since ${story.arrival.from})`, field: `${at(story.arrival)}.from`, value: story.arrival.from });
