@@ -68,7 +68,7 @@ import {
 } from "../../pool/src/index";
 import { buildDraft, draftSigParts, validateIntroRequest, type Draft, type DraftDeps } from "./draft";
 import { BadRequest, codeOf, loggable } from "./errors";
-import { analyzeMeeting, askCommunity, askGuide, draftIntroWhy, matchCommunityQuestion, recommendMember, extractProfile, feedbackTurn, interviewTurn, writePrep, mentorCard, mentorRoomTurn } from "./claude";
+import { analyzeMeeting, askCommunity, askGuide, draftIntroWhy, englishOf, matchCommunityQuestion, recommendMember, extractProfile, feedbackTurn, interviewTurn, writePrep, mentorCard, mentorRoomTurn } from "./claude";
 import { prepPayload, templatePrep } from "./prep";
 import { inDemo, recording, replayStats } from "./replay";
 import { checkDraft, contactOf, demoAccount, issueSession, mentorToken, readMentorToken, readSession, sameContact, signDraft, verifyGoogleToken } from "./auth";
@@ -178,7 +178,7 @@ const JOURNEY_ROUTES = [
 ];
 const MEETING_ROUTES = ["/api/meetings", "/api/meetings/prep", "/api/meetings/feedback"];
 const SEEKER_ROUTES = [
-  "/api/seeker", "/api/turn", "/api/voice/start", "/api/voice/turns", "/api/draft", "/api/request", "/api/updates", "/api/schedule", "/api/no-show", "/api/notifications/read", "/api/demo/accept", "/api/demo/mentor-room", ...JOURNEY_ROUTES, "/api/community/recommend",
+  "/api/english", "/api/seeker", "/api/turn", "/api/voice/start", "/api/voice/turns", "/api/draft", "/api/request", "/api/updates", "/api/schedule", "/api/no-show", "/api/notifications/read", "/api/demo/accept", "/api/demo/mentor-room", ...JOURNEY_ROUTES, "/api/community/recommend",
   ...MEETING_ROUTES,
 ];
 const turnsOk = (h: unknown, max: number) =>
@@ -209,6 +209,10 @@ function check(b: any, path: string) {
   if (path.startsWith("/api/auth/") || path.startsWith("/api/mentor/")) return; // those modules check their own input
   if (SEEKER_ROUTES.includes(path) && !validId(b?.seekerId)) throw new BadRequest("seekerId is required");
   if (path === "/api/seeker" || path === "/api/voice/start" || path === "/api/updates") return;
+  if (path === "/api/english") {
+    if (!Array.isArray(b.texts) || b.texts.length > 200 || !b.texts.every((t: unknown) => typeof t === "string" && t.length <= 300)) throw new BadRequest("texts: up to 200 strings of up to 300 characters");
+    return;
+  }
   if (path === "/api/tts") {
     if (typeof b.text !== "string" || !b.text.trim() || b.text.length > MAX_TEXT) throw new BadRequest(`text (1-${MAX_TEXT} chars) is required`);
     return;
@@ -609,6 +613,14 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
       answer: known ?? "Right now I can only explain the jobs and acronyms that appear in the routes (BDR, SDR, Account executive, Product owner, KYC...). Try tapping one.",
       mode: "glossary",
     };
+  },
+
+  // English for the Spanish the profiles carry (titles, kinds of company, reasons), for the screen only. {} without
+  // Claude or on any failure: the page then shows the text as it is.
+  "/api/english": async ({ texts }: { texts: string[] }) => {
+    if (!hasKey) return { map: {} };
+    try { return { map: await englishOf(texts) }; }
+    catch (err) { console.warn(`[caminos] english failed: ${codeOf(err)}`); return { map: {} }; }
   },
 
   "/api/caminos": async ({ intake }: { intake: Intake }) => {

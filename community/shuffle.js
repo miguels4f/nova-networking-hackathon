@@ -62,6 +62,7 @@ function rtShuffle(routes, opts = {}) {
   const paths = (routes || []).flatMap((r) => r.paths || []).filter((p) => p.steps && p.steps.length)
   const phone = innerWidth < 600
   const want = phone ? 14 : 22
+  const en = (t) => (typeof rtEn === 'function' ? rtEn(t) : t) // routes.js: the profiles' Spanish in English, when it has it
   const cards = []
   for (let i = 0; paths.length && i < want; i++) {
     const p = paths[i % paths.length]
@@ -69,9 +70,9 @@ function rtShuffle(routes, opts = {}) {
     const c = el('div', 'ssh-card')
     c.dataset.p = i % paths.length // the person: never twice in the middle at once
     c.append(
-      el('b', null, s[s.length - 1]),
-      el('b', null, p.companyKind || '—'),
-      el('b', null, s.length > 2 ? T.via + s[s.length - 2] : T.direct),
+      el('b', null, en(s[s.length - 1])),
+      el('b', null, en(p.companyKind) || '—'),
+      el('b', null, s.length > 2 ? T.via + en(s[s.length - 2]) : T.direct),
       el('b', null, T.years(p.yearsToMove)),
       el('i'),
     )

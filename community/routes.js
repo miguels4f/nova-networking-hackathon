@@ -211,7 +211,30 @@ const rtYears = (y) => (y < 1 ? 'less than a year' : y + (y === 1 ? ' year' : ' 
 function rtTerm(title) {
   let i = rt.terms.indexOf(title)
   if (i < 0) i = rt.terms.push(title) - 1
-  return `<button type="button" class="rtStep" data-act="rTerm:${i}">${esc(title)}</button>`
+  return `<button type="button" class="rtStep" data-act="rTerm:${i}">${esc(rtEn(title))}</button>`
+}
+
+// English on screen. The profiles (the kit, the pool) are in Spanish: the sector groups are a fixed list, kept
+// here; job titles, kinds of company and reasons are put into English by the server once (/api/english) and
+// remembered. For the screen only: what goes back to the server (a destination, a mentor) keeps its own words.
+const RT_SECTORS = {
+  'Construcción e inmobiliaria': 'Construction and real estate', 'Derecho y consultoría': 'Law and consulting',
+  'Cultura, medios y diseño': 'Culture, media and design', 'Hostelería, turismo y ocio': 'Hospitality, tourism and leisure',
+  'Tecnología': 'Technology', 'Retail y moda': 'Retail and fashion', 'Finanzas y seguros': 'Finance and insurance',
+  'Salud': 'Healthcare', 'Sector público y tercer sector': 'Public and non-profit sector', 'Agroalimentación': 'Food and agriculture',
+  'Logística': 'Logistics', 'Marketing y RR. HH.': 'Marketing and HR', 'Educación': 'Education',
+  'Ciencia e investigación': 'Science and research', 'Industria y energía': 'Industry and energy',
+}
+const rtEn = (s) => (rt.en && rt.en[s]) || RT_SECTORS[s] || s
+async function rtEnglish(texts) {
+  rt.en ||= {}
+  const todo = [...new Set(texts.filter((t) => typeof t === 'string' && t.trim() && !(t in rt.en) && !(t in RT_SECTORS)))]
+  if (!todo.length) return
+  try {
+    // Never holds the screen for long: past 8 s the text shows as it is and the answer still lands for the next paint.
+    const asked = rtPost('/api/english', { texts: todo.slice(0, 200) }).then((r) => Object.assign(rt.en, r.map || {}))
+    await Promise.race([asked, new Promise((ok) => setTimeout(ok, 8000))])
+  } catch {}
 }
 
 // The routes as a tree, not a pile of cards: the person's node on top, a trunk, and one branch per place people like
@@ -241,7 +264,7 @@ function rtTreeBlock(x) {
     ${its
       .map(
         (it, i) => `<button type="button" class="rtPick rtNode ${i % 2 ? 'r' : 'l'} ${it === picked ? 'on' : ''}" style="top:${ys[i] - 24}px;--d:${(0.55 + i * 0.14).toFixed(2)}s" data-act="rTree:${rt.routes.indexOf(it)}" aria-pressed="${it === picked}">
-        <b>${esc(it.destination)}</b><small>${it.count} ${it.count === 1 ? 'person' : 'people'}</small>
+        <b>${esc(rtEn(it.destination))}</b><small>${it.count} ${it.count === 1 ? 'person' : 'people'}</small>
       </button>`,
       )
       .join('')}
@@ -252,7 +275,7 @@ function rtTreeBlock(x) {
 function rtTreeMore(it) {
   const names = (it.paths || []).map((p) => p.firstName).filter(Boolean).slice(0, 3)
   return `<div class="rtTreeMore">
-    <p><b>${it.count} of ${it.base}</b> people who started where you are got to <b>${esc(it.destination)}</b>${names.length ? `: ${esc(names.join(', '))}${it.count > names.length ? '…' : ''}` : ''}.${it.fit?.why?.length ? ` <span class="rtFit">${icon('sparkles', 15)} ${esc(it.fit.why[0])}</span>` : ''}</p>
+    <p><b>${it.count} of ${it.base}</b> people who started where you are got to <b>${esc(rtEn(it.destination))}</b>${names.length ? `: ${esc(names.join(', '))}${it.count > names.length ? '…' : ''}` : ''}.${it.fit?.why?.length ? ` <span class="rtFit">${icon('sparkles', 15)} ${esc(it.fit.why[0])}</span>` : ''}</p>
     ${action('rRoute:' + rt.routes.indexOf(it), 'Who can I talk to?', 'users')}
   </div>`
 }
@@ -260,9 +283,9 @@ function rtMentorsBlock(ms) {
   return ms
     .map(
       (m) => `<div class="panel rtCard">
-      <div class="row">${rtInitials(m.firstName)}<span class="identity"><strong>${esc(m.firstName)}</strong><small>Got there ${rtYears(m.yearsSinceArrival)} ago${m.now ? ' · ' + esc(m.now) : ''}</small></span></div>
+      <div class="row">${rtInitials(m.firstName)}<span class="identity"><strong>${esc(m.firstName)}</strong><small>Got there ${rtYears(m.yearsSinceArrival)} ago${m.now ? ' · ' + esc(rtEn(m.now)) : ''}</small></span></div>
       <span class="rtRoute">${m.path.filter((t, i) => t !== m.path[i - 1]).map(rtTerm).join(icon('arrow-right', 14))}</span>
-      <ul class="rtReasons">${m.reasons.map((r) => `<li title="From the profile: ${esc(r.field)}">${esc(r.text)}</li>`).join('')}</ul>
+      <ul class="rtReasons">${m.reasons.map((r) => `<li title="From the profile: ${esc(r.field)}">${esc(rtEn(r.text))}</li>`).join('')}</ul>
       ${rt.requests.some((x) => x.mentorId === m.id) ? action('rSaved:' + m.id, 'View my request', 'check', 'secondary') : rt.sentTo[m.id] ? `<button class="secondary" disabled>Request sent${icon('check', 17)}</button>` : action('routesAsk:' + m.id, 'Ask for a chat', 'message-circle-plus')}
     </div>`,
     )
@@ -554,6 +577,7 @@ async function rtShowRoutes() {
     return rtUpdate(wait, 'I couldn’t look for your routes right now (' + e.message + '). Write anything and I’ll try again.')
   }
   rt.routesFailed = false
+  await rtEnglish(its.flatMap((it) => [it.bridge?.title, ...(it.currentTitles || []), ...(it.companyKinds || []), ...(it.paths || []).flatMap((p) => [...p.steps, p.companyKind])]))
   rt.routes.push(...its)
   rtUpdate(
     wait,
@@ -575,7 +599,7 @@ function rtMentorsFor(it) {
   return rt.mentorSearch.get(it)
 }
 async function rtShowMentors(it) {
-  rtSay('seeker', `I’m interested in ${it.destination}. Who can I talk to?`)
+  rtSay('seeker', `I’m interested in ${rtEn(it.destination)}. Who can I talk to?`)
   rt.busy = true
   const wait = rtSay('agent', 'Looking for who can tell you best…', { typing: true })
   let ms
@@ -583,6 +607,7 @@ async function rtShowMentors(it) {
   const stopShuffle = typeof rtShuffle === 'function' ? rtShuffle([it, ...rt.routes.filter((r) => r !== it)], { lang: 'en' }) : () => {}
   try {
     ms = await rtMentorsFor(it)
+    await rtEnglish(ms.flatMap((m) => [m.now, ...m.path, ...m.reasons.map((r) => r.text)])) // while the search animation still plays
   } catch (e) {
     stopShuffle()
     rt.busy = false
@@ -591,7 +616,7 @@ async function rtShowMentors(it) {
   stopShuffle()
   rt.busy = false
   for (const m of ms) rt.mentors[m.id] = { m, dest: it }
-  rtUpdate(wait, ms.length ? `To get to ${it.destination}, these people took a route like the one you’re after:` : `Nobody is available to talk about ${it.destination} right now.`)
+  rtUpdate(wait, ms.length ? `To get to ${rtEn(it.destination)}, these people took a route like the one you’re after:` : `Nobody is available to talk about ${rtEn(it.destination)} right now.`)
   if (ms.length) rtSay('agent', '', { kind: 'mentors', ms })
 }
 async function rtAsk(q) {
@@ -952,7 +977,7 @@ function rtDraftCard(d, destination) {
   const cited = Array.isArray(d.cited) ? d.cited : []
   return `<div class="panel rtCard">
     <div class="row">${avatar}<span class="identity"><strong>${esc(s.firstName || '')}</strong>${s.line ? `<small>${esc(s.line)}</small>` : ''}${s.studies ? `<small>${esc(s.studies)}</small>` : ''}</span></div>
-    <p class="fine">Wants to reach ${esc(s.destination || destination)}</p>
+    <p class="fine">Wants to reach ${esc(rtEn(s.destination || destination))}</p>
     <p class="copy"><b>${esc(d.subject)}</b></p>
     <p class="copy rtEmail">${esc(d.intro)}</p>
     <p class="copy rtEmail">${esc(d.why)}</p>
@@ -981,7 +1006,7 @@ function routesView(type, id) {
     if (!r) return null
     return [
       'My request',
-      `<div class="row">${rtInitials(r.firstName)}<span class="identity"><strong>${esc(r.firstName)}</strong><small>${esc(r.destination)} · via Routes</small></span></div>
+      `<div class="row">${rtInitials(r.firstName)}<span class="identity"><strong>${esc(r.firstName)}</strong><small>${esc(rtEn(r.destination))} · via Routes</small></span></div>
       ${r.via !== 'pool' && r.question ? `<p class="copy">${esc(r.question)}</p>` : ''}
       <p class="fine">Sent on ${new Date(r.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} · ${esc(rjStatusLabel(r))}</p>
       <h3>The intro</h3><p class="fine rtEmail">${esc(r.email)}</p>`,
@@ -1068,7 +1093,7 @@ function routesAction(act, id) {
       if (!rt.busy && rt.routes[+id]) rtShowMentors(rt.routes[+id])
       return true
     case 'rTerm':
-      if (rt.phase === 'explore' && !rt.busy && rt.terms[+id]) rtAsk(`What is “${rt.terms[+id]}”? How would I get there from where I am?`)
+      if (rt.phase === 'explore' && !rt.busy && rt.terms[+id]) rtAsk(`What is “${rtEn(rt.terms[+id])}”? How would I get there from where I am?`)
       return true
     case 'rMic':
       rtMic()

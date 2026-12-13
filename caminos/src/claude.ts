@@ -438,6 +438,47 @@ ${profileRules(sectors)}`;
 }
 
 /**
+ * English for what the profiles carry in Spanish (job titles, kinds of company, what a mentor can help with): the
+ * app talks English, the dataset does not. Display only: matching, quotes checked against a profile and the emails
+ * still use the profile's own words. One answer per string is kept (english.json in the cache), so a title is
+ * translated once. Strings it cannot translate come back as they were.
+ */
+const ENGLISH_FILE = path.join(CACHE_DIR, "english.json");
+let english: Record<string, string> | null = null;
+export async function englishOf(texts: string[]): Promise<Record<string, string>> {
+  english ??= fs.existsSync(ENGLISH_FILE) ? JSON.parse(fs.readFileSync(ENGLISH_FILE, "utf8")) : {};
+  const known = english!;
+  const todo = [...new Set(texts.map((t) => t.trim()).filter((t) => t && !(t in known)))];
+  if (todo.length) {
+    const res = await anthropic().messages.create({
+      model: CHAT_MODEL,
+      max_tokens: 8000,
+      output_config: {
+        effort: "low",
+        format: {
+          type: "json_schema",
+          schema: {
+            type: "object",
+            properties: { items: { type: "array", items: { type: "object", properties: { i: { type: "integer" }, english: { type: "string" } }, required: ["i", "english"], additionalProperties: false } } },
+            required: ["items"],
+            additionalProperties: false,
+          },
+        },
+      },
+      system:
+        "You put short career texts from Spanish profiles into natural English for a job app: job titles as they are called in English-speaking companies, sectors, kinds of company, one-line reasons. Keep names of people, companies, products and acronyms as they are. A text already in English comes back unchanged; one that mixes both keeps its English part and gets its Spanish part translated (also inside «quotes»). Same meaning, nothing added, no notes. Answer for every item, by its number.",
+      messages: [{ role: "user", content: todo.map((t, i) => `${i}: ${t}`).join("\n") }],
+    });
+    if (res.stop_reason !== "end_turn") throw new Error(`Claude stopped with ${res.stop_reason}`);
+    const out = JSON.parse(res.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("")) as { items: { i: number; english: string }[] };
+    for (const { i, english: e } of out.items) if (todo[i] && typeof e === "string" && e.trim()) known[todo[i]] = e.trim().slice(0, 400);
+    fs.mkdirSync(CACHE_DIR, { recursive: true });
+    fs.writeFileSync(ENGLISH_FILE, JSON.stringify(known, null, 1));
+  }
+  return Object.fromEntries(texts.map((t) => t.trim()).filter((t) => t in known).map((t) => [t, known[t]]));
+}
+
+/**
  * Next interview turn from Claude. `prior` is the profile from earlier sessions (empty the first
  * time). Throws on any API problem; the caller falls back to the fixed script.
  */
