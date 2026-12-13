@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { voicePrompt } from "../src/claude";
 import { emptyIntake, type SeekerFile } from "../src/interview";
-import { agentConfig, dynamicVariables, LIVE_MAX_SECONDS, liveToken } from "../src/voice";
+import { agentConfig, dynamicVariables, LIVE_EDIT, LIVE_MAX_SECONDS, liveEdit, liveToken } from "../src/voice";
 
 describe("voz natural (ElevenLabs Agents)", () => {
   it("the agent uses our interviewer prompt, in English, with Claude and the per-call variables", () => {
@@ -35,6 +35,16 @@ describe("live words in a voice call (ElevenLabs realtime transcription)", () =>
     vi.restoreAllMocks();
     delete process.env.ELEVENLABS_API_KEY;
     delete process.env.ELEVENLABS_LIVE_TEXT;
+    delete process.env.ELEVENLABS_LIVE_EDIT;
+  });
+
+  it("the live words are cleaned of stumbles, in the person's own words and language; ELEVENLABS_LIVE_EDIT=off drops that", () => {
+    expect(liveEdit()).toBe(LIVE_EDIT);
+    expect(LIVE_EDIT).toMatch(/filler/);
+    expect(LIVE_EDIT).toMatch(/same language/);
+    expect(LIVE_EDIT.length).toBeLessThanOrEqual(2000); // ElevenLabs' limit for the instruction
+    process.env.ELEVENLABS_LIVE_EDIT = "off";
+    expect(liveEdit()).toBe("");
   });
 
   it("asks ElevenLabs for a one-use realtime transcription token, with the key in the header and a session limit", async () => {

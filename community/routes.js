@@ -64,7 +64,7 @@ const rt = {
   voiceMode: '', // connecting | listening | speaking
   conv: null,
   live: null, // realtime transcription of the call's microphone: the person's words while they talk (rtLiveStart)
-  liveSaid: '', // the line being said in a call: its finished pieces
+  livePieces: [], // the line being said in a call: its finished pieces { said, clean } (clean: without the stumbles)
   livePart: '', // and the piece still changing
   text: '',
   listening: null,
@@ -669,9 +669,13 @@ function rtListen() {
 
 // Live words in a voice call. The call returns a line only once the person has finished it, so the same microphone
 // audio also goes to ElevenLabs' realtime transcription (one-use token from /api/voice/start) and the words show
-// while they talk. Display only: what the agent hears and what we save still come from the call. Whatever fails
-// here, the call goes on without the live words.
-const rtHeard = () => (rt.voiceLive && rt.voiceMode === 'listening' ? (rt.liveSaid + ' ' + rt.livePart).trim() : '')
+// while they talk. People stumble when they talk: the transcription drops repeated words as it goes and, a moment
+// after each piece ends, sends it again without the fillers and false starts (the server's instruction, liveEdit);
+// that clean text is also what stays on screen as their line. Display only: what the agent hears and what we save
+// still come from the call. Whatever fails here, the call goes on without the live words.
+const rtPieces = (pieces) => pieces.map((p) => p.clean ?? p.said).filter(Boolean).join(' ')
+const rtWords = (t) => (t || '').split(/\s+/).filter(Boolean).length
+const rtHeard = () => (rt.voiceLive && rt.voiceMode === 'listening' ? (rtPieces(rt.livePieces) + ' ' + rt.livePart).trim() : '')
 function rtLiveShow() {
   const cap = screenEl.querySelector('.rtLive')
   const text = rtHeard()
@@ -681,7 +685,7 @@ function rtLiveShow() {
     if (log) log.scrollTop = log.scrollHeight
   } else if (cap || text) paintRoutes() // the line appears or goes
 }
-function rtLiveStart(token, model) {
+function rtLiveStart(token, model, edit) {
   const input = rt.conv?.input // the call's microphone: each message is [16-bit samples, level]
   const format = rt.conv?.connection?.inputFormat
   const lib = window.ElevenLabsClient
@@ -689,8 +693,8 @@ function rtLiveStart(token, model) {
   try {
     const rate = format.sampleRate
     // A piece ends at a short pause, so it is usually closed before the call hands over the finished line.
-    const scribe = lib.Scribe.connect({ token, modelId: model, audioFormat: 'pcm_' + rate, sampleRate: rate, commitStrategy: 'vad', vadSilenceThresholdSecs: 0.5 })
-    const live = { scribe, input, open: false, skip: false, feed: null }
+    const scribe = lib.Scribe.connect({ token, modelId: model, audioFormat: 'pcm_' + rate, sampleRate: rate, commitStrategy: 'vad', vadSilenceThresholdSecs: 0.5, ...(edit ? { noVerbatim: true, transcriptEdit: edit } : {}) })
+    const live = { scribe, input, open: false, skip: false, tail: 0, feed: null, shown: null }
     rt.live = live
     let parts = []
     let size = 0
@@ -713,16 +717,30 @@ function rtLiveStart(token, model) {
     }
     const mine = (fn) => (d) => rt.live === live && fn(d) // a call that already ended says nothing
     scribe.on(lib.RealtimeEvents.SESSION_STARTED, mine(() => (live.open = true)))
+    // A piece often opens with one invented word ("Yes.", "Mm-hmm.") that its next partial takes back, also in the
+    // silence after a line: a piece counts, on screen and as still open, from its second word.
     scribe.on(lib.RealtimeEvents.PARTIAL_TRANSCRIPT, mine((d) => {
       if (live.skip) return
-      rt.livePart = d.text || ''
+      rt.livePart = rtWords(d.text) >= 2 ? d.text : ''
+      if (rt.livePart) live.tail = 0
       rtLiveShow()
     }))
     scribe.on(lib.RealtimeEvents.COMMITTED_TRANSCRIPT, mine((d) => {
       if (live.skip) return void (live.skip = false) // the end of a piece the call already gave us whole
-      rt.liveSaid = (rt.liveSaid + ' ' + (d.text || '')).trim()
+      if (live.tail && Date.now() - live.tail < 2000 && rtWords(d.text) < 2) return void (live.tail = 0) // the same, for a one-word piece
+      if (d.text) rt.livePieces.push({ said: d.text, clean: null })
       rt.livePart = ''
       rtLiveShow()
+    }))
+    // The same piece again, cleaned. It can come after the next piece began, or after the call's finished line.
+    scribe.on(lib.RealtimeEvents.EDITED_TRANSCRIPT, mine((d) => {
+      const waits = (p) => p.clean == null && p.said === d.text
+      const now = rt.livePieces.find(waits)
+      const then = now ? null : live.shown?.pieces.find(waits)
+      if (typeof d.edited_text !== 'string' || !(now || then)) return // '' is a piece that was only fillers
+      ;(now || then).clean = d.edited_text
+      if (now) rtLiveShow()
+      else rtUpdate(live.shown.item, rtPieces(live.shown.pieces))
     }))
     scribe.on(lib.RealtimeEvents.CLOSE, mine(rtLiveStop))
     input.addListener(live.feed)
@@ -730,16 +748,32 @@ function rtLiveStart(token, model) {
     rtLiveStop()
   }
 }
-// The call handed over a finished line: the live words go. After the person's own line, a piece still open is
-// skipped to its end (the call already gave it whole); after an agent line it is kept, it is what they say next.
+// The call handed over a finished line: the live words go. After the person's own line (theirs: its text), a piece
+// still open is skipped to its end, the call already gave it whole; after an agent line it is kept, it is what they
+// say next. Returns the clean words to show as their line, when the pieces cover it: all finished, and about as
+// long as the call's line (the transcription starts a moment after the call, so it can miss the first words).
 function rtLiveReset(theirs) {
-  if (theirs && rt.live) rt.live.skip = !!rt.livePart
-  rt.liveSaid = rt.livePart = ''
+  const live = rt.live
+  const pieces = rt.livePieces
+  let clean = ''
+  if (theirs && live) {
+    live.skip = !!rt.livePart
+    live.tail = live.skip ? 0 : Date.now()
+    const share = rtWords(pieces.map((p) => p.said).join(' ')) / (rtWords(theirs) || 1) // as said, before cleaning
+    if (!rt.livePart && share >= 0.6 && share <= 1.5) {
+      clean = rtPieces(pieces)
+      live.shown = { pieces, item: null }
+    }
+  }
+  rt.livePieces = []
+  rt.livePart = ''
+  return clean
 }
 function rtLiveStop() {
   const live = rt.live
   rt.live = null
-  rt.liveSaid = rt.livePart = ''
+  rt.livePieces = []
+  rt.livePart = ''
   if (!live) return
   try {
     live.input.removeListener(live.feed)
@@ -779,8 +813,9 @@ async function rtVoiceStart() {
         const who = role === 'agent' ? 'agent' : 'seeker'
         const text = String(message).slice(0, 2000)
         rt.history.push({ role: who, text })
-        rtLiveReset(who === 'seeker')
-        rtSay(who, text)
+        const clean = rtLiveReset(who === 'seeker' && text) // their words without the stumbles, for the screen only
+        const item = rtSay(who, clean || text)
+        if (clean) rt.live.shown.item = item
         if (who === 'agent' && rt.history.some((t) => t.role === 'seeker')) rtVoiceSync()
       },
       // When interrupted, the agent said only part of its line: keep what was actually spoken.
@@ -799,7 +834,7 @@ async function rtVoiceStart() {
       onError: (m) => notify('Voice: ' + m),
     })
     if (!rt.voiceLive) return rt.conv?.endSession()
-    rtLiveStart(s.liveToken, s.liveModel)
+    rtLiveStart(s.liveToken, s.liveModel, s.liveEdit)
     rt.voiceMode = 'listening'
     paintRoutes()
   } catch (e) {

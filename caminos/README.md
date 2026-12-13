@@ -116,7 +116,15 @@ turn-taking and interruptions, instead of the browser's push-to-talk.
   from `liveToken()` in `src/voice.ts`, same `ELEVENLABS_API_KEY`; sessions end after 30 minutes) and `liveModel`. On
   any failure, or with `ELEVENLABS_LIVE_TEXT=off`, the call works as before, without the live words. Checked 13 Dec
   with real transcription in Chrome (a recording as the microphone, the call itself a stand-in): words every 0.2 to
-  0.4 s, English and Spanish. Not checked yet: a real call end to end, and the iPhone app.
+  0.4 s, English and Spanish; and in a real call on an iPhone, inside the app.
+- **Stumbles are cleaned.** People stumble when they talk ("that I, that I want", "um, uh"). The transcription is asked
+  for a non-verbatim text, which drops repeated words while they talk, and a moment after each piece ends it sends the
+  piece again without fillers and false starts (ElevenLabs' transcript editing with the instruction `LIVE_EDIT` in
+  `src/voice.ts`, sent as `liveEdit`; experimental on their side; billed 30% on top of the transcription price and for
+  at least 10 seconds of audio per piece, and a piece ends at every half-second pause). When those
+  clean pieces cover the line the call hands over, they are what stays on screen as the person's line; otherwise the
+  call's own line shows, as before. Still display only: the transcript we save and the agent's context are the call's.
+  `ELEVENLABS_LIVE_EDIT=off` drops the editing and keeps the live words.
 - Checked: unit tests and the page flow with a mocked ElevenLabs client (transcript, interruption
   correction, end of call → profile → caminos). **Not checked here**: a live ElevenLabs call (their
   API is not reachable from the build machine) and the agent-creation payload against their API.

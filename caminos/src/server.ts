@@ -79,7 +79,7 @@ import {
   JourneyError, callHappened, checkJoinAnswer, joinAnswerOf, markNotificationsRead, notificationsView, saveNotificationsRead, recordJoinAnswer, demoAccept, demoSchedule, addPost, answerRequest, communityFeed, feedbackScriptTurn, joinCommunity, markMet, markSwapped, mentorSlots,
   pendingSwaps, recordAnalysis, recordFeedback, recordTranscript, seekerView, syncFromPool, templateAnalysis, autoMet, mentorRoomView, mentorScriptTurn, recordMentorCard, recordMentorTurns, shareWithMentor, templateMentorCard } from "./journey";
 import { explainTerm } from "./glossary";
-import { dynamicVariables, LIVE_MODEL, liveToken, signedUrl, voiceReady } from "./voice";
+import { dynamicVariables, LIVE_MODEL, liveEdit, liveToken, signedUrl, voiceReady } from "./voice";
 import { MAX_TEXT, speak, TtsLimit, ttsReady } from "./tts";
 import {
   MAX_ANSWERS, wrapUp, askForMissing, asidesText, missingFields, mergeProfile, rawStatus, settleAskedTwice, recordAside, recordRequest, recordTurn, scriptTurn, toSeeker, validId,
@@ -542,9 +542,9 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
   // browser-voice interview above.
   "/api/voice/start": async ({ seekerId }: { seekerId: string }) => {
     if (!voiceReady()) return { ready: false };
-    // liveToken, liveModel: for the person's words while they talk (voice.ts); a null token when off, and the call starts the same.
+    // liveToken, liveModel, liveEdit: for the person's words while they talk (voice.ts); a null token when off, and the call starts the same.
     const [url, live] = await Promise.all([signedUrl(), liveToken()]);
-    return { ready: true, signedUrl: url, liveToken: live, liveModel: LIVE_MODEL, dynamicVariables: dynamicVariables(await getSeeker(seekerId)) };
+    return { ready: true, signedUrl: url, liveToken: live, liveModel: LIVE_MODEL, liveEdit: liveEdit(), dynamicVariables: dynamicVariables(await getSeeker(seekerId)) };
   },
 
   // One spoken reply after the interview, in the interview agent's voice. Needs a session (like every route) but no seekerId.

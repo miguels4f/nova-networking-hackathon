@@ -17,6 +17,8 @@ import { TTS_MODEL } from "./tts";
 // call's microphone audio to ElevenLabs' realtime transcription and shows the words while they talk
 // (liveToken below; display only, what the agent hears and what we save still come from the call).
 // ELEVENLABS_LIVE_TEXT=off turns it off (kill switch: the call works the same, without the live words).
+// People stumble when they talk, so the words are cleaned as they show (LIVE_EDIT below); ELEVENLABS_LIVE_EDIT=off
+// keeps the live words and drops that cleaning.
 
 const API = "https://api.elevenlabs.io/v1/convai";
 
@@ -103,6 +105,18 @@ export function dynamicVariables(f: SeekerFile) {
  * scribe_v3_live sent the words every 0.2 to 0.4 s; scribe_v2_realtime about one update a second.
  */
 export const LIVE_MODEL = "scribe_v3_live";
+
+/**
+ * The instruction ElevenLabs applies to each finished piece of the live words (its "transcript editing":
+ * experimental, 30% on top of the transcription price and billed for at least 10 s of audio per piece). The stumbles
+ * go, the person's words stay. With it the page also asks for a non-verbatim transcription, which drops repeated
+ * words while they talk.
+ */
+export const LIVE_EDIT =
+  "Remove only filler sounds and filler words (um, uh, er, eh, mmm, you know, I mean, like or so used as filler, and their equivalents in the speaker's language), stutters, cut-off words, false starts and immediately repeated words. Change nothing else: keep every other word exactly as spoken, in the same language.";
+
+/** The instruction to send, "" with ELEVENLABS_LIVE_EDIT=off. */
+export const liveEdit = () => (process.env.ELEVENLABS_LIVE_EDIT === "off" ? "" : LIVE_EDIT);
 
 /** A realtime transcription session opened with a token ends after this long; the page then goes on without live words. */
 export const LIVE_MAX_SECONDS = 30 * 60;
