@@ -259,12 +259,17 @@ export const askForMissing = (i: Intake): string | null => (missingFields(i).len
 /** The interview never runs past this many answers: then whatever is still missing passes as
  *  "(no answer)" and the routes open (the demo must not drag on; the prompt aims for about 6). */
 export const MAX_ANSWERS = 8;
+/** A voice call that ended after this many answers was a whole interview: the spoken assistant says goodbye when it
+ *  has what it needs (about 6 questions), so what the profile still lacks then is ours to live with, not a reason to
+ *  send the person back to the microphone. A call hung up before that stays unfinished. */
+export const ENDED_CALL_ANSWERS = 5;
 /** A field the gate already asked for twice in this conversation is let through as "(no answer)",
  *  so nobody gets stuck when the model cannot fill it ("I don't know"); after MAX_ANSWERS answers,
- *  every missing field is. */
-export function settleAskedTwice(i: Intake, history: Turn[]): Intake {
+ *  every missing field is, and so it is when a voice call ended (ended) after ENDED_CALL_ANSWERS. */
+export function settleAskedTwice(i: Intake, history: Turn[], ended = false): Intake {
   const out = { ...i };
-  const long = history.filter((t) => t.role === "seeker").length >= MAX_ANSWERS;
+  const answers = history.filter((t) => t.role === "seeker").length;
+  const long = answers >= MAX_ANSWERS || (ended && answers >= ENDED_CALL_ANSWERS);
   for (const k of missingFields(i)) {
     const q = questionFor(k);
     if (long || (q && history.filter((t) => t.role === "agent" && t.text.includes(q)).length >= 2)) (out[k] as string) = "(no answer)";

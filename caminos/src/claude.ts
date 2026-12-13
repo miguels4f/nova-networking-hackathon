@@ -306,6 +306,7 @@ const profileRules = (sectors: string[]) => `The profile (intake):
 - Write the profile fields in English, except that quotes of the person's words, job titles and study names stay in the language they used.
 - sector and avoidSectors can only use these values (they are in Spanish, copy them exactly): ${sectors.join(" | ")}. If none fits, sector = "".
 - dislikes: what they do not like about their current situation. motivation: what they want to change and why, in their terms. worries: what holds them back or scares them.
+- "Nothing" is an answer. If they were asked about something and said there is nothing (nothing worries them, no limits, they are open to anything, nothing they dislike), write that answer in the field in a few words ("Nothing in particular", "None: open to anything"). Leave a field empty only when the conversation has not touched it.
 - insights: short phrases with what matters from what they told you (values, key moments, what excites them). Maximum 8, no repeats.
 - question: the question they would ask someone who already made their change, exactly as they said it (never translated or reworded).
 - workStyle.drivers: each generic motivation you know something about, with score 2 (loves it), 1 (likes it), -1 (dislikes it) or -2 (it burns them out), and evidence: the phrase of theirs you base it on, almost literal, in the language they said it. workStyle.disciplines: the same, with key = short name of the discipline ("accounting", "biology"). Only what they have said or shown clearly.

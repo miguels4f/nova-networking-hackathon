@@ -150,6 +150,15 @@ describe("nobody gets stuck on a field the agent cannot fill", () => {
     expect(missingFields(settleAskedTwice(i, talk(MAX_ANSWERS)))).toEqual([]);
     expect(settleAskedTwice(i, talk(MAX_ANSWERS)).currentRole).toBe("teacher");
   });
+  it("a voice call that ended after a whole interview opens the routes; one hung up early stays unfinished", async () => {
+    const { settleAskedTwice, missingFields, ENDED_CALL_ANSWERS } = await import("../src/interview");
+    const i = { ...emptyIntake(), currentRole: "aerospace engineer" }; // "nothing worries me", "no limits": fields left empty
+    const talk = (n: number): Turn[] => Array.from({ length: n }, () => [{ role: "agent", text: "And?" }, { role: "seeker", text: "Well" }] as Turn[]).flat();
+    expect(missingFields(settleAskedTwice(i, talk(ENDED_CALL_ANSWERS), true))).toEqual([]);
+    expect(settleAskedTwice(i, talk(ENDED_CALL_ANSWERS), true).currentRole).toBe("aerospace engineer");
+    expect(missingFields(settleAskedTwice(i, talk(ENDED_CALL_ANSWERS - 1), true)).length).toBeGreaterThan(0); // hung up early
+    expect(missingFields(settleAskedTwice(i, talk(ENDED_CALL_ANSWERS))).length).toBeGreaterThan(0); // the call is still on
+  });
 });
 
 describe("toSeeker: a student starts from their studies", () => {

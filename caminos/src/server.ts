@@ -562,7 +562,7 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
     let mode = "no profile (Claude key missing)";
     if (hasKey && history.some((t) => t.role === "seeker")) {
       try {
-        profile = settleAskedTwice(mergeProfile(prior, await extractProfile(history, sectors, prior, asidesText(f))), history);
+        profile = settleAskedTwice(mergeProfile(prior, await extractProfile(history, sectors, prior, asidesText(f))), history, !!end);
         mode = "claude";
       } catch (err) {
         console.warn(`[caminos] profile extraction failed: ${codeOf(err)}`);

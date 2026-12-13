@@ -878,7 +878,7 @@ async function rtVoiceEnd() {
   else if (rt.complete) {
     rtUpdate(wait, 'Thank you, I have what I need. Let me look for people who started where you are.')
     rtExplore()
-  } else rtUpdate(wait, 'Thanks. I still need a couple of things before I look for people for you. Tap the mic again, or type.')
+  } else rtUpdate(wait, 'Thanks. I’d like to know a little more before I look for people for you. Tap anywhere and we carry on.')
 }
 // One profile extraction at a time; if a turn arrives meanwhile, run once more with the latest talk.
 async function rtVoiceSync(end = false) {
