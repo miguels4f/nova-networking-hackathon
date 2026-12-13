@@ -42,7 +42,7 @@ const themes = [
 
 export function matches(p:Phone) {
   const {role,goal,question,helping} = matchContext(p)
-  return p.members.filter(m=>p.visibleMember(m.id) && m.id!==p.me && m.id!==p.otherId() && (!helping || !m.alum))
+  return p.members.filter(m=>p.visibleMember(m.id) && m.id!==p.me && m.id!==p.otherId() && (p.isPersonalizedMentor ? m.alum : (!helping || !m.alum)))
     .map(m=>{
       const bio = [m.role,m.topic,m.story].join(' ')
       // When someone explicitly offers help on the active subject, rank that
@@ -114,5 +114,8 @@ const campusQuestions = [
   'How much of your week do you spend writing code?',
 ]
 export function featured(p:Phone) {
-  return (p.founders ? founderIdeas.slice(1,5).map(([,q])=>q) : p.career ? clinical : campusQuestions).map((title,i)=>({title,id:'featured-'+i,route:'featured:'+i}))
+  const list = p.circle.personalized && p.circle.featuredQuestions?.length
+    ? p.circle.featuredQuestions
+    : p.founders ? founderIdeas.slice(1,5).map(([,q])=>q) : p.career ? clinical : campusQuestions
+  return list.map((title,i)=>({title,id:'featured-'+i,route:'featured:'+i}))
 }

@@ -125,6 +125,7 @@ function paint() {
         ${c.seekerReady ? `<dt>What they need next</dt><dd>${esc(c.seekerReady)}</dd>` : ''}
         ${c.meetAgain ? `<dt>Meet again</dt><dd>${esc(c.meetAgain)}</dd>` : ''}
       </dl>` : '<p class="fine">The agent writes it from your answers above.</p>'}
+      <p style="margin-top:14px"><a href="/comunidad/stage?mentor=${encodeURIComponent(token)}" style="display:inline-block;text-decoration:none;font-weight:600;border-radius:999px;padding:10px 16px;background:var(--green);color:white">${r.interviewDone ? 'Open your personalized community →' : 'Continue in your community (interview + UI) →'}</a></p>
     </section>`
 }
 

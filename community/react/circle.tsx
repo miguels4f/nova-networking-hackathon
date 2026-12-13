@@ -14,6 +14,8 @@ import { exchangeView } from './Exchange'
 import { impactView, ImpactBell } from './Impact'
 import { questionView } from './Questions'
 import { groupView } from './groups'
+import { roadmapNodeView } from './RoadmapView'
+import { mentorNodeView } from './MentorSpace'
 
 function switcher(p: Phone): View {
   const rows = (group: Circle, index: number) => <>
@@ -58,22 +60,24 @@ export function header(p: Phone) {
     <header className={page === 'Home' ? (main ? 'campus postCall' : 'groupHero') : ''}>
       <div className="bar">
         {brand(p)}
-        <ImpactBell p={p} />
-        <button className="switcher" {...on(p, p.fixedProfile ? 'profile' : 'switcher')} aria-label={`${p.fixedProfile ? 'My profile' : 'Switch profile'}, ${me.first}, ${p.accountLabel()}`}>
-          {avatar(p, p.me, 32)}{p.accountLabel()}{!p.fixedProfile && icon('chevron-right', 15)}
-        </button>
+        {!p.roadmap && !p.isPersonalizedMentor && <>
+          <ImpactBell p={p} />
+          <button className="switcher" {...on(p, p.fixedProfile ? 'profile' : 'switcher')} aria-label={`${p.fixedProfile ? 'My profile' : 'Switch profile'}, ${me.first}, ${p.accountLabel()}`}>
+            {avatar(p, p.me, 32)}{p.accountLabel()}{!p.fixedProfile && icon('chevron-right', 15)}
+          </button>
+        </>}
       </div>
       {page === 'Home'
         ? <>
             <h1>{group.title}</h1>
-            {main && p.career && <span className="memberRole myRole">{me.first} · {p.communityRole(p.me)}</span>}
+            {main && p.career && !p.roadmap && !p.isPersonalizedMentor && <span className="memberRole myRole">{me.first} · {p.communityRole(p.me)}</span>}
             <button className="memberlink" {...on(p, 'page:People')}>
               {stack(p, main ? [3, 4, 1] : p.participants(group).slice(0, 3))} {total} {total === 1 ? 'member' : 'members'} {icon('chevron-right', 15)}
             </button>
           </>
         : <>
             <h1>{page}</h1>
-            {page === 'People' && action(p, 'page:Home', group.title, 'arrow-right', 'link')}
+            {(page === 'People' || page === 'Saved') && action(p, 'page:Home', group.title, 'arrow-right', 'link')}
           </>}
     </header>
   )
@@ -106,15 +110,23 @@ export function person(p: Phone, id: number) {
 const people = (p: Phone, ids: number[]) => ids.map((id) => <Fragment key={id}>{person(p, id)}</Fragment>)
 
 export function question(p: Phone, i: number) {
-  const [title, id, date] = p.questions[i]
+  const entry = p.questions[i]
+  if (!entry) return null
+  const [title, id, date] = entry
+  const author = p.members[id]
+  if (!author) return null
   return (
     <button className="question" {...on(p, 'answer:' + i)}>
       <strong>{title}</strong>
-      <span className="row">{avatar(p, id, 24)}{p.members[id].name} · {date}{icon('chevron-right', 16)}</span>
+      <span className="row">{avatar(p, id, 24)}{author.name} · {date}{icon('chevron-right', 16)}</span>
     </button>
   )
 }
-const questionCardFor = (p: Phone, id: number) => question(p, p.questions.findIndex((q) => q[1] === id))
+const questionIndexFor = (p: Phone, id: number) => p.questions.findIndex((q) => q[1] === id)
+const questionCardFor = (p: Phone, id: number) => {
+  const idx = questionIndexFor(p, id)
+  return idx >= 0 ? question(p, idx) : null
+}
 
 export function answerCard(p: Phone) {
   if (!p.seeker.requests[mentorId] || !p.mentor.directAnswer) return null
@@ -150,7 +162,7 @@ export function mentorTip(p: Phone) {
 }
 
 const landed = (p: Phone) =>
-  p.founders ? 'I started a company' : p.career ? 'I landed a CRA role' : 'I landed an FDE role'
+  p.circle.personalized ? 'I landed the role' : p.circle.landedLabel || (p.founders ? 'I started a company' : p.career ? 'I landed a CRA role' : 'I landed an FDE role')
 
 export function home(p: Phone) {
   if (p.shown === 'Path' || !p.hasCircle()) return privatePath(p)
@@ -159,12 +171,13 @@ export function home(p: Phone) {
 
 export function peoplePage(p: Phone) {
   const { seeker, filter } = p
+  const isCampus = !!p.circle.school || !p.career
   const shown = p.members
     .filter((m) => p.visibleMember(m.id))
     .filter((m) => filter === 'All' || ['Alumni', 'In the field'].includes(filter) === (m.alum || !!(m.id === seekerId && seeker.arrival)))
   return <>
     <div className="filters">
-      {['All', p.career ? 'In the field' : 'Alumni', p.career ? 'Exploring' : 'Students'].map((f) => (
+      {['All', isCampus ? 'Alumni' : 'In the field', isCampus ? 'Students' : 'Exploring'].map((f) => (
         <button key={f} {...on(p, 'filter:' + f)} aria-pressed={filter === f}>{f}</button>
       ))}
     </div>
@@ -177,7 +190,7 @@ export function eventCard(p: Phone) {
     <button className="panel" {...on(p, 'event')}>
       <span className="row">
         <span className="date">DEC<b>17</b></span>
-        <span className="identity"><strong>{p.circle.meetup}</strong><small>Thu, 18:30 · {p.career ? 'Online' : 'Madrid'}</small></span>
+        <span className="identity"><strong>{p.circle.meetup}</strong><small>Thu, 18:30 · {p.career && !p.circle.school ? 'Online' : 'Madrid'}</small></span>
         {icon('chevron-right', 18)}
       </span>
       <span className="note row">{stack(p, shownAttendees(p))}{p.seatLabel()}</span>
@@ -204,10 +217,20 @@ function requestButton(p: Phone, m: Member) {
   const { seeker, mentor, state } = p
   if (p.state.contacts?.[m.id]) return action(p,'peerChat:'+m.id,'Message '+m.first,'send')
   if (m.id === p.me) return action(p, 'profile', 'My profile', 'user-round')
+  if (p.isPersonalizedMentor && p.mentor.paused && m.id !== seekerId) {
+    return action(p, 'mentorNode:locked', 'Peer networking paused · Unlock', 'lock-keyhole', 'secondary')
+  }
   if (p.primaryMentor() && m.id === seekerId && seeker.requests[mentorId]) return action(p, 'direct', 'View private question', 'mail')
   if (m.id === mentorId && mentor.paused && !seeker.requests[mentorId]) return <p>Private questions are paused this week.</p>
-  if (p.primaryMentor() && m.id === seekerId)
+  if (p.primaryMentor() && m.id === seekerId) {
+    if (p.isPersonalizedMentor) {
+      return action(p, 'mentorNode:mentee', `Open ${m.first}’s journal & chat`, 'messages-square')
+    }
     return seeker.progress ? action(p, 'impact', 'View follow-up', 'mail') : <p>You’ve already met.</p>
+  }
+  if (p.circle.personalized && m.id !== p.otherId() && p.visibleMember(m.id)) {
+    return action(p, 'match:' + m.id, 'Meet ' + m.first, 'sparkles')
+  }
   const asked = state.requests[m.id]
   return action(p, 'ask:' + m.id,
     asked ? 'View my request' : m.alum ? 'Ask ' + m.first + ' a question' : 'Meet ' + m.first,
@@ -217,32 +240,62 @@ function requestButton(p: Phone, m: Member) {
 function profile(p: Phone): View {
   const { seeker, state, circle } = p
   const guide = p.primaryMentor()
-  const notes = !guide && seeker.debrief
+  const notes = p.roadmap || p.isPersonalizedMentor ? null : !guide && seeker.debrief
     ? action(p, 'callNotes', 'My private call notes', 'notebook-pen', 'secondary')
     : state.reflection && action(p, 'callReflection', state.reflection.deferred ? 'Finish my call notes' : 'My private call notes', 'notebook-pen', 'secondary')
   if (p.shown === 'Path' || !p.hasCircle())
     return ['My profile', <>
       <div className="row">{identity(p, p.me)}</div>
+      {guide && circle.mentorHighlights && (
+        <div className="mentorCardSummary">
+          {circle.mentorHighlights.path && <p><strong>Your move:</strong> {circle.mentorHighlights.path}</p>}
+          {!!circle.mentorHighlights.helpsWith.length && <p><strong>You help with:</strong> {circle.mentorHighlights.helpsWith.join(' · ')}</p>}
+        </div>
+      )}
       {notes}
       {p.canPractice() && !p.hasCircle() && action(p, 'practicePreview', 'Explore practice partners', 'users', 'secondary')}
       {guide && action(p, 'availability', 'Message preferences', 'clock', 'secondary')}
-      <small className="center">Local demo · Fictional profiles</small>
+      <small className="center">{circle.personalized ? 'Built from your Routes interview & call' : 'Local demo · Fictional profiles'}</small>
     </>]
   const story = guide ? p.members[mentorId].story : state.arrival?.story
   const requests = Object.keys(state.requests)
-  return ['My community', <>
+  return [p.roadmap || p.isPersonalizedMentor ? 'My profile' : 'My community', <>
     <div className="row">{identity(p, p.me, memberDetails(p, p.members[p.me]), 54)}</div>
-    {action(p,'activity','My impact','bell','secondary')}
-    {!story && <p>My goal · {circle.goal}</p>}
+    {p.roadmap && !story && <div className="profileGoal"><strong>My goal</strong><p>{circle.goal}</p></div>}
+    {p.isPersonalizedMentor && (
+      <div className={'msToggleCard' + (p.mentor.paused ? ' isPaused' : '')}>
+        <div>
+          <strong>{p.mentor.paused ? 'Helping others · Paused' : 'Helping others · On'}</strong>
+          <small>{p.mentor.paused ? 'Peer networking is locked while paused' : 'Open to intro calls · Networking unlocked'}</small>
+        </div>
+        <button type="button" className="msConnectBtn" data-act="pause" onClick={() => p.act('pause')}>
+          {p.mentor.paused ? 'Resume' : 'Pause'}
+        </button>
+      </div>
+    )}
+    {p.roadmap
+      ? action(p,'activity','My journal','notebook-pen','secondary')
+      : p.isPersonalizedMentor
+        ? action(p,'activity','People I’ve helped','users','secondary')
+        : action(p,'activity','My impact','bell','secondary')}
+    {!p.roadmap && !story && <p>My goal · {circle.goal}</p>}
+    {guide && circle.mentorHighlights && (
+      <div className="mentorCardSummary">
+        {circle.mentorHighlights.path && <p><strong>Your move:</strong> {circle.mentorHighlights.path}</p>}
+        {!!circle.mentorHighlights.turningPoints.length && <p><strong>What made it work:</strong> {circle.mentorHighlights.turningPoints.join(' · ')}</p>}
+        {!!circle.mentorHighlights.helpsWith.length && <p><strong>You help with:</strong> {circle.mentorHighlights.helpsWith.join(' · ')}</p>}
+        {circle.mentorHighlights.adviceStyle && <p><strong>How you help:</strong> {circle.mentorHighlights.adviceStyle}</p>}
+      </div>
+    )}
     {story
       ? <>
-          <h3>My arrival story</h3><p className="copy">{story}</p>
+          <h3>{p.isPersonalizedMentor ? 'My background' : 'My arrival story'}</h3><p className="copy">{story}</p>
           {guide
             ? action(p, 'path', 'View my path', 'route', 'secondary')
             : <>{action(p, 'arrival', 'Edit story', 'notebook-pen', 'secondary')}{action(p, 'confirmRemove', 'Remove story', 'x', 'link')}</>}
         </>
       : action(p, 'arrival', landed(p), 'flag', 'secondary')}
-    {guide
+    {guide && !p.isPersonalizedMentor
       ? action(p, 'availability', 'Message preferences', 'clock', 'secondary')
       : null}
     {notes}
@@ -251,19 +304,28 @@ function profile(p: Phone): View {
     {requests.map((id) => (
           <button key={id} className="row person" {...on(p, 'ask:' + id)}>{identity(p, +id, 'View request')}{icon('chevron-right')}</button>
         ))}
-    <p className="fine">Demo · Fictional members and activity.</p>
+    <p className="fine">{circle.personalized ? 'Built from your Routes call' : 'Demo · Fictional members and activity.'}</p>
   </>]
 }
 
 function path(p: Phone): View {
   const guide = p.members[0]
+  const stageBadge = p.circle.school
+    ? 'Your stage'
+    : p.circle.personalized
+      ? 'Starting point'
+      : p.founders
+        ? 'Also building'
+        : p.career
+          ? 'Also from nursing'
+          : 'Your stage'
   return [guide.first + '’s path', <>
     <div className="row">{identity(p, 0, memberDetails(p, guide), 52)}{saveButton(p, 'path')}</div>
     <div className="timeline">
       {p.circle.timeline.map(([date, step], i) => (
         <div key={date}>
           <small>{date}</small><strong>{step}</strong>
-          {!p.isMentor() && i === 0 && <span className="badge">{p.founders ? 'Also building' : p.career ? 'Also from nursing' : 'Your stage'}</span>}
+          {!p.isMentor() && !p.primaryMentor() && i === 0 && <span className="badge">{stageBadge}</span>}
         </div>
       ))}
     </div>
@@ -273,6 +335,9 @@ function path(p: Phone): View {
 }
 
 function ask(p: Phone, m: Member): View {
+  if (p.isPersonalizedMentor && p.mentor.paused && m.id !== seekerId) {
+    return mentorNodeView(p, 'locked')!
+  }
   const { state, mentor, circle } = p
   const asked = state.requests[m.id]
   const toMentor = m.id === mentorId
@@ -294,18 +359,18 @@ function ask(p: Phone, m: Member): View {
           <p className="fine">
             {toMentor
               ? 'Your follow-up goes directly to ' + p.guideName() + '.'
-              : `The AI agent introduces you ${p.career ? 'by your first name only' : 'as a ' + circle.school + ' ' + (p.isMentor() ? 'alum' : 'student')} and shares your exact words privately. You only hear back if ${m.first} accepts.`}
+              : `The AI agent introduces you ${p.career && !circle.school ? 'by your first name only' : 'as a ' + circle.school + ' ' + (p.isMentor() || p.primaryMentor() ? 'alum' : 'student')} and shares your exact words privately. You only hear back if ${m.first} accepts.`}
           </p>
           <button className="primary">{toMentor ? 'Ask privately' : 'Request intro'} {icon('send', 17)}</button>
           <small className="center">Demo only · No email will be sent</small>
         </form>}
-    {!asked && m.alum && m.id !== 0 && m.id < 9 && <><h3>Already answered by {m.first}</h3>{questionCardFor(p, m.id)}</>}
+    {!asked && m.alum && m.id !== 0 && m.id < 9 && questionIndexFor(p, m.id) >= 0 && <><h3>Already answered by {m.first}</h3>{questionCardFor(p, m.id)}</>}
   </>]
 }
 
 function arrival(p: Phone, value = p.state.arrival): View {
   return ['I landed the role', <>
-    <p>What would have helped you a year ago? Leave one tip for the next {p.career ? 'career changer' : p.circle.school + ' student'}.</p>
+    <p>What would have helped you a year ago? Leave one tip for the next {p.career && !p.circle.school ? 'career changer' : p.circle.school + ' student'}.</p>
     <form id="arrival">
       <label>Company<input required name="company" maxLength={50} defaultValue={value?.company || ''} placeholder="Where did you start?" /></label>
       <label>What worked for you?<textarea required name="story" maxLength={500} placeholder="The moment things changed was…" defaultValue={value?.story || ''} /></label>
@@ -352,6 +417,10 @@ export function view(p: Phone, route: string): View {
           : action(p, 'thank', 'This helped me', 'sparkles')}
         <small className="center">Anonymous feedback · Visible only to the author</small>
       </>]
+    case 'roadmap':
+      return roadmapNodeView(p, n) || ['Roadmap', <p>Step not found.</p>]
+    case 'mentorNode':
+      return mentorNodeView(p, n) || ['Network', <p>Not found.</p>]
     case 'groupedQuestions':
       return groupedQuestions(p)
     case 'reply':
@@ -391,17 +460,20 @@ export function view(p: Phone, route: string): View {
         {id !== p.me && id !== p.otherId() && p.visibleMember(id) && !state.contacts?.[id]
           ? action(p,'match:'+id,'Meet ' + m.first,'sparkles')
           : requestButton(p, m)}
-        {m.alum && id < 9 && <><h3>Community answer</h3>{questionCardFor(p, id)}</>}
+        {m.alum && id !== 0 && id < 9 && questionIndexFor(p, id) >= 0 && <><h3>Community answer</h3>{questionCardFor(p, id)}</>}
       </>]
     }
     case 'answer': {
-      const [title, who, date] = p.questions[id]
+      const entry = p.questions[id]
+      if (!entry) return ['Community answer', <p>This answer is unavailable.</p>]
+      const [title, who, date] = entry
       const author = p.members[who]
+      if (!author) return ['Community answer', <p>This answer is unavailable.</p>]
       return ['Community answer', <>
         <div className="row">{identity(p, who)}{saveButton(p, n)}</div>
         <h2>{title}</h2>
         <p className="storyText">“{author.story}”</p>
-        <p>Answered {date}, 2026</p>
+        <p>Answered {date}</p>
         {requestButton(p, author)}
       </>]
     }

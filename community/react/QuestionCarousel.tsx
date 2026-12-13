@@ -61,14 +61,22 @@ export function QuestionCarousel({p}:{p:Phone}) {
       {!item ? <SharedQuestion p={p}/> :
         <article className="sharedQuestion">
           <button className="questionAudience" {...on(p,item.route)}>
-            {stack(p,[4,6,8])}<span>{answered?'Answered':'Community question'}</span>{icon('chevron-right',16)}
+            {stack(p,[4,6,8])}<span>{answered ? (p.isPersonalizedMentor ? 'You answered' : 'Answered') : p.isPersonalizedMentor ? 'Open question · Share your take' : 'Community question'}</span>{icon('chevron-right',16)}
           </button>
           <h2>{item.title}</h2>
           <div className="questionActions">
-            <button className="primary" aria-pressed={!!following} onClick={()=>{
-              toggleFollow(p,item.id)
-            }}>{following?'Following this question':'I’m curious too'}{icon(following?'check':'plus',18)}</button>
-            <button className="link" {...on(p,item.route)}>{answered?'View answers':p.career || p.isMentor()?'Share an answer':'View question'}{icon('message-circle-plus',18)}</button>
+            {p.isPersonalizedMentor ? (
+              <button className="primary" {...on(p,item.route)}>
+                {answered ? 'Edit your answer' : 'Answer this question'}{icon('message-circle-plus',18)}
+              </button>
+            ) : (
+              <>
+                <button className="primary" aria-pressed={!!following} onClick={()=>{
+                  toggleFollow(p,item.id)
+                }}>{following?'Following this question':'I’m curious too'}{icon(following?'check':'plus',18)}</button>
+                <button className="link" {...on(p,item.route)}>{answered?'View answers':p.career || p.isMentor()?'Share an answer':'View question'}{icon('message-circle-plus',18)}</button>
+              </>
+            )}
           </div>
         </article>}
     </div>

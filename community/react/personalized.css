@@ -1,0 +1,181 @@
+/* Personalized entry, loading, and live Routes mentor interview screens inside the phone card. */
+.pzScreen {
+  padding: 20px 18px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 100%;
+}
+.pzTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.pzBrand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 18px;
+  letter-spacing: -0.02em;
+}
+.pzPill {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--tint);
+  color: var(--accent);
+}
+.pzLoading {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 12px;
+  padding: 40px 16px;
+}
+.pzLoading h1 {
+  font-size: 22px;
+  margin: 0;
+  letter-spacing: -0.02em;
+}
+.pzLoading p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+  max-width: 280px;
+}
+.pzPulse {
+  width: 48px;
+  height: 48px;
+  border-radius: 16px;
+  background: var(--tint);
+  display: grid;
+  place-items: center;
+  animation: pzPulse 1.6s ease-in-out infinite;
+}
+@keyframes pzPulse {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(0.93); opacity: 0.72; }
+}
+.pzHero h1 {
+  font-size: 25px;
+  line-height: 1.15;
+  margin: 4px 0 6px;
+  letter-spacing: -0.02em;
+}
+.pzHero p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.45;
+}
+.pzCard {
+  background: var(--surface, #fff);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 15px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.pzCard h2 {
+  margin: 0;
+  font-size: 16px;
+}
+.pzCard p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13.5px;
+  line-height: 1.4;
+}
+.pzRowActions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.pzRowActions button,
+.pzRowActions a {
+  flex: 1;
+  min-width: 120px;
+  text-align: center;
+  text-decoration: none;
+}
+.pzForm {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.pzForm label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.pzForm input,
+.pzForm textarea {
+  font: inherit;
+  font-weight: 400;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 9px 11px;
+  background: #fff;
+  color: inherit;
+}
+.pzForm textarea {
+  resize: vertical;
+  min-height: 68px;
+}
+.pzChat {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 100%;
+}
+.pzChatContext {
+  margin: 8px 16px 0;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--tint);
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--ink);
+}
+.pzChat .log {
+  flex: 1;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+}
+.pzChatFoot {
+  padding: 8px 14px 14px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--bg, #fff);
+}
+.pzError {
+  margin: 0;
+  font-size: 13px;
+  color: #a3261b;
+}
+.mentorCardSummary {
+  background: var(--tint);
+  border-radius: 14px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13.5px;
+}
+.mentorCardSummary p {
+  margin: 0;
+  line-height: 1.4;
+}

@@ -1,0 +1,21 @@
+.unifiedNav .journal { padding: 0; }
+.journal .identity small { display: flex; align-items: center; gap: 5px; }
+.journal form { margin-top: 20px; }
+.journal input, .journal textarea {
+  margin: 0;
+  background: white;
+  border: 1px solid var(--line);
+  padding: 14px;
+  color: var(--ink);
+  width: 100%;
+}
+.journal input { font: 22px/1.2 var(--serif); border-radius: 14px 14px 0 0; }
+.journal textarea { min-height: 165px; line-height: 1.5; border-top: 0; border-radius: 0 0 14px 14px; }
+.journal :is(input,textarea)::placeholder { color: #60736c; }
+.journal .primary { margin-top: 14px; }
+.journal [role=alert] { color: var(--wine); }
+.journal h2 { font-size: 15px; }
+.journalEntries article { padding: 16px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.journalEntries time { color: var(--grey); font-size: 13px; }
+.journalEntries h3 { margin: 7px 0; font: 23px/1.2 var(--serif); }
+.sheetBody .journalEntries p { color: var(--ink); margin: 6px 0 0; white-space: pre-wrap; }

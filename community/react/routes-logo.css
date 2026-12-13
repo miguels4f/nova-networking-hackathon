@@ -18,7 +18,7 @@
 }
 #app nav {position:relative;z-index:1}
 /* Let the scrolling content show through on either side of the raised tab. */
-#app.joined:not(.onPath,.routing,.chatting) main {
+#app.joined:not(.onPath,.routing,.chatting,.unifiedNav) main {
   scroll-padding-bottom:40px;
   padding-bottom:36px;
 }

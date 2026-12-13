@@ -45,6 +45,8 @@ export type Contact = { email: string; firstName: string; picture?: string };
 
 /** Everything we keep about one seeker: their sessions and the profile they add up to, plus `contact` (see Contact) and the journey. */
 export type SeekerFile = {
+  journals?: Record<string, import("./journal").JournalEntry[]>;
+  callMessages?: Record<string, import("./journal").CallMessage[]>;
   id: string;
   profile: Intake;
   sessions: Session[];
@@ -56,6 +58,14 @@ export type SeekerFile = {
   posts?: Post[];
   notificationsRead?: string[]; // ids of the Routes notifications the seeker has seen (journey.ts notificationsView)
   joinAnswered?: (string | JoinAnswer)[]; // the seeker's answers to "did the mentor join?" (journey.ts); a plain request id (older files) is a "yes"
+  /** Standalone mentor interview conducted directly in the community phone UI (when no pool token is attached). */
+  standaloneMentor?: MentorSide & {
+    name?: string;
+    seekerName?: string;
+    seekerStartsAs?: string;
+    seekerGoal?: string;
+    seekerQuestion?: string;
+  };
 };
 
 /**

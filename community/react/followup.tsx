@@ -456,6 +456,18 @@ export function followUpView(p: Phone, type: string): View | undefined {
       </>]
     }
     case 'availability':
+      if (p.isPersonalizedMentor) {
+        return ['Helping others', <>
+          <h3>{mentor.paused ? 'Helping others is paused' : 'You’re open to helping others'}</h3>
+          <p>
+            Routes works on give-and-take. Pausing stops new intro requests from people exploring your field — and locks your peer networking until you resume.
+          </p>
+          <p style={{ color: 'var(--grey)', fontSize: 13.5 }}>
+            Your past call and private journal updates stay available either way.
+          </p>
+          {action(p, 'pause', mentor.paused ? 'Resume helping & unlock networking' : 'Pause helping others', mentor.paused ? 'arrow-right' : 'clock')}
+        </>]
+      }
       return ['Message preferences', <>
         <h3>{mentor.paused ? 'New messages paused' : 'Open to private questions'}</h3>
         <p>Pausing stops new questions, updates and time requests from {p.firstName()}. You can still read past conversations, and a call you’ve both confirmed stays booked.</p>

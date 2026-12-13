@@ -5,6 +5,7 @@ import { act, cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { PhoneApp } from './App'
 import { Phone, slots } from './phone'
+import { communityContext, resolveAction } from './Routes'
 
 // jsdom has no modal dialogs yet.
 HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) { this.setAttribute('open', '') }
@@ -13,8 +14,10 @@ HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
   this.dispatchEvent(new Event('close'))
 }
 
-function open(code: number, paired = false) {
+// A paired phone models the exported file, which has no server, unless the test serves one.
+function open(code: number, paired = false, live = !paired) {
   const p = new Phone(paired)
+  p.live = live
   p.selected = code
   // These scenarios start at the invitation, after the optional reflection.
   for (const pair of p.worlds) for (const account of Object.values(pair))
@@ -37,8 +40,26 @@ function open(code: number, paired = false) {
 }
 const world = (p: Phone) => p.sharedWorlds()[p.scenario]
 
-beforeEach(() => localStorage.clear())
-afterEach(cleanup)
+// The Routes server as a phone sees it: a demo session, then whatever the test serves.
+function server(routes: Record<string, unknown>) {
+  return vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+    const path = String(url)
+    if (path === '/api/auth/demo') return new Response(JSON.stringify({ token: 'session', account: { seekerId: 'demo-test-00000000' } }))
+    return path in routes ? new Response(JSON.stringify(routes[path])) : new Response('{}', { status: 404 })
+  })
+}
+const sent = (request: ReturnType<typeof server>, path: string) =>
+  request.mock.calls.filter(([url]) => url === path).map(([, options]) => JSON.parse(String(options?.body)))
+
+beforeEach(() => {
+  localStorage.clear()
+  // No Routes server answers unless a test serves one.
+  vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 503 })))
+})
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
 
 for (const code of [7, 17]) {
   test(`scenario ${code}: both people opt in independently after their call`, async () => {
@@ -298,8 +319,7 @@ test('Routes stays private to the active profile and opens a member from the off
 })
 
 test('Routes submits one question to the guide without including private call notes', async () => {
-  const request = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-    new Response(JSON.stringify({ answer: 'Here is an example.' })))
+  const request = server({ '/api/ask': { answer: 'Here is an example.' } })
   try {
     const { p, user, tap } = open(17)
     p.state.notes = { main: 'Private draft' }
@@ -307,14 +327,116 @@ test('Routes submits one question to the guide without including private call no
     await tap('page:Routes')
     await user.type(screen.getByLabelText('Message the Routes agent'), 'What is a CRA?{Enter}')
     expect(await screen.findByText('Here is an example.')).toBeTruthy()
-    expect(request).toHaveBeenCalledTimes(1)
-    const [url, options] = request.mock.calls[0]
-    expect(url).toBe('/api/ask')
-    expect(JSON.parse(String(options?.body)).question).toBe('What is a CRA?')
-    expect(options?.body).not.toContain('Private draft')
+    const asked = sent(request, '/api/ask')
+    expect(asked).toHaveLength(1)
+    expect(asked[0].question).toBe('What is a CRA?')
+    expect(JSON.stringify(asked)).not.toContain('Private draft')
   } finally {
     request.mockRestore()
   }
+})
+
+test('each phone of the paired demo asks the Routes agent and opens the member it proposes', async () => {
+  const request = server({ '/api/ask': { mode: 'claude', answer: 'Clara is building a shift planner.', action: { type: 'member', id: 4, draft: '' } } })
+  try {
+    const { user, tap } = open(7, true, true)
+    await tap('joinAfterCall')
+    await tap('page:Routes')
+    expect(screen.getByText('Career guide')).toBeTruthy()
+    await user.type(screen.getByLabelText('Message the Routes agent'), 'Who can test my app?{Enter}')
+    expect(await screen.findByText('Clara is building a shift planner.')).toBeTruthy()
+    // The agent reads its own greeting, then the question.
+    expect(sent(request, '/api/ask')[0].history).toEqual([{ role: 'guide', text: 'Hi Álex! What would help most after your call with Lucía?' }])
+    await user.click(screen.getByText('Meet Clara'))
+    expect(screen.getByText('Connect with Clara')).toBeTruthy()
+  } finally {
+    request.mockRestore()
+  }
+})
+
+test('Routes drafts a message for the call partner and leaves sending to the member', async () => {
+  const draft = 'Hi Lucía, I showed my demo to a courier and rebuilt it around his route.'
+  const request = server({ '/api/ask': { mode: 'claude', answer: 'Here is a draft to edit.', action: { type: 'message_partner', id: -1, draft } } })
+  try {
+    const { p, user, tap } = open(7)
+    await tap('joinAfterCall')
+    await tap('page:Routes')
+    await user.type(screen.getByLabelText('Message the Routes agent'), 'Help me write to Lucía{Enter}')
+    await user.click(await screen.findByText('Review message to Lucía'))
+    expect((screen.getByLabelText('Message') as HTMLTextAreaElement).value).toBe(draft)
+    expect(p.state.sent).toBeUndefined()
+    expect(world(p)[7].sent).toBeUndefined()
+  } finally {
+    request.mockRestore()
+  }
+})
+
+test('Routes words a question for the community and the member decides whether to post it', async () => {
+  const draft = 'How do you practice a client demo without a client?'
+  const request = server({ '/api/ask': { mode: 'claude', answer: 'Nobody has answered that yet.', action: { type: 'ask_community', id: -1, draft } } })
+  try {
+    const { p, user, tap } = open(7)
+    await tap('joinAfterCall')
+    await tap('page:Routes')
+    await user.type(screen.getByLabelText('Message the Routes agent'), 'Ask the others for me{Enter}')
+    await user.click(await screen.findByText('Ask the community'))
+    expect((screen.getByLabelText('What would you like to know?') as HTMLTextAreaElement).value).toBe(draft)
+    expect(p.state.topics).toBeUndefined()
+  } finally {
+    request.mockRestore()
+  }
+})
+
+test('the recommendation is asked for during the call follow-up, so the community opens on it', async () => {
+  const request = server({ '/api/community/recommend': { id: 3 } })
+  try {
+    const { tap } = open(7)
+    await vi.waitFor(() => expect(sent(request, '/api/community/recommend')).toHaveLength(1))
+    await act(() => new Promise<void>((done) => setTimeout(done, 0)))
+    await tap('joinAfterCall')
+    // Daniel is the server's pick. Without it the phone would have shown Clara first.
+    expect(screen.getByText('Meet Daniel')).toBeTruthy()
+    expect(sent(request, '/api/community/recommend')).toHaveLength(1)
+  } finally {
+    request.mockRestore()
+  }
+})
+
+test('a button from the agent must point at something this member can open', () => {
+  const p = new Phone()
+  p.selected = 7
+  p.state.inCircle = true
+  expect(resolveAction(p, { type: 'member', id: 4, draft: '' })).toEqual({ link: 'match:4', label: 'Meet Clara' })
+  expect(resolveAction(p, { type: 'member', id: 0, draft: '' })).toEqual({ link: 'thread', label: 'Message Lucía', draft: '' })
+  expect(resolveAction(p, { type: 'answer', id: 1, draft: '' })).toEqual({ link: 'answer:1', label: 'Read Inés’s answer' })
+  expect(resolveAction(p, { type: 'meetup', id: -1, draft: '' })).toEqual({ link: 'event', label: 'See the meetup' })
+  // Themself, people outside the circle, answers that do not exist and anything unknown.
+  for (const action of [{ type: 'member', id: 7 }, { type: 'member', id: 9 }, { type: 'member', id: 999 }, { type: 'answer', id: 9 },
+    { type: 'none', id: -1 }, { type: 'resetDemo' }, 'match:4', null])
+    expect(resolveAction(p, action)).toBeUndefined()
+  p.mentor.paused = true
+  expect(resolveAction(p, { type: 'message_partner', id: -1, draft: 'Hi' })).toBeUndefined()
+})
+
+test('the agent is told only what the community can already see', () => {
+  const p = new Phone()
+  p.selected = 17
+  Object.assign(p.state, {
+    inCircle: true,
+    reflection: { takeaway: 'secret takeaway', rating: 'Helpful', deferred: false },
+    debrief: { task: 'secret plan', when: 'This week', takeaway: 'secret note', rating: null },
+    notes: { main: 'secret draft' },
+    sent: [{ text: 'secret message', at: 1 }],
+    contacts: { 3: ['secret chat'] },
+    progress: { milestone: 'I rewrote my CV', note: 'secret update', kind: 'progress', at: 1 },
+  })
+  const context = communityContext(p)
+  expect(JSON.stringify(context)).not.toContain('secret')
+  // The call partner by first name and public role, and the step that came out of the call.
+  expect(context.call).toEqual({ with: 'María', role: 'CRA at ICON', nextStep: p.circle.task, tip: p.circle.hint })
+  expect(context.members.map(m => m.first)).not.toContain('María')
+  p.mentor.inCircle = true
+  expect(communityContext(p).members[0]).toMatchObject({ id: 0, first: 'María' })
 })
 
 test('one question connects the two phones, from following to an anonymous thank-you', async () => {
@@ -462,27 +584,28 @@ test('Paquita can review a CV example before sending it and follow up privately'
 })
 
 test('CV help is editable before submitting and includes only community context',async()=>{
-  const request=vi.spyOn(globalThis,'fetch').mockResolvedValue(new Response(JSON.stringify({mode:'claude',answer:'Start with a checklist.'})))
+  const request=server({'/api/ask':{mode:'claude',answer:'Start with a checklist.'}})
   try {
     const {p,tap,user}=open(17)
     p.state.notes={main:'Private call note'}
     p.state.sent=[{text:'Private inbox',at:1}]
     await tap('joinAfterCall')
     await user.click(screen.getByText('Draft my CV line with Routes'))
-    expect(request).not.toHaveBeenCalled()
+    expect(sent(request,'/api/ask')).toHaveLength(0)
     await user.click(screen.getByLabelText('Send'))
     expect(await screen.findByText('Start with a checklist.')).toBeTruthy()
-    const body=JSON.parse(String(request.mock.calls[0][1]?.body))
+    const [body]=sent(request,'/api/ask')
     expect(body.community).toContain('ICU nurse')
-    expect(body.community).not.toContain('María')
-    expect(JSON.stringify(body)).not.toContain('Private')
+    // María has not joined: she is the call partner, not a member the agent can recommend.
+    expect(JSON.parse(body.community).members.map((m:{first:string})=>m.first)).not.toContain('María')
+    expect(JSON.stringify(body)).not.toMatch(/Private call note|Private inbox/)
     await user.click(screen.getByText('Review with Hugo'))
     expect(screen.getByText('Connect with Hugo')).toBeTruthy()
   } finally {request.mockRestore()}
 })
 
 test('AI outage clearly identifies the local suggestion',async()=>{
-  const request=vi.spyOn(globalThis,'fetch').mockResolvedValue(new Response(JSON.stringify({mode:'offline'})))
+  const request=server({'/api/ask':{mode:'offline'}})
   try {
     const {tap,user}=open(17)
     await tap('joinAfterCall')
