@@ -261,9 +261,12 @@ export function RoadmapView({ p, roadmap }: { p: Phone; roadmap: CareerRoadmap }
           <strong>{roadmap.originLabel}</strong>
           <small>{roadmap.originSub}</small>
         </div>
-        <div className="rmCallPill">
-          {icon('circle-check', 13)} {roadmap.callLabel}
-        </div>
+        {/* The call joins the route when it has happened: before that the route goes from where they are to its steps. */}
+        {roadmap.callLabel && (
+          <div className="rmCallPill">
+            {icon('circle-check', 13)} {roadmap.callLabel}
+          </div>
+        )}
 
         {nodes.map((node, i) => {
           const isDone = doneIds.includes(node.id)

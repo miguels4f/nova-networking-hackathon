@@ -1,0 +1,163 @@
+// The time between sending an introduction and the call. The community is open from the moment the introduction is
+// sent, but it only shows what exists: before anyone answers there is no mentor, no name and no chat (a row that
+// waits would read as a rejection), and the journal stays locked. When the mentor says yes their chat appears, and the
+// time is picked there. The server says where things stand (/api/community/stage); this file follows it.
+import { useEffect, useState } from 'react'
+import { CalendarCheck, Check, Clock, Lock } from 'lucide-react'
+import { post } from './api'
+import type { Phone } from './phone'
+
+export type IntroStage = {
+  stage: 'none' | 'pending' | 'accepted' | 'scheduled' | 'met'
+  demo?: boolean
+  mentorId?: string
+  firstName?: string
+  requestId?: string | null
+  slots?: { iso: string; text: string }[]
+  scheduledText?: string
+  meetingUrl?: string | null
+}
+
+const stageOf = (p: Phone) => p.roadmap?.stage
+/** Nobody has said yes yet: no mentor to show anywhere. */
+export const noMentorYet = (p: Phone) => stageOf(p) === 'pending' || stageOf(p) === 'none'
+/** A mentor said yes, the call has not happened: their chat is about the time, not about the call. */
+export const awaitingCall = (p: Phone) => stageOf(p) === 'accepted' || stageOf(p) === 'scheduled'
+/** The call has not happened yet (or nobody has even answered): nothing may speak of "your call". */
+export const beforeCall = (p: Phone) => noMentorYet(p) || awaitingCall(p)
+/** The journal is shared with a mentor: it opens when there is one. */
+export const journalLocked = (p: Phone) => noMentorYet(p)
+export const introOf = (p: Phone): IntroStage | undefined => p.roadmap?.intro
+const cap = (s = '') => s.charAt(0).toUpperCase() + s.slice(1)
+
+/** Asks the server where the introduction stands while there is something to wait for, and brings the news in. */
+export function StageWatch({ p }: { p: Phone }) {
+  useEffect(() => {
+    const road = p.roadmap
+    if (!road || p.isPersonalizedMentor || !road.stage || road.stage === 'met') return
+    let stopped = false
+    let busy = false
+    let played = false
+    const since = Date.now()
+    async function look() {
+      if (stopped || busy || document.hidden || !p.roadmap) return
+      busy = true
+      try {
+        const now = p.roadmap.stage
+        // A demo account has no real mentor to answer: their yes arrives by itself after a little while in the community.
+        if (now === 'pending' && p.roadmap.intro?.demo && p.roadmap.intro.mentorId && !played && Date.now() - since > 18000) {
+          played = true
+          await post(p, '/api/demo/accept', { mentorId: p.roadmap.intro.mentorId }, 8000)
+        }
+        const res = await post(p, '/api/community/stage', {}, 6000)
+        const next = res.ok ? ((await res.json().catch(() => null)) as IntroStage | null) : null
+        if (!next || stopped || !p.roadmap) return
+        if (next.stage === 'met' && now !== 'met') return void location.reload() // the call happened: the community is rebuilt with it
+        const changed = next.stage !== now
+        p.roadmap.intro = next
+        p.roadmap.stage = next.stage
+        if (changed && next.stage === 'accepted') {
+          p.roadmap.introUnread = true
+          p.notify(`${cap(next.firstName) || 'Someone'} accepted to talk with you`)
+        }
+        if (changed) p.render()
+      } catch { /* a missed look is tried again */ } finally {
+        busy = false
+      }
+    }
+    const timer = window.setInterval(() => void look(), 4000)
+    return () => { stopped = true; window.clearInterval(timer) }
+  }, [p])
+  return null
+}
+
+/** The mentor's chat before the call: their yes and the time, then the booking. Nothing to write yet. */
+export function IntroThread({ p, back }: { p: Phone; back: () => void }) {
+  const intro = introOf(p)
+  const [ix, setIx] = useState(0)
+  const [busy, setBusy] = useState(false)
+  const [note, setNote] = useState('')
+  useEffect(() => {
+    if (p.roadmap?.introUnread) { p.roadmap.introUnread = false; p.render() }
+  }, [p])
+  if (!intro) return null
+  const name = cap(intro.firstName) || 'Your mentor'
+  const slots = intro.slots ?? []
+  const slot = slots.length ? slots[ix % slots.length] : undefined
+  async function refresh() {
+    const res = await post(p, '/api/community/stage', {}, 6000)
+    const next = res.ok ? ((await res.json().catch(() => null)) as IntroStage | null) : null
+    if (next && p.roadmap) { p.roadmap.intro = next; p.roadmap.stage = next.stage; p.render() }
+  }
+  async function approve() {
+    if (!slot || !intro?.requestId || busy) return
+    setBusy(true); setNote('')
+    try {
+      const res = await post(p, '/api/schedule', { requestId: intro.requestId, when: slot.iso }, 12000)
+      const out = await res.json().catch(() => ({}))
+      if (res.ok && (out.ok || out.reason === 'already_scheduled')) await refresh()
+      else setNote(out.reason === 'bad_slot' ? 'That time is no longer available. Pick another.' : 'This chat is not available right now.')
+    } catch { setNote('I could not book it. Try again.') } finally { setBusy(false) }
+  }
+  async function hadIt() {
+    if (!intro?.mentorId || busy) return
+    setBusy(true)
+    try {
+      await post(p, '/api/meeting/met', { mentorId: intro.mentorId }, 12000)
+      location.reload() // the community is rebuilt with the call in it
+    } catch { setBusy(false); setNote('I could not save that. Try again.') }
+  }
+  return (
+    <div className="waThread">
+      <div className="waChatHeader">
+        <button type="button" className="waBackBtn" aria-label="Back to Chats" onClick={back}>‹</button>
+        <span className="waChatAvatar">{name.charAt(0)}</span>
+        <span className="waChatTitle"><strong>{name}</strong><small>Mentor</small></span>
+      </div>
+      <div className="waLog" role="log" aria-label={`Conversation with ${name}`}>
+        <span className="waDatePill">{intro.stage === 'scheduled' ? 'Your call is booked' : 'Good news'}</span>
+        <div className="introCard">
+          {intro.stage === 'accepted' ? (
+            <>
+              <strong>{name} accepted to talk with you</strong>
+              {slot ? <p><Clock size={15} /> {slot.text} (Madrid time) · 30 minutes</p> : <p>The times they offered have passed. They will offer new ones.</p>}
+              <small>Approving shares your name and email with {name}.</small>
+              {note && <small className="introNote">{note}</small>}
+              {slot && (
+                <div className="introActions">
+                  <button type="button" className="primary" disabled={busy} onClick={() => void approve()}><Check size={16} /> {busy ? 'Booking…' : 'Approve'}</button>
+                  {slots.length > 1 && <button type="button" className="secondary" disabled={busy} onClick={() => setIx(ix + 1)}>Another time</button>}
+                </div>
+              )}
+            </>
+          ) : (
+            <>
+              <strong><CalendarCheck size={17} /> You’re booked with {name}</strong>
+              <p>{intro.scheduledText ? `${intro.scheduledText} (Madrid time) · 30 minutes` : 'The time is confirmed.'}</p>
+              {intro.meetingUrl
+                ? <a className="primary" href={intro.meetingUrl} target="_blank" rel="noreferrer">Join the call</a>
+                : <small>{intro.demo ? 'Demo mode: no email is sent.' : 'You’ll each get an email with the time and the link.'}</small>}
+              {note && <small className="introNote">{note}</small>}
+              {intro.demo && (
+                <div className="introActions">
+                  <button type="button" className="secondary" disabled={busy} onClick={() => void hadIt()}>{busy ? 'One moment…' : 'I had the chat'}</button>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/** What the journal's place shows while it is locked. */
+export function JournalLocked() {
+  return (
+    <div className="journalLocked">
+      <Lock size={20} />
+      <strong>Your journal opens with your first mentor</strong>
+      <p>It is where you note what you try after a call, and what you choose to share with them. Meanwhile, your route has steps you can start on your own.</p>
+    </div>
+  )
+}

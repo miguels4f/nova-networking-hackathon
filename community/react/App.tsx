@@ -6,6 +6,7 @@ import { RoutesLogo } from './RoutesLogo'
 import { Fragment, useEffect, useLayoutEffect, useRef, useSyncExternalStore, type MouseEvent, type ReactNode } from 'react'
 import { QuestionsMenu } from './Community'
 import { Routes } from './Routes'
+import { StageWatch } from './intro'
 import { WhatsAppChatsList, WhatsAppThreadRouter } from './WhatsAppHub'
 import { RoadmapView } from './RoadmapView'
 import { MentorInvite, MentorNetworkHome, MentorPrivateSpace } from './MentorSpace'
@@ -138,7 +139,7 @@ export function PhoneApp({ phone: p }: { phone: Phone }) {
     page === 'Routes' && 'routing',
   ]
   const unread = p.unreadCount()
-  const waChatsBadge = (p.routesUnread ? 1 : 0) + p.directUnread
+  const waChatsBadge = (p.routesUnread ? 1 : 0) + p.directUnread + (p.roadmap?.introUnread ? 1 : 0)
   const active =
     page === 'Roadmap' ? 'Roadmap'
     : page === 'MentorHome' ? 'MentorHome'
@@ -147,6 +148,7 @@ export function PhoneApp({ phone: p }: { phone: Phone }) {
     : 'Home'
   return (
     <div id="app" className={classes.filter(Boolean).join(' ')}>
+      <StageWatch p={p} />
       <main id="screen" ref={main}>
         {p.beforeInvitation ? <div className="reflectionBackdrop"/> : page === 'Path' && !p.hasCircle() && !p.state.inviteLater
           ? (isMentorApp ? <MentorInvite p={p} /> : <Invitation p={p} />)

@@ -74,6 +74,10 @@ export type CareerRoadmap = {
   mentorDraft?: string
   mentorJoined?: boolean
   mentorInviteUrl?: string
+  /** Where the person's introduction stands (intro.tsx): missing in older data means the call already happened. */
+  stage?: 'none' | 'pending' | 'accepted' | 'scheduled' | 'met'
+  intro?: import('./intro').IntroStage
+  introUnread?: boolean
   nodes: RoadmapNode[]
   proactiveDrops: ProactiveDrop[]
   source: 'claude_web' | 'claude' | 'profile'

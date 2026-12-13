@@ -69,6 +69,7 @@ import {
   recordFeedback as recordMeetingFeedback, savePrep, seekerMeetings, setOnMeetingCancelled, sharedDb, warmMentors, withTimeout,
   get as poolGet, getSecret, readToken,
 } from "../../pool/src/index";
+import { whenText } from "./mailText";
 import { applyEdit, buildDraft, cleanIntroMessage, draftSigParts, validateIntroRequest, type Draft, type DraftDeps } from "./draft";
 import { BadRequest, codeOf, loggable } from "./errors";
 import { analyzeMeeting, askCommunity, askGuide, claudeFailure, draftIntroWhy, englishOf, selfIntro, matchCommunityQuestion, recommendMember, extractProfile, feedbackTurn, interviewTurn, writePrep, mentorCard, mentorRoomTurn, runRoutesSkill, judgeRoutes, editArticles } from "./claude";
@@ -191,7 +192,7 @@ const MENTOR_TOKEN_COMMUNITY_ROUTES = new Set([
 ]);
 const SEEKER_ROUTES = [
   "/api/english", "/api/seeker", "/api/turn", "/api/voice/start", "/api/voice/turns", "/api/draft", "/api/request", "/api/updates", "/api/schedule", "/api/no-show", "/api/notifications/read", "/api/demo/accept", "/api/demo/mentor-room", ...JOURNEY_ROUTES,
-  "/api/community/journal", "/api/community/chat", "/api/community/sync", "/api/community/recommend", "/api/community/bootstrap", "/api/community/mentor-interview", "/api/community/use-session", "/api/community/skill",
+  "/api/community/journal", "/api/community/chat", "/api/community/sync", "/api/community/recommend", "/api/community/bootstrap", "/api/community/stage", "/api/community/mentor-interview", "/api/community/use-session", "/api/community/skill",
   ...MEETING_ROUTES,
 ];
 const turnsOk = (h: unknown, max: number) =>
@@ -292,7 +293,7 @@ function check(b: any, path: string) {
         b.titles.some((t: unknown) => typeof t !== "string" || t.length > 240)) throw new BadRequest("invalid community questions");
     return;
   }
-  if (path === "/api/community/journal" || path === "/api/community/chat" || path === "/api/community/sync" || path === "/api/community/bootstrap" || path === "/api/community/use-session") return;
+  if (path === "/api/community/journal" || path === "/api/community/chat" || path === "/api/community/sync" || path === "/api/community/bootstrap" || path === "/api/community/stage" || path === "/api/community/use-session") return;
   if (path === "/api/community/mentor-interview") {
     if (b.history !== undefined && !turnsOk(b.history, 40)) throw new BadRequest("history must be a list of up to 40 {role, text} turns");
     return;
@@ -526,6 +527,34 @@ async function resolveCallFile(
     }
   }
   throw new BadRequest("Call not found");
+}
+
+/**
+ * Where the person's introduction stands, for their community: it opens as soon as the introduction is sent, and what
+ * it shows follows this. "pending": nobody has answered, so there is no mentor, no name and no chat (a waiting row
+ * would read as a rejection). "accepted": the mentor said yes and offers times; their chat appears and the time is
+ * picked there. "scheduled": the call is booked. "met": it happened. Never a decline (seekerView hides it).
+ */
+type IntroStage = {
+  stage: "none" | "pending" | "accepted" | "scheduled" | "met";
+  demo: boolean;
+  mentorId?: string;
+  firstName?: string;
+  requestId?: string | null;
+  slots?: { iso: string; text: string }[];
+  scheduledText?: string;
+  meetingUrl?: string | null;
+};
+function introStage(f: SeekerFile): IntroStage {
+  const rank = (st: string) => (st === "met" ? 4 : st === "scheduled" ? 3 : st === "accepted" ? 2 : st === "sent" ? 1 : 0);
+  const v = [...seekerView(f)].sort((a, b) => rank(b.status) - rank(a.status) || b.at.localeCompare(a.at))[0];
+  const demo = isDemo(f.id);
+  if (!v || !rank(v.status)) return { stage: "none", demo };
+  if (v.status === "sent") return { stage: "pending", demo, mentorId: v.mentorId }; // no name: nobody has answered yet
+  const base = { demo, mentorId: v.mentorId, firstName: v.firstName, requestId: v.requestId };
+  if (v.status === "accepted") return { ...base, stage: "accepted", slots: v.slots.map((iso) => ({ iso, text: whenText(iso) })) };
+  if (v.status === "scheduled") return { ...base, stage: "scheduled", scheduledText: v.scheduledFor ? whenText(v.scheduledFor) : "", meetingUrl: v.meetingUrl };
+  return { ...base, stage: "met" };
 }
 
 /** The person's name in a community. Without one (a demo account): "You" in their own community, "Your mentee" in their mentor's. */
@@ -1118,6 +1147,8 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
       journal: journalFor(f, r)?.entries ?? [],
     };
   },
+  // Where the person's introduction stands (introStage): the community asks every few seconds while it waits.
+  "/api/community/stage": async ({ seekerId }) => introStage(await seekerWithPool(seekerId)),
   "/api/community/bootstrap": async ({ seekerId, mentorId, manual, refresh, role }) => {
     let f = await seekerWithPool(seekerId);
     // Mentor mode: use this session's call if present, else fall back to the most recent local demo call
@@ -1238,9 +1269,14 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
       }));
       return { status: "needs_context", recentSessions };
     }
-    const r = pickPrimaryRequest(f, typeof mentorId === "string" ? mentorId : undefined);
+    // Before the call the community is built from the interview alone: no mentor's path, no call, and before a yes
+    // no name either. The route still shows what they can do; the mentor and the call join it when they exist.
+    const intro = introStage(f);
+    const hadCall = intro.stage === "met";
+    const picked = pickPrimaryRequest(f, typeof mentorId === "string" ? mentorId : undefined);
+    const r = hadCall ? picked : undefined;
     const mentor = r ? await findMentor(r.mentorId) : undefined;
-    const mentorName = r?.firstName || (r ? await firstNameOf(r.mentorId) : "") || "Your mentor";
+    const mentorName = (intro.stage !== "pending" && intro.stage !== "none" && (picked?.firstName || (picked ? await firstNameOf(picked.mentorId) : ""))) || "Your mentor";
     const seekerName = resolveSeekerName(f, mentorName, true);
     const input = buildPersonalizeInput({
       role: "seeker",
@@ -1250,6 +1286,7 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
       mentor,
       mentorSide: r?.mentorSide,
     });
+    if (!hadCall) input.stage = "before_first_call";
     const seekerFirst = seekerName.split(/\s+/)[0] || "You";
     const mentorFirst = mentorName.split(/\s+/)[0] || "Mentor";
     const mToken = r && (isDemo(f.id) || !process.env.DATABASE_URL) ? mentorToken(f.id, r.mentorId) : undefined;
@@ -1281,10 +1318,14 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
     return {
       status: "ready",
       role: "seeker",
-      circle: { ...circle, journal: journalFor(f, r), directChat: messagesFor(f, r) },
+      // No journal and no chat with a mentor until there is one (the page keeps the journal locked meanwhile).
+      circle: hadCall ? { ...circle, journal: journalFor(f, r), directChat: messagesFor(f, r) } : circle,
       roadmap: {
         ...roadmap,
+        ...(hadCall ? {} : { callLabel: "", mentorDraft: "", mentorJoined: false, mentorInviteUrl: undefined }),
         callId: callKey(f, r),
+        stage: intro.stage,
+        intro,
       },
       source,
       seekerSummary: {

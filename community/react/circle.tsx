@@ -2,6 +2,8 @@ import { RoutesLogo } from './RoutesLogo'
 // The circle a person may join after their call: this week, people, answers and meetups,
 // plus every sheet that opens over the phone. Ported from the classic prototype's app.js.
 import { Fragment } from 'react'
+import { Lock } from 'lucide-react'
+import { journalLocked } from './intro'
 import comillas from '../assets/comillas.svg'
 import { careerCircle, mentorId, mentorPeers, seekerId, university, type Circle, type Member } from './data'
 import type { Phone } from './phone'
@@ -274,7 +276,9 @@ function profile(p: Phone): View {
       </div>
     )}
     {p.roadmap
-      ? action(p,'activity','My journal','notebook-pen','secondary')
+      ? journalLocked(p)
+        ? <button type="button" className="secondary journalRowLocked" disabled><Lock size={17} aria-hidden="true" /> My journal <small>opens with your first mentor</small></button>
+        : action(p,'activity','My journal','notebook-pen','secondary')
       : p.isPersonalizedMentor
         ? action(p,'activity','People I’ve helped','users','secondary')
         : action(p,'activity','My impact','bell','secondary')}

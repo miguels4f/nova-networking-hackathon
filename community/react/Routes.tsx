@@ -1,4 +1,5 @@
 import { RoutesLogo } from './RoutesLogo'
+import { beforeCall } from './intro'
 import { post } from './api'
 // Post-call version of Miguel's Routes chat (7bc8dfb, d706c94).
 // The interview stays in caminos. Only explicit questions go to its guide endpoint.
@@ -51,7 +52,7 @@ function localAnswer(p: Phone, question: string) {
 
 const greeting = (p: Phone) => p.otherAccount().reply
   ? p.members[p.otherId()].first + ' answered the community question. Want a small exercise to try next?'
-  : 'Hi ' + p.members[p.me].first + '! What would help most after your call with ' + p.members[p.otherId()].first + '?'
+  : (beforeCall(p) ? 'Hi! What would help most with your first steps?' : 'Hi ' + p.members[p.me].first + '! What would help most after your call with ' + p.members[p.otherId()].first + '?')
 
 // What the agent is told. Only the member's public profile, who the call was with, the step
 // that came out of it and what every member of the community can already see. Private notes,
