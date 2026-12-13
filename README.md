@@ -79,8 +79,10 @@ Every other variable (email, reminders, push, voice, calls) is listed with what 
 | Claude | `caminos/src/claude.ts` | One module: Haiku 5.5 for the conversation, Opus 5.5 for ranking, introductions and the call analysis |
 | Hosting | Railway | `caminos/Dockerfile`, MySQL on the same project |
 
-Data: the organisers' synthetic kit and the team's own mentor list. Real profiles never leave the database,
-and during the hackathon every email goes to one team inbox.
+Data: one mentor pool in MySQL with 1,046 people from Nova's profiles, 200 from the organisers' synthetic kit and
+49 from the team's community lists (people per source, counted in the team database on 13 Dec); 1,139 of them have
+enough data to be matched. Nova's profiles live only in that database, never in this repo, and during the
+hackathon every email goes to one team inbox, so no real person is written to.
 
 ## Built with Claude Code
 
