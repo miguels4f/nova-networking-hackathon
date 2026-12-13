@@ -34,7 +34,7 @@ export type IntroPerson = IntroSeeker & { firstName?: string | null; picture?: s
 export const SUBJECT_MAX = 200;
 /** How long the call is, everywhere (intro, accept page, schedule emails). */
 export const CALL_MINUTES = 30;
-export const INTRO_LINE = "I'm the Routes agent, an AI assistant that connects people who want to change jobs with people who already made that move.";
+export const INTRO_LINE = "I'm Routes, an AI assistant that connects people who want to change jobs with people who already made that move.";
 export const ASK =
   `Could you spare ${CALL_MINUTES} minutes to help someone start the path you walked? If you accept, I'll put you in touch and you pick the times that suit you. ` +
   `If not, that's completely fine: this person will never receive a rejection.`;

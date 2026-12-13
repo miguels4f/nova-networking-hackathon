@@ -137,7 +137,7 @@ describe("buildDraft: the seeker card (name and Google picture)", () => {
   it("shows the stored first name, picture, line, studies and destination, in the structured shape", async () => {
     const draft = await buildDraft(ask, deps({ education: "Grado en ADE" }, {}, contact).d);
     expect(draft.seeker).toEqual({ firstName: "Ana", picture: PIC, line: "Gestora de banca personal · Madrid", studies: "Grado en ADE", destination: "Tecnología" });
-    expect(draft.intro).toBe("I'm the Routes agent, an AI assistant that connects people who want to change jobs with people who already made that move. Ana would like to talk to you.");
+    expect(draft.intro).toBe("I'm Routes, an AI assistant that connects people who want to change jobs with people who already made that move. Ana would like to talk to you.");
     expect(draft.subject).toBe("Ana, from gestora de banca personal to tecnología: a 30-minute chat?");
     const template = await buildDraft(ask, deps({ education: "Grado en ADE" }, { claude: null }, contact).d);
     expect(template.why).toContain("where Ana is today"); // the template names the seeker; it never goes to Claude

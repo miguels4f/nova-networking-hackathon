@@ -11,7 +11,7 @@ import { googlePicture } from "./text";
 
 export type Rendered = { subject: string; text: string; html: string };
 
-const AGENT_LINE = "Routes is an AI agent, not a person.";
+const AGENT_LINE = "Routes is an AI assistant, not a person.";
 
 /** HTML escape for text from data or from the draft. */
 export function esc(s: string): string {
@@ -60,7 +60,7 @@ export function logoUrl(publicUrl: string | undefined = process.env.PUBLIC_URL):
 }
 
 /**
- * The header: the app's pill (white, thin border) with the logo and "Routes agent". The mail logo is already cropped to the
+ * The header: the app's pill (white, thin border) with the logo and the name, "Routes". The mail logo is already cropped to the
  * artwork, so no client has to support overflow tricks.
  */
 function header(): string {
@@ -69,7 +69,7 @@ function header(): string {
   return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="background:#ffffff;border:1px solid ${C.deckLine};border-radius:30px"><tr>` +
     `<td style="padding:5px 4px 5px 8px">` +
     `<img src="${esc(logo)}" alt="Routes" width="83" height="44" style="display:block;width:83px;height:44px;border:0"></td>` +
-    `<td style="padding:0 18px 0 8px;font:600 15px/1 ${SANS};color:${C.ink};white-space:nowrap">Routes agent</td></tr></table>`;
+    `<td style="padding:0 18px 0 8px;font:600 15px/1 ${SANS};color:${C.ink};white-space:nowrap">Routes</td></tr></table>`;
 }
 
 /** One row of the card. */
@@ -134,7 +134,7 @@ const cardText = (card: IntroCard) =>
 export type IntroInput = {
   mentorFirstName: string | null;
   subject: string;
-  intro: string; // "I'm the Routes agent, ... <Name> would like to talk to you."
+  intro: string; // "I'm Routes, ... <Name> would like to talk to you."
   why: string; // why you: the mentor's path against the seeker's
   ask: string; // the 30 minutes and the way out
   seeker: IntroCard;
@@ -196,7 +196,7 @@ export type ScheduleInput = {
 export function scheduleEmail(x: ScheduleInput): Rendered {
   const when = whenText(x.whenIso);
   const greeting = x.toFirstName ? `Hello ${x.toFirstName},` : "Hello,";
-  const intro = `This is the Routes agent, an AI assistant. Your ${CALL_MINUTES}-minute chat now has a date: ${when} (Madrid time).`;
+  const intro = `This is Routes, an AI assistant. Your ${CALL_MINUTES}-minute chat now has a date: ${when} (Madrid time).`;
   const reply = x.canReply ? `If you want to write before the chat, reply to this email: it will reach ${x.otherFirstName || "the other person"}.` : "";
   const stop = x.stopUrl ? `If you don't want to receive more messages from Routes: ${x.stopUrl}` : "";
 

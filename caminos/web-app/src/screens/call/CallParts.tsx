@@ -11,7 +11,7 @@ import type { MeetingState } from "./useMeeting";
 /** «Volver con el agente»: back to the interview (the agent). */
 export function ToAgentButton() {
   const { go } = useNav();
-  return <button type="button" className="quiet" onClick={() => go({ name: "interview" })}>Volver con el agente</button>;
+  return <button type="button" className="quiet" onClick={() => go({ name: "interview" })}>Volver con Routes</button>;
 }
 
 /** The frame of every call screen: title, time, buttons in one column. */

@@ -14,6 +14,12 @@ describe("voz natural (ElevenLabs Agents)", () => {
     expect(voicePrompt()).toContain("Work personality");
   });
 
+  it("it is Routes, a personal assistant: an AI that says so, but never \"an agent\"", () => {
+    expect(voicePrompt()).toContain("you never call yourself an agent");
+    expect(voicePrompt()).toContain("never pretend to be a person");
+    expect(agentConfig().conversation_config.agent.dynamic_variables.dynamic_variable_placeholders.primer_mensaje).toMatch(/^Hi, I'm Routes\. I'm here to listen/);
+  });
+
   it("the agent answers fast and in short turns: no reasoning before speaking, eager turns, spoken manners", () => {
     const c = agentConfig().conversation_config;
     expect(c.agent.prompt.llm).toBe("claude-sonnet-5-5");

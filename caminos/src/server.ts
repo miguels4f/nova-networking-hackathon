@@ -335,7 +335,7 @@ function legacyDraftText(d: Draft, question: string) {
   return {
     top: [d.to ? `Hello ${d.to},` : "Hello,", d.intro, d.why].join("\n\n"),
     question: question.trim(),
-    bottom: `${d.ask}\n\nKind regards,\nThe Routes agent`,
+    bottom: `${d.ask}\n\nKind regards,\nRoutes`,
   };
 }
 
@@ -387,7 +387,7 @@ const seekerWithPool = async (seekerId: string) => {
 async function poolRequest({ seekerId, mentorId, subject, intro, why, ask, seeker, cited, sig }: any) {
   if (!checkDraft(draftSigParts(seekerId, mentorId, { subject, intro, why, ask, seeker, cited }), sig)) throw new BadRequest("the draft changed, ask for it again");
   const f = await getSeeker(seekerId);
-  if (missingFields(f.profile).length) throw new BadRequest("finish your conversation with the agent first");
+  if (missingFields(f.profile).length) throw new BadRequest("finish your conversation with Routes first");
   const to = await shownName(mentorId);
   // The journey record on the seeker's file (Miguel's meeting, feedback and community steps read it, keyed by mentorId).
   const record = (poolRequestId?: string): Omit<IntroRequest, "at"> => ({
@@ -430,7 +430,7 @@ async function poolRequest({ seekerId, mentorId, subject, intro, why, ask, seeke
 /** DEPRECATED legacy request (the current Routes tab): saved on the seeker's record only, never in the pool, nothing sent. */
 async function legacyRequest(b: any) {
   let f = await getSeeker(b.seekerId);
-  if (missingFields(f.profile).length) throw new BadRequest("finish your conversation with the agent first");
+  if (missingFields(f.profile).length) throw new BadRequest("finish your conversation with Routes first");
   const live = await findMentor(b.mentorId);
   if (!live) throw new BadRequest("this mentor is no longer available");
   const mine = f.requests?.some((r) => r.mentorId === b.mentorId);

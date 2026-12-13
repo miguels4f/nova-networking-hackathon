@@ -47,14 +47,14 @@ export function PrepScreen({ requestId }: { requestId: string }) {
                     <ol>{c.prep.questions.map((q, i) => <li key={i}>{q}</li>)}</ol>
                   </div>
                 ) : busy ? (
-                  <p className="note">El agente prepara tu llamada…</p>
+                  <p className="note">Routes prepara tu llamada…</p>
                 ) : error ? (
                   <>
                     <p className="note">{error}</p>
                     <div className="btns"><button type="button" className="primary" onClick={loadPrep}>Reintentar</button></div>
                   </>
                 ) : (
-                  <p className="note">El agente prepara tu llamada…</p>
+                  <p className="note">Routes prepara tu llamada…</p>
                 )}
               </MeetCard>
             );

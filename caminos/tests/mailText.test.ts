@@ -10,7 +10,7 @@ const PIC = "https://lh3.googleusercontent.com/a/ACg8ocJ_x=s96-c";
 const intro: IntroInput = {
   mentorFirstName: "Lucía",
   subject: "Ana, from gestora to producto: a 30-minute chat?",
-  intro: "I'm the Routes agent, an AI assistant that connects people who want to change jobs with people who already made that move. Ana would like to talk to you.",
+  intro: "I'm Routes, an AI assistant that connects people who want to change jobs with people who already made that move. Ana would like to talk to you.",
   why: "I'm writing to you because you started as a bank advisor.\n\nIt's exactly the path Ana is considering.",
   ask: "Could you spare 30 minutes to help someone start the path you walked? If you accept, I'll put you in touch.",
   seeker: { firstName: "Ana", picture: PIC, line: "Gestora de banca · Madrid", studies: "Grado en ADE", destination: "Tecnología" },
@@ -64,7 +64,7 @@ describe("the Routes logo in the header", () => {
       expect(m.html).toContain('bgcolor="#ffffff" style="background:#ffffff;border:1px solid #d5deef;border-radius:30px"'); // the header
       expect(m.html).toContain('bgcolor="#ffffff" style="width:100%;background:#ffffff;border:1px solid #d5deef;border-radius:24px'); // the card
       expect(m.html).not.toMatch(/\.svg|localhost/);
-      expect(m.html).not.toContain(">Routes</td>"); // no text wordmark next to the image
+      expect(m.html.match(/>Routes<\/td>/g)).toHaveLength(1); // the name next to the image, once: not the text wordmark as well
       expect(m.html).not.toMatch(/background(-image)?:\s*url|url\(/i);
       expect(m.text.startsWith("Routes\n\n")).toBe(true);
     }
@@ -90,7 +90,7 @@ describe("introEmail", () => {
   it("holds every link, the origin, the AI line and the cited texts, in text and html", () => {
     expect(e.subject).toBe(intro.subject);
     for (const part of [e.text, e.html]) {
-      expect(part).toContain("Routes is an AI agent, not a person.");
+      expect(part).toContain("Routes is an AI assistant, not a person.");
       expect(part).toContain(intro.contactOrigin);
       expect(part).toContain("Same degree: Grado en ADE");
       expect(part).toContain("Made the jump 2 years ago");
@@ -111,7 +111,7 @@ describe("introEmail", () => {
   it("keeps the 'why you' paragraph and the intro line, and has no Spanish copy of its own", () => {
     for (const part of [e.text, e.html]) {
       expect(part).toContain("writing to you because you started as");
-      expect(part).toContain("the Routes agent, an AI assistant that connects people who want to change jobs");
+      expect(part).toContain("Routes, an AI assistant that connects people who want to change jobs");
       expect(part).not.toMatch(/Hola|Sí, acepto|No, gracias|Quiere llegar|charla|minutos/);
     }
     expect(e.html).toContain('<html lang="en">');
@@ -125,13 +125,13 @@ describe("introEmail", () => {
   });
 
   it("text and html go in the same order: wordmark, greeting and intro, the seeker, why, common, ask, answers, footer", () => {
-    const marks = ["Routes", "Hello Lucía,", "would like to talk to you", "Gestora de banca · Madrid", "Grado en ADE", "Wants to move into Tecnología", "writing to you because", "What you have in common", "Same degree", "Could you spare 30 minutes", "Yes, I accept", "No, thanks", "first time", "Nova", "AI agent, not a person", "more messages"];
+    const marks = ["Routes", "Hello Lucía,", "would like to talk to you", "Gestora de banca · Madrid", "Grado en ADE", "Wants to move into Tecnología", "writing to you because", "What you have in common", "Same degree", "Could you spare 30 minutes", "Yes, I accept", "No, thanks", "first time", "Nova", "AI assistant, not a person", "more messages"];
     for (const part of [e.text, e.html]) {
       const at = marks.map((m) => part.indexOf(m));
       expect(at.every((i) => i >= 0)).toBe(true);
       expect(at).toEqual([...at].sort((x, y) => x - y));
     }
-    expect(e.text.startsWith("Routes\n\nHello Lucía,\nI'm the Routes agent")).toBe(true);
+    expect(e.text.startsWith("Routes\n\nHello Lucía,\nI'm Routes,")).toBe(true);
   });
 
   it("the seeker card: round 64px photo with the name as alt text, the name, the line, the studies and the destination", () => {
@@ -231,7 +231,7 @@ describe("scheduleEmail", () => {
     expect(e.text).not.toContain("20-minute");
     expect(e.text).toContain("https://meet.test/abc-def");
     expect(e.text).toContain("If you want to write before the chat, reply to this email: it will reach Pepe.");
-    expect(e.text).toContain("Routes is an AI agent, not a person. If you don't want to receive more messages from Routes: https://routes.test/mentor/r/tok/optout");
+    expect(e.text).toContain("Routes is an AI assistant, not a person. If you don't want to receive more messages from Routes: https://routes.test/mentor/r/tok/optout");
     expect(e.html).toContain(`href="https://meet.test/abc-def"`);
     expect(e.html).toContain(`href="https://routes.test/mentor/r/tok/optout"`);
     expect(e.html).toContain("it will reach Pepe.");
@@ -243,7 +243,7 @@ describe("scheduleEmail", () => {
     for (const part of [e.text, e.html]) {
       expect(part).not.toContain("/mentor/");
       expect(part).not.toContain("more messages");
-      expect(part).toContain("Routes is an AI agent, not a person.");
+      expect(part).toContain("Routes is an AI assistant, not a person.");
       expect(part).toContain("it will reach Lucía.");
     }
     expect(e.text.startsWith("Routes\n\nHello Pepe,")).toBe(true);
@@ -282,7 +282,7 @@ describe("introReminderEmail", () => {
   it("is short, names the seeker, offers a no-rejection way out and has the same two buttons and the usual footer", () => {
     const r = introReminderEmail(x);
     expect(r.subject).toBe("Reminder: Ana, from gestora to producto: a 30-minute chat?");
-    for (const part of ["Hello Lucía,", "A few days ago I wrote to you on behalf of Ana", "30 minutes to hear how you made your move", "they will never receive a rejection", "Yes, I accept: https://routes.test/m/accept", "No, thanks: https://routes.test/m/decline", "AI agent, not a person", "https://routes.test/m/stop", "Nova database"])
+    for (const part of ["Hello Lucía,", "A few days ago I wrote to you on behalf of Ana", "30 minutes to hear how you made your move", "they will never receive a rejection", "Yes, I accept: https://routes.test/m/accept", "No, thanks: https://routes.test/m/decline", "AI assistant, not a person", "https://routes.test/m/stop", "Nova database"])
       expect(r.text).toContain(part);
     expect(r.text).not.toContain("first time"); // no onboarding line without onboardingUrl
     expect(r.html).toContain(">Yes, I accept</a>");
@@ -369,8 +369,8 @@ describe("refreshEmail", () => {
     expect(r.html).toContain('href="https://routes.test/mentor/M/fresh"');
     expect(r.html).toContain(">My path is still current</a>");
   });
-  it("has the AI agent line and the stop link", () => {
-    expect(r.text).toContain("AI agent, not a person");
+  it("has the AI assistant line and the stop link", () => {
+    expect(r.text).toContain("AI assistant, not a person");
     expect(r.text).toContain("https://routes.test/mentor/M/optout");
     expect(r.html).toContain("stop receiving messages");
   });

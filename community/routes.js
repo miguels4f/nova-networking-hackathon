@@ -279,10 +279,10 @@ function rtSignInBody() {
   const demo = rt.config?.demo
   return `<div class="rtEntry">
     <div class="rtEntryArt" role="img" aria-label="Drawing of a path up a hill to a flag"></div>
-    <span class="rtKicker"><span class="routesLogo" aria-hidden="true"><img src="assets/routes-green.png" alt=""></span>Routes agent</span>
+    <span class="rtKicker"><span class="routesLogo" aria-hidden="true"><img src="assets/routes-green.png" alt=""></span>Routes</span>
     <div class="rtEntryBody">
       <h2>Find someone who already <em>made your move</em></h2>
-      <p class="rtLead">Your Routes agent gets to know you, shows you the real routes of people who started where you are, and asks them for a chat on your behalf. You only hear back when someone says yes.</p>
+      <p class="rtLead">Your Routes personal assistant gets to know you, shows you the real routes of people who started where you are, and asks them for a chat on your behalf. You only hear back when someone says yes.</p>
       ${google || demo || rt.note ? `<div class="rtEntryCard">
         ${google ? '<div id="routesGis"></div>' : ''}
         ${demo ? (google ? action('rDemo', 'Skip sign-in (demo)', '', 'link') : action('rDemo', 'Continue in demo mode', 'arrow-right')) : ''}
@@ -314,7 +314,7 @@ function rtHint() {
     return rt.voiceMode === 'connecting'
       ? 'Connecting… allow the microphone'
       : rt.voiceMode === 'speaking'
-      ? 'The agent is speaking… talk to interrupt, tap to end'
+      ? 'Routes is speaking… talk to interrupt, tap to end'
       : 'Listening… tap to end'
   if (rt.listening) return 'Listening… tap when you are done'
   if (rt.busy) return 'Thinking…'
@@ -355,7 +355,7 @@ function rtComposer() {
   return `${rtButtons()}<form id="routesSend">
     <div class="composer">
       ${rtSwitch()}
-      <textarea aria-label="Message the Routes agent" maxlength="500" rows="1" name="routesText" placeholder="${hint}" ${off ? 'disabled' : ''}>${esc(rt.text)}</textarea>
+      <textarea aria-label="Message Routes" maxlength="500" rows="1" name="routesText" placeholder="${hint}" ${off ? 'disabled' : ''}>${esc(rt.text)}</textarea>
       <button class="rtSend" aria-label="Send" ${off || !rt.text.trim() ? 'disabled' : ''}>${icon('send', 20)}</button>
       ${rtYou()}
     </div></form>`
@@ -377,7 +377,7 @@ function routesBody() {
     // Sign-in keeps its header row (another change hides it with .rtTop:has(+ .rtEntry)).
     return `<div class="chatTop row rtTop">
       <span class="rtMark small">${rtLogo(28)}</span>
-      <span class="identity"><strong>Routes agent</strong><small>Sign in to start</small></span>
+      <span class="identity"><strong>Routes</strong><small>Sign in to start</small></span>
     </div>${rtSignInBody()}`
   }
   const state = rtVoiceState()
@@ -385,7 +385,7 @@ function routesBody() {
     <span class="rtVozBrand">${rtLogo(30)}Routes</span>
     ${rt.notifications.length ? `<button type="button" class="rtVozMark rtBell ${rjBellOn() ? 'unread' : ''}" data-act="updates" aria-label="Notifications">${icon('bell', 21)}</button>` : ''}
     ${rt.menu ? rtMenuBody() : ''}
-    <div class="log" role="log" aria-label="Conversation with the Routes agent">${rtLogBody()}</div>
+    <div class="log" role="log" aria-label="Conversation with Routes">${rtLogBody()}</div>
     <div class="rtAurora" aria-hidden="true"><i></i><i></i><i></i></div>
     ${rt.keyboard ? rtComposer() : `${rtButtons()}<div class="rtDock">${rtSwitch()}<p class="rtHint" role="status">${rtHint() ? `<span>${rtHint()}</span>` : ""}</p>${rtYou()}</div>`}
   </div>`
@@ -648,7 +648,7 @@ function rtListen() {
     paintRoutes()
     notify(
       e.error === 'not-allowed' || e.error === 'service-not-allowed'
-        ? 'Allow the microphone for this site to talk to the agent.'
+        ? 'Allow the microphone for this site to talk to Routes.'
         : e.error === 'no-speech'
         ? 'I didn’t hear anything. Tap the mic and try again.'
         : 'Voice input is not available here. Type instead.',
@@ -960,7 +960,7 @@ function routesView(type, id) {
     if (!r) return null
     return [
       'My request',
-      `<div class="row">${rtInitials(r.firstName)}<span class="identity"><strong>${esc(r.firstName)}</strong><small>${esc(r.destination)} · via the Routes agent</small></span></div>
+      `<div class="row">${rtInitials(r.firstName)}<span class="identity"><strong>${esc(r.firstName)}</strong><small>${esc(r.destination)} · via Routes</small></span></div>
       ${r.via !== 'pool' && r.question ? `<p class="copy">${esc(r.question)}</p>` : ''}
       <p class="fine">Sent on ${new Date(r.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} · ${esc(rjStatusLabel(r))}</p>
       <h3>The intro</h3><p class="fine rtEmail">${esc(r.email)}</p>`,

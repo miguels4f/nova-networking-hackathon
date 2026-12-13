@@ -38,7 +38,7 @@ const logged = (log: ReturnType<typeof vi.fn>) => log.mock.calls.map((c) => Stri
 const PIC = "https://lh3.googleusercontent.com/a/ACg8ocJ_x=s96-c";
 const seekerCard = { firstName: "Pepe", picture: PIC, line: "Gestor de banca · Madrid", studies: "Grado en ADE", destination: "Tecnología" };
 const ask = {
-  seekerId: "g-1", mentorId: "m1", subject: "Pepe, from gestor to tecnología: a 30-minute chat?", intro: "I'm the Routes agent, an AI assistant. Pepe would like to talk to you.",
+  seekerId: "g-1", mentorId: "m1", subject: "Pepe, from gestor to tecnología: a 30-minute chat?", intro: "I'm Routes, an AI assistant. Pepe would like to talk to you.",
   why: "I'm writing to you because you started as gestor.", ask: "Could you spare 30 minutes?", seeker: seekerCard, cited: [{ text: "Started as a gestor", field: "stages", value: "Gestor" }] };
 
 describe("requestIntro", () => {

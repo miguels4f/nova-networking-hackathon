@@ -72,7 +72,7 @@ describe("sendMail relay call", () => {
     expect(init.redirect).toBe("follow");
     expect(init.signal).toBeInstanceOf(AbortSignal);
     expect(JSON.parse(init.body as string)).toEqual({
-      secret: SECRET, to: ["ana@example.com"], subject: "Hello", body: "some text", htmlBody: "<p>some text</p>", name: "Routes agent", replyTo: "Seeker@Example.com",
+      secret: SECRET, to: ["ana@example.com"], subject: "Hello", body: "some text", htmlBody: "<p>some text</p>", name: "Routes", replyTo: "Seeker@Example.com",
     });
   });
 });
@@ -142,7 +142,7 @@ describe("sendMail through ZeptoMail", () => {
     expect(url).toBe("https://cpaas.zoho.eu/v1.1/email");
     expect((init.headers as Record<string, string>).Authorization).toBe(`Zoho-enczapikey ${KEY}`);
     expect(JSON.parse(init.body as string)).toEqual({
-      from: { address: "routes@team.example", name: "Routes agent" },
+      from: { address: "routes@team.example", name: "Routes" },
       to: [{ email_address: { address: "ana@example.com" } }],
       reply_to: [{ address: "Seeker@Example.com" }],
       subject: "Hello", htmlbody: "<p>some text</p>", textbody: "some text",

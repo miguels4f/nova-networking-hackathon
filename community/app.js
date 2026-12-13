@@ -394,7 +394,7 @@ function ask(p) {
       question
         ? `<p class="copy">${esc(question)}</p>${p.id === mentorId && mentor.directAnswer ? `<h3>${members[0].first}’s private answer</h3><p class="copy">${esc(mentor.directAnswer)}</p>` : '<p class="fine">Saved in this demo. No message was sent.</p>'}${action('cancel:' + p.id, 'Remove request', 'x', 'secondary')}`
         : `<form id="request" data-id="${p.id}"><label>${label}<textarea maxlength="400" name="body" placeholder="${p.alum ? 'What did you…' : 'I’d love to practice…'}" required>${esc(unsent[selected + ':' + p.id] || '')}</textarea></label>
-    <p class="fine">${p.id === mentorId ? 'You already spoke on Dec 9. Your follow-up goes directly to ' + guideName() + '.' : `The AI agent introduces you ${career ? 'by your first name only' : 'as a ' + circle.school + ' ' + (isMentor() ? 'alum' : 'student')} and shares your exact words privately. You only hear back if ${p.first} accepts.`}</p>
+    <p class="fine">${p.id === mentorId ? 'You already spoke on Dec 9. Your follow-up goes directly to ' + guideName() + '.' : `Routes introduces you ${career ? 'by your first name only' : 'as a ' + circle.school + ' ' + (isMentor() ? 'alum' : 'student')} and shares your exact words privately. You only hear back if ${p.first} accepts.`}</p>
     <button class="primary">${p.id === mentorId ? 'Ask privately' : 'Request intro'} ${icon('send', 17)}</button><small class="center">Demo only · No email will be sent</small></form>`
     }
     ${!question && p.alum && p.id !== 0 && p.id < 9 ? `<h3>Already answered by ${p.first}</h3>${questionCardFor(p.id)}` : ''}`,

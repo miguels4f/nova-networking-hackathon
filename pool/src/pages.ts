@@ -69,7 +69,7 @@ function layout(ctx: Ctx, title: string, body: string, opts: { script?: boolean;
     opts.footer === false
       ? ""
       : `<footer>
-<p>Routes is an AI agent, not a person. We help people who want to change careers talk to someone who already did. ${
+<p>Routes is an AI assistant, not a person. We help people who want to change careers talk to someone who already did. ${
           ctx.sources.length ? `Your data comes from: ${esc(ctx.sources.join("; "))}. ` : ""
         }You can ask us to stop writing to you at any time.</p>
 <form method="post" action="${esc(ctx.base)}/optout"><button type="submit" class="stop">I don't want to receive more messages</button></form>
@@ -229,7 +229,7 @@ const callConfig = (): string =>
 export function pageC(ctx: Ctx, missing: string[], slots: string[], booking: Booking | null): string {
   const what = missing.map((m) => MISSING_LABEL[m]).filter(Boolean);
   const intro = `${hello(ctx)}
-<p>Before we can suggest you to someone we still need ${what.length ? `to know ${what.map(esc).join(", ")}` : "one detail"}, plus your three mentor answers (what you help with, how many chats a month and whom you prefer to help). We sort it out in a short call with the Routes agent, <strong>only at the time you choose</strong>: the agent never calls you at any other time. The call is by voice in this browser, and you can also type.</p>`;
+<p>Before we can suggest you to someone we still need ${what.length ? `to know ${what.map(esc).join(", ")}` : "one detail"}, plus your three mentor answers (what you help with, how many chats a month and whom you prefer to help). We sort it out in a short call with Routes, <strong>only at the time you choose</strong>: Routes never calls you at any other time. The call is by voice in this browser, and you can also type.</p>`;
   const live = booking && booking.channel === "web_voice";
   if (!booking || booking.expired) {
     return layout(ctx, "Routes: book your call", `${intro}${booking?.expired ? `<p class="hint">The time you booked (${esc(whenLabel(booking.when))}) has already passed. Choose another one.</p>` : ""}${bookForm(ctx, slots, "Choose when")}`);
@@ -239,11 +239,11 @@ export function pageC(ctx: Ctx, missing: string[], slots: string[], booking: Boo
     ? `<p>We will call the phone you gave us at that time.</p>`
     : booking.dueNow || booking.started
       ? `<section id="call"><h2>Your call</h2>
-<p class="hint">Press the button and talk to the agent. If the browser does not let you use the microphone, type your answers.</p>
+<p class="hint">Press the button and talk to Routes. If the browser does not let you use the microphone, type your answers.</p>
 <button type="button" id="start">${booking.started ? "Continue the call" : "Start the call"}</button>
 <div id="talk" hidden><div id="log" aria-live="polite"></div>
 <form id="say" autocomplete="off"><label>Your answer<input type="text" id="text" maxlength="2000"></label>
-<p><button type="submit">Send</button> <button type="button" class="secondary" id="mic">Speak</button> <label class="inline"><input type="checkbox" id="sound" checked> Hear the agent</label></p></form>
+<p><button type="submit">Send</button> <button type="button" class="secondary" id="mic">Speak</button> <label class="inline"><input type="checkbox" id="sound" checked> Hear Routes</label></p></form>
 <div id="card" hidden></div></div><p id="status" class="hint" role="status"></p></section>`
       : `<p class="hint">You can start the call here 10 minutes before the time, on this same page.</p>`;
   return layout(

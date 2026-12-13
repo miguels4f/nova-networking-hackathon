@@ -233,7 +233,7 @@ export function mergeProfile(prior: Intake, next: Partial<Intake>): Intake {
 // Fixed script, used only when Claude is unavailable. One question per field.
 
 export const SCRIPT: { field: keyof Intake; ask: string }[] = [
-  { field: "currentRole", ask: "Hi, I'm an agent that helps you find people who already made the change you are looking for. To start, tell me a bit about yourself: who you are, what you do and how you got here." },
+  { field: "currentRole", ask: "Hi, I'm Routes. I'm here to listen and help you think through what comes next. To start, tell me a bit about yourself: who you are, what you do and how you got here." },
   { field: "dislikes", ask: "What is it that you do not like about your situation right now?" },
   { field: "motivation", ask: "And what would you like to change?" },
   { field: "education", ask: "What did you study?" },
@@ -252,7 +252,7 @@ export const missingFields = (i: Intake): (keyof Intake)[] => REQUIRED.filter((k
 /** The fixed script's question for one field. */
 export function questionFor(field: keyof Intake): string | null {
   const step = SCRIPT.find((s) => s.field === field);
-  return step ? step.ask.replace(/^Hi, I'm an agent[^.]*\. To start, /, "") : null;
+  return step ? step.ask.replace(/^Hi, I'm Routes\.[^.]*\. To start, /, "") : null;
 }
 /** The next question for the first missing field. */
 export const askForMissing = (i: Intake): string | null => (missingFields(i).length ? questionFor(missingFields(i)[0]) : null);
@@ -338,7 +338,7 @@ export function scriptTurn(
   const next = steps[answers.length];
   if (wantsToEnd || !next) return { reply: SCRIPT_DONE, done: true, intake };
   const returning = steps.length < SCRIPT.length && steps[0].field !== "insights";
-  const ask = returning ? next.ask.replace(/^Hi, I'm an agent[^.]*\. To start, /, "") : next.ask;
+  const ask = returning ? next.ask.replace(/^Hi, I'm Routes\.[^.]*\. To start, /, "") : next.ask;
   return { reply: (answers.length === 0 && returning ? "Hi again. I am missing a couple of things. " : "") + ask, done: false, intake };
 }
 

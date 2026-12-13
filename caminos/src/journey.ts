@@ -454,7 +454,7 @@ export function recordMentorCard(f: SeekerFile, mentorId: string, card: MentorCa
 /** The seeker shows the mentor how it went (next steps and advice from the analysis). Their own notes and feedback stay private. */
 export function shareWithMentor(f: SeekerFile, mentorId: string, share = true): SeekerFile {
   const r = met(f, mentorId);
-  if (!r.meeting?.analysis) throw new JourneyError("finish telling the agent how it went first");
+  if (!r.meeting?.analysis) throw new JourneyError("finish telling Routes how it went first");
   return update(f, mentorId, (x) => ({ ...x, shared: share }));
 }
 
@@ -479,7 +479,7 @@ export function mentorRoomView(f: SeekerFile, mentorId: string) {
 }
 
 export const MENTOR_INTERVIEW_SCRIPT = [
-  "Hi, I'm the Routes agent. Thanks for saying yes. Before your chat, tell me about your own move: where did you start, and where are you now?",
+  "Hi, I'm Routes. Thanks for saying yes. Before your chat, tell me about your own move: where did you start, and where are you now?",
   "What made the move work? A decision, a person, a skill you picked up?",
   "What was the hardest part, the one you'd warn someone about?",
   "Last one: what kind of person can you help most, and how do you like to help?",

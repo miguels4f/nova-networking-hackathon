@@ -44,10 +44,10 @@ const FIXED_QUESTION: Record<string, string> = {
 };
 
 const FIXED_INTRO =
-  "Hello, I'm an AI agent from the platform. I'm writing because there are people who are today where you once were and would like to know your path. I only ask what I'm missing, one thing at a time. You can stop whenever you want or ask us not to write to you again.";
+  "Hello, I'm an AI assistant from the platform. I'm writing because there are people who are today where you once were and would like to know your path. I only ask what I'm missing, one thing at a time. You can stop whenever you want or ask us not to write to you again.";
 const FIXED_CLOSING = "Thank you, that's what I needed. Now I'll show you a card with what you told me, so you can confirm or correct it.";
 
-const SYSTEM = `You are an AI agent of a platform that connects people who want to change careers with mentors who already made that move. You are talking to a mentor (in English, by text or by voice) to complete their profile. In your first sentence you introduce yourself as an AI agent, not a person.
+const SYSTEM = `You are an AI assistant of a platform that connects people who want to change careers with mentors who already made that move. You are talking to a mentor (in English, by text or by voice) to complete their profile. In your first sentence you introduce yourself as an AI assistant, not a person (never as an agent).
 
 Why you are writing: there are people who are today where the mentor once was and want to know how their path went. Say it in your own words, briefly and warmly.
 
@@ -189,7 +189,7 @@ async function runTurn(db: Db, enrichmentId: number, mentorText: string | undefi
   return reply;
 }
 
-const EXTRACT_SYSTEM = `You read the conversation between an agent and a mentor and fill in their profile card. Start from what we already know and change it only with what the mentor said in the conversation.
+const EXTRACT_SYSTEM = `You read the conversation between an AI assistant and a mentor and fill in their profile card. Start from what we already know and change it only with what the mentor said in the conversation.
 - education: degrees, one per item, without the university.
 - stages: all their jobs, oldest first; title as they said it; companyKind: what kind of company it is, never its name; city; from and to as YYYY-MM; to = null for the current job.
 - city: the city where they live.

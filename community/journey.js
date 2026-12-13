@@ -293,7 +293,7 @@ function rjItem(x) {
     return `<div class="rtBlock"><div class="panel rtCard">
       <div class="row">${rtInitials(r.firstName)}<span class="identity"><strong>Chat with ${esc(r.firstName)}</strong><small>Booked: ${esc(when)} · 30 minutes</small></span><span class="badge">${met ? (r.joinAnswer === 'no' && !r.meeting?.analysis ? 'Missed' : 'Done') : 'Booked'}</span></div>
       ${url && !met ? `<a class="secondary rtLink" href="${esc(url)}" target="_blank" rel="noopener">Join the call ${icon('arrow-up-right', 17)}</a>` : ''}
-      ${r.meeting?.analysis ? action('rjShow:' + r.mentorId, 'See what you learned', 'sparkles', 'secondary') : rt.fb?.mentorId === r.mentorId ? '' : met && r.joinAnswer === 'no' ? `<p class="fine">You told us ${esc(r.firstName)} did not join.</p>` : rjJoinOpen(r) ? `<p class="fine">Did ${esc(r.firstName)} join your chat?</p><div class="rtActions rtRow">${action('rjJoined:' + r.requestId, 'Yes', 'check')}${action('rjNotJoined:' + r.requestId, 'No', 'x', 'secondary')}</div>` : met ? action('rjMet:' + r.mentorId, 'Tell the agent how it went', 'message-circle-plus') : rt.auth?.account?.demo ? action('rjMet:' + r.mentorId, 'I had the chat', 'message-circle-plus') : '<p class="fine">When the call ends, I’ll ask you how it went.</p>'}
+      ${r.meeting?.analysis ? action('rjShow:' + r.mentorId, 'See what you learned', 'sparkles', 'secondary') : rt.fb?.mentorId === r.mentorId ? '' : met && r.joinAnswer === 'no' ? `<p class="fine">You told us ${esc(r.firstName)} did not join.</p>` : rjJoinOpen(r) ? `<p class="fine">Did ${esc(r.firstName)} join your chat?</p><div class="rtActions rtRow">${action('rjJoined:' + r.requestId, 'Yes', 'check')}${action('rjNotJoined:' + r.requestId, 'No', 'x', 'secondary')}</div>` : met ? action('rjMet:' + r.mentorId, 'Tell Routes how it went', 'message-circle-plus') : rt.auth?.account?.demo ? action('rjMet:' + r.mentorId, 'I had the chat', 'message-circle-plus') : '<p class="fine">When the call ends, I’ll ask you how it went.</p>'}
     </div></div>`
   }
   if (x.kind === 'analysis') return rjAnalysisCard(x.mentorId)
@@ -302,7 +302,7 @@ function rjItem(x) {
     if (rjReq(x.mentorId)) return '' // already answered: the meeting card took over
     return `<div class="rtBlock"><div class="panel rtCard rtDemo">
       <span class="badge">Demo mode</span>
-      <p class="fine">In real life this person gets the agent’s email and answers when they can. Nothing was sent: play their answer.</p>
+      <p class="fine">In real life this person gets an email from Routes and answers when they can. Nothing was sent: play their answer.</p>
       ${action('rjDemoYes:' + x.mentorId, 'Simulate the mentor’s yes', 'check')}
     </div></div>`
   }
@@ -377,14 +377,14 @@ function rjProfileView() {
       ${a ? `<p class="fine">Heading to ${esc(a.targetRole)} · match ${a.match.score}/5</p>
         ${a.advice.length ? `<ul class="rtReasons">${a.advice.map((x) => `<li>${esc(x.text)}</li>`).join('')}</ul>` : ''}
         ${a.nextSteps.length ? `<p class="fine">Next: ${a.nextSteps.map(esc).join(' · ')}</p>` : ''}
-        <p class="fine">${r.shared ? 'Shared with your mentor' : 'Not shared with your mentor'}</p>` : r.status === 'met' ? '<p class="fine">Tell the agent how it went to add what you learned.</p>' : ''}
+        <p class="fine">${r.shared ? 'Shared with your mentor' : 'Not shared with your mentor'}</p>` : r.status === 'met' ? '<p class="fine">Tell Routes how it went to add what you learned.</p>' : ''}
     </div>`
   }
   return [
     'Your profile',
-    `<p class="fine">What the agent learned from your conversation and your chats. Only you and the agent see it.</p>
-    ${fields.length ? `<dl class="rtProfile">${fields.map(([k, label]) => `<dt>${label}</dt><dd>${esc(p[k])}</dd>`).join('')}</dl>` : '<p>Talk to the agent first: your profile fills in as you answer.</p>'}
-    ${Array.isArray(p.insights) && p.insights.length ? `<h3>What the agent noticed</h3><ul class="rtReasons">${p.insights.map((x) => `<li>${esc(typeof x === 'string' ? x : x.text || '')}</li>`).join('')}</ul>` : ''}
+    `<p class="fine">What Routes learned from your conversation and your chats. Only you and Routes see it.</p>
+    ${fields.length ? `<dl class="rtProfile">${fields.map(([k, label]) => `<dt>${label}</dt><dd>${esc(p[k])}</dd>`).join('')}</dl>` : '<p>Talk to Routes first: your profile fills in as you answer.</p>'}
+    ${Array.isArray(p.insights) && p.insights.length ? `<h3>What Routes noticed</h3><ul class="rtReasons">${p.insights.map((x) => `<li>${esc(typeof x === 'string' ? x : x.text || '')}</li>`).join('')}</ul>` : ''}
     ${chats.length ? `<h3>Your chats</h3>${chats.map(chat).join('')}` : ''}
     ${rt.community ? `<h3>Your community</h3><p>${esc(rt.community.name)} · ${rt.posts.length} post${rt.posts.length === 1 ? '' : 's'}</p>` : ''}`,
   ]
@@ -475,11 +475,11 @@ function rjView(type, id) {
     const r = rjReq(id)
     return [
       'Meeting transcript',
-      `<p>Upload the transcript Meet or Zoom gives you (.txt or .vtt), or paste it. The agent uses it to pull out the advice accurately.</p>
+      `<p>Upload the transcript Meet or Zoom gives you (.txt or .vtt), or paste it. Routes uses it to pull out the advice accurately.</p>
       <form id="rjTranscriptForm" data-id="${esc(id)}">
         <label>File<input type="file" accept=".txt,.vtt,.srt,text/plain" id="rjFile"></label>
         <label>Transcript<textarea name="transcript" rows="8" maxlength="60000" required placeholder="Paste it here"></textarea></label>
-        <p class="fine">Only for you and the agent. Ask ${esc(r?.firstName || 'your mentor')} before recording a chat.</p>
+        <p class="fine">Only for you and Routes. Ask ${esc(r?.firstName || 'your mentor')} before recording a chat.</p>
         <button class="primary">Add transcript ${icon('check', 17)}</button></form>`,
     ]
   }

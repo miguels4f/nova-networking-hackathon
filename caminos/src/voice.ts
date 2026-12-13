@@ -74,7 +74,7 @@ export function agentConfig() {
 }
 
 const FIRST_TIME =
-  "Hi, I'm an agent that helps you find people who already made the change you are looking for. To start, tell me a bit about yourself: who you are, what you do and how you got here.";
+  "Hi, I'm Routes. I'm here to listen and help you think through what comes next. To start, tell me a bit about yourself: who you are, what you do and how you got here.";
 
 /** Creates the agent, or updates it when ELEVENLABS_AGENT_ID is set. Returns its id. */
 export async function setupAgent(): Promise<string> {

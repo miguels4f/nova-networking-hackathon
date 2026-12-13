@@ -41,7 +41,7 @@ export function Composer({ onSend, disabled, placeholder = "Pulsa el micro y hab
   const on = live || speech.recording;
   const hint = live
     ? voice!.mode === "connecting" ? "Conectando… permite el micrófono"
-      : voice!.mode === "speaking" ? "El agente habla… puedes interrumpirle"
+      : voice!.mode === "speaking" ? "Routes habla… puedes interrumpirle"
       : "Te escucho… pulsa el micro cuando acabes"
     : speech.recording ? "Te escucho… pulsa el micro para enviar" : placeholder;
   const shownNote = speech.denied ? "No puedo usar el micrófono. Revisa el permiso del navegador o escribe tu respuesta."
@@ -52,7 +52,7 @@ export function Composer({ onSend, disabled, placeholder = "Pulsa el micro y hab
       <div className="bar">
         <button type="button" className={`mic${on ? " on" : ""}${live ? " live" : ""}`}
           disabled={voice ? (!live && !!disabled) : (disabled || !speech.supported)}
-          aria-label={on ? "Parar el micrófono" : "Hablar con el agente"} aria-pressed={on}
+          aria-label={on ? "Parar el micrófono" : "Hablar con Routes"} aria-pressed={on}
           onClick={voice ? voice.toggle : speech.toggle}>
           {speech.recording ? "■ Parar" : <MicIcon />}
         </button>
