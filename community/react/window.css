@@ -159,36 +159,39 @@ body:has(#app.career) { background: radial-gradient(ellipse at 0% 0%, #ffffff 0%
   padding-top: 12px;
 }
 
-/* The bottom bar is a bubble floating on the page's own light, like the hint on the talk screen: no solid bar across
-   the screen. The current tab is a filled pill. The page's content ends above it. */
+/* The bottom bar is ONE long bubble holding the four tabs, in the page's own mint and see-through, so it belongs to
+   the background instead of sitting on it as a white layer. The current tab is only a lighter patch of the same
+   bubble with its label in the brand green: no pill inside the pill. */
 #app.unifiedNav nav {
   position: absolute;
   z-index: 5;
   left: 14px;
   right: 14px;
   bottom: calc(10px + var(--safe));
-  gap: 4px;
-  padding: 6px;
-  border: 1px solid rgb(255 255 255 / 0.94);
+  gap: 2px;
+  padding: 5px;
+  border: 1px solid rgb(255 255 255 / 0.55);
   border-radius: 999px;
-  background: rgb(255 255 255 / 0.78);
+  background: rgb(209 250 229 / 0.5);
   -webkit-backdrop-filter: blur(14px);
   backdrop-filter: blur(14px);
-  box-shadow: 0 10px 28px rgb(6 103 86 / 0.14);
+  box-shadow: 0 8px 22px rgb(6 103 86 / 0.1);
 }
 #app.unifiedNav nav button {
   position: relative;
-  min-height: 50px;
+  min-height: 52px;
   gap: 3px;
+  border: 0;
   border-radius: 999px;
+  background: none;
   font-size: 11.5px;
-  color: #536663;
+  color: #3d635b;
   transition: background 0.2s ease, color 0.2s ease;
 }
 #app.unifiedNav nav button[aria-current] {
-  color: white;
-  background: linear-gradient(135deg, #0c8971 0%, #066756 100%);
-  box-shadow: 0 6px 16px rgb(6 103 86 / 0.24);
+  color: #005e52;
+  font-weight: 700;
+  background: rgb(255 255 255 / 0.55);
 }
 #app.unifiedNav nav button[aria-current]::before {
   content: none;
@@ -199,11 +202,138 @@ body:has(#app.career) { background: radial-gradient(ellipse at 0% 0%, #ffffff 0%
 #app.unifiedNav main {
   padding-bottom: calc(82px + var(--safe));
 }
+/* A screen with a background of its own (the route) carries it down behind the bar. Without this its background
+   ended just under its last button and the page's began there: a line across the screen above the bar. */
+#app.unifiedNav main > .rmWrap {
+  min-height: calc(100% + 82px + var(--safe));
+  margin-bottom: calc(-82px - var(--safe));
+  padding-bottom: calc(96px + var(--safe));
+}
 /* The route screen uses its whole height: the title on top, the route itself in the middle of what is free, and the
    button at the bottom, just above the bar. Before, everything sat at the top with an empty half screen below. */
 #app .rmWrap > .rmGraphBox {
   margin-block: auto;
 }
-#app .rmWrap {
-  padding-bottom: 14px;
+
+/* "Mapping your route": the route being drawn uses the height the screen has, between the title and the progress
+   line. It used to keep the proportions of a small drawing and sat in the middle of a tall phone with air above and
+   below. Its labels grow with it. */
+#app .rmThinkingWrap > .rmTreeBuild {
+  flex: 1 1 auto;
+  width: 100%;
+  max-width: 440px;
+  min-height: 330px;
+  max-height: 620px;
+  aspect-ratio: auto;
+  margin: 10px auto;
+}
+#app .rmThinkingWrap .rmThinkOrigin {
+  position: absolute;
+  left: 50%;
+  top: 8.48%;
+  width: 20px;
+  height: 20px;
+  margin: -10px 0 0 -10px;
+  border-radius: 50%;
+  background: #0b6657;
+  box-shadow: 0 0 0 8px rgb(16 185 129 / 0.2);
+}
+#app .rmThinkingWrap .rmBud,
+#app .rmThinkingWrap .rmThinkHub {
+  padding: 9px 16px;
+  font-size: 14px;
+}
+#app .rmThinkingWrap .rmTitle h1 {
+  font-size: clamp(30px, 8.4vw, 38px);
+}
+
+/* Before the call (intro.tsx): the mentor's yes and the time, in their chat; and the journal's lock. */
+.introCard {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 6px 4px;
+  padding: 18px;
+  border: 1px solid rgb(255 255 255 / 0.94);
+  border-radius: 20px;
+  background: rgb(255 255 255 / 0.88);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 8px 22px rgb(6 103 86 / 0.08);
+  color: var(--ink);
+}
+.introCard strong {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font: 22px/1.15 var(--serif);
+  letter-spacing: -0.03em;
+}
+.introCard p {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 15px;
+}
+.introCard small {
+  font-size: 13px;
+  color: var(--grey);
+}
+.introCard .introNote {
+  color: var(--wine, #a33734);
+}
+.introActions {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
+}
+.introActions > * {
+  flex: 1;
+  margin: 0;
+  min-height: 48px;
+}
+.introCard a.primary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  margin: 4px 0 0;
+  text-decoration: none;
+}
+.journalLocked {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 2px 18px;
+  color: var(--ink);
+}
+.journalLocked strong {
+  font: 21px/1.2 var(--serif);
+  letter-spacing: -0.03em;
+}
+.journalLocked p {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.45;
+  color: var(--grey);
+}
+.journalRowLocked {
+  opacity: 0.62;
+  cursor: default;
+}
+.journalRowLocked small {
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+/* A chat's top row (back, who it is) sits on the page itself: no white strip across the screen under the status bar. */
+#app .waChatHeader {
+  border-bottom: 0;
+  background: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }

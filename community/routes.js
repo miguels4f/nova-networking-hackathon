@@ -333,6 +333,11 @@ function rtIntro(id) {
   rt.stick = true
   paintRoutes()
 }
+// The way into the community, once an introduction is out: one button under the conversation, never two.
+function rtCommunityDoor() {
+  for (let i = rt.log.length - 1; i >= 0; i--) if (rt.log[i].kind === 'community') rt.log.splice(i, 1)
+  rtSay('agent', '', { kind: 'community' })
+}
 function rtMentorsBlock(x) {
   const ms = x.ms
   const dest = rt.mentors[ms[0]?.id]?.dest
@@ -367,6 +372,7 @@ function rtItem(x, tier = 'old') {
   if (j != null) return j
   if (x.kind === 'routes') return `<div class="rtBlock">${rtTreeBlock(x)}</div>`
   if (x.kind === 'mentors') return `<div class="rtBlock">${rtMentorsBlock(x)}</div>`
+  if (x.kind === 'community') return `<div class="rtBlock rtDoor">${action('rCommunity', 'Go to your community', 'arrow-right')}</div>`
   return `<p class="rtLine ${x.role === 'seeker' ? 'you' : 'agent'} ${tier} ${x.typing ? 'rtTyping' : ''}">${esc(x.text)}</p>`
 }
 // The log with each text line's tier. While the browser dictates, or the person talks in a voice call, what was
@@ -729,6 +735,7 @@ async function rtShowRoutes() {
       : 'I haven’t found anyone who left from where you are yet. Tell me more, or ask me anything.',
   )
   if (its.length) rtSay('agent', '', { kind: 'routes', its })
+  if (rt.requests.length || Object.keys(rt.sentTo).length) rtCommunityDoor()
 }
 // One mentor search per route (Claude ranks them, which takes 7 to 10 s): all started during the one search animation
 // before the tree, reused on tap, retried after a failure.
@@ -1100,7 +1107,7 @@ async function rtVoiceSync(end = false) {
 
 // --- asking for a chat: the agent writes the intro, the seeker only reads it and sends it -----------
 // The server's own words (caminos/src/server.ts SENT_MESSAGE): the same every time, never a count.
-const RT_SENT = "I'm contacting profiles. I'll let you know as soon as someone replies."
+const RT_SENT = "Your introduction is on its way. I'll let you know as soon as someone replies. Meanwhile, your community is already open."
 const RT_CAP = 'You already have 10 chats booked in the last two weeks. You can ask for more in a few days.'
 // The seeker's Google photo only from Google's own image hosts; anything else shows the initial.
 function rtPhoto(u) {
@@ -1196,8 +1203,11 @@ async function rtConfirm(id) {
     rt.sentTo[id] = true
     rt.askedAt = Date.now() // journey.js polls every 5 s for a while: the mentor's yes shows within seconds
     sheet.close()
-    rtSay('agent', (r.ok && r.message) || RT_SENT)
-    if (r.ok && rt.auth?.account?.demo) rtSay('agent', '', { kind: 'demoYes', mentorId: id }) // demo mode: stand in for the mentor
+    // Nothing waits on this screen for an answer: the person goes on to their community (their route, people making
+    // the same move), and a mentor's yes reaches them there, in Chats, where the time is picked. The server's own
+    // sentence about contacting profiles is not shown: ours says where to go next.
+    rtSay('agent', RT_SENT)
+    rtCommunityDoor()
   } else {
     sheet.close()
     rtSay('agent', r.reason === 'seeker_cap' ? RT_CAP : "This profile can't take introductions right now. Try another one on this route.")
@@ -1220,6 +1230,7 @@ function routesAction(act, id) {
   if (act === 'rMenu') return rtMenu(!rt.menu), true
   if (act === 'rType') return rtKeyboard(!rt.keyboard), true
   if (act === 'rIntro') return rtIntro(id), true
+  if (act === 'rCommunity') return void (location.href = '/community/'), true
   if (act === 'rProfile') {
     // A profile of the people tree: it opens (their path, why they fit, the next step) and the others close.
     const block = rt.log.find((x) => x.kind === 'mentors' && x.ms.some((m) => m.id === id))

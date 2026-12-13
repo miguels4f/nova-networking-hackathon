@@ -2374,6 +2374,13 @@ img.avatar {
     animation: none;
   }
 }
+/* The way into the community after an introduction is out. */
+.rtDoor .primary {
+  margin-top: 4px;
+  min-height: 54px;
+  border-radius: 999px;
+  font-size: 16px;
+}
 /* Talking: [type] (hint) [you]. Typing: [talk] [field] [send] [you]. The same two round buttons either way. */
 .rtDock {
   position: relative;

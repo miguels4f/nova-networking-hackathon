@@ -971,6 +971,8 @@ export async function mentorCard(input: { path: string[]; interview: Turn[]; fee
 // ---- Personalized post-call community (seeker & mentor) ------------------------------------------------
 export type PersonalizeInput = {
   role: "seeker" | "mentor";
+  /** "before_first_call": no mentor has talked to them yet; everything is built from the interview alone. */
+  stage?: "before_first_call";
   seeker: {
     currentRole: string;
     sector: string;
@@ -1165,6 +1167,7 @@ You have access to the web_search tool. USE web_search (2 searches max) to find:
 
 Rules:
 - NEVER include time goals, deadlines, or schedules like "Week 1", "Week 2", "in 7 days", or "this week" — keep it encouraging and self-paced, never demanding.
+- If the input has "stage": "before_first_call", there has been NO call and there is NO mentor yet: the person has only done their interview and sent an introduction. Then never mention a mentor, a call, an answer they are waiting for, or {{MENTOR}} anywhere; build every step from the interview alone ("whyFromCall" is then why the step fits what they said in the interview); "mentorDraft" is an empty string; and the proactiveDrops talk only about their route and a first small step.
 - Plain, literal English that anyone understands at a glance, above all in the headline and the labels: say what it is, with everyday words. No metaphors, no poetic or vague wording, and never the words "calm", "quiet", "quietly", "gentle", "journey", "story", "rigor" or "precision" in them.
 - Sentence case everywhere (only the first word and real acronyms such as AI in capitals): "AI engineer", not "AI Engineer".
 - NEVER invent or guess URLs. Only include URLs returned directly by web_search.

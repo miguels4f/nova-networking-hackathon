@@ -35,7 +35,8 @@ export function RoadmapThinking() {
           </div>
 
           <div className="rmTreeBuild" aria-hidden="true">
-            <svg className="rmSvg" viewBox="0 0 360 330">
+            {/* Stretched to the box: the route being drawn fills the screen between the title and the progress line. */}
+            <svg className="rmSvg" viewBox="0 0 360 330" preserveAspectRatio="none">
               <path className="rmGreyLine rmGrowGrey g0" d="M 180 28 C 165 74, 108 90, 86 144" />
               <path className="rmGreyLine rmGrowGrey g1" d="M 180 28 C 172 74, 146 94, 134 144" />
               <path className="rmGreyLine rmGrowGrey g2" d="M 180 28 C 188 74, 214 94, 226 144" />
@@ -51,9 +52,9 @@ export function RoadmapThinking() {
               <path className="rmBranchFlow d1" d="M 180 150 C 192 182, 246 182, 274 218" />
               <path className="rmBranchFlow d2" d="M 180 150 C 172 214, 132 246, 112 292" />
               <path className="rmBranchFlow d3" d="M 180 150 C 188 214, 228 246, 248 292" />
-              <circle className="rmOriginHalo" cx="180" cy="28" r="14" />
-              <circle className="rmOriginDot" cx="180" cy="28" r="9" />
             </svg>
+            {/* The starting point as an element of its own: inside the stretched drawing it would be an oval. */}
+            <span className="rmThinkOrigin" />
 
             <div className="rmThinkHub">
               <Sparkles size={13} /> Routes
@@ -260,9 +261,12 @@ export function RoadmapView({ p, roadmap }: { p: Phone; roadmap: CareerRoadmap }
           <strong>{roadmap.originLabel}</strong>
           <small>{roadmap.originSub}</small>
         </div>
-        <div className="rmCallPill">
-          {icon('circle-check', 13)} {roadmap.callLabel}
-        </div>
+        {/* The call joins the route when it has happened: before that the route goes from where they are to its steps. */}
+        {roadmap.callLabel && (
+          <div className="rmCallPill">
+            {icon('circle-check', 13)} {roadmap.callLabel}
+          </div>
+        )}
 
         {nodes.map((node, i) => {
           const isDone = doneIds.includes(node.id)

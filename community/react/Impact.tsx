@@ -1,4 +1,5 @@
 import { Journal, SharedEntries } from './Journal'
+import { JournalLocked, journalLocked } from './intro'
 import { seekerLabels } from './MentorSpace'
 import { seekerId } from './data'
 import type { Phone } from './phone'
@@ -110,7 +111,7 @@ function MentorHelpedView({ p }: { p: Phone }) {
 
 export function impactView(p:Phone,type:string): View | undefined {
   const name = p.members[p.otherId()].first
-  if (p.roadmap && ['activity','wins','win'].includes(type)) return ['My journal', <Journal p={p}/>]
+  if (p.roadmap && ['activity','wins','win'].includes(type)) return ['My journal', journalLocked(p) ? <JournalLocked/> : <Journal p={p}/>]
   if (p.isPersonalizedMentor && ['activity','wins','win'].includes(type)) return ['People I’ve helped', <MentorHelpedView p={p}/>]
   if (p.primaryMentor() && type === 'wins' && p.circle.journal) return ['Updates from ' + name, <SharedEntries p={p}/>]
   if(type==='activity') return ['Your impact', <>

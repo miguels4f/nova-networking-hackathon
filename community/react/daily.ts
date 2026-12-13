@@ -1,4 +1,5 @@
 import { post } from './api'
+import { beforeCall } from './intro'
 import { matches } from './network'
 import type { Phone } from './phone'
 import type { ProactiveMessage } from './WhatsAppHub'
@@ -66,7 +67,7 @@ async function nextTip(p: Phone, feed: Feed): Promise<Tip | undefined> {
   if (!feed.count) {
     const intro = route.proactiveDrops.find(d => d.skill === 'briefing')?.text.trim()
     return { text: intro && intro.length <= 145 && !/\bHey You\b/i.test(intro)
-      ? intro : `I mapped your next steps toward ${route.destinationLabel} after your call with ${p.members[p.otherId()].first}.`, action: view }
+      ? intro : (beforeCall(p) ? `I mapped your first steps toward ${route.destinationLabel}. Start with whichever you like.` : `I mapped your next steps toward ${route.destinationLabel} after your call with ${p.members[p.otherId()].first}.`), action: view }
   }
 
   const used = new Set([...readArticles(p), ...history.map(m => m.resource?.url)])

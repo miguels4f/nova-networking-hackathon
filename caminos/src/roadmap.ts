@@ -154,7 +154,7 @@ export function templateRoadmap(input: PersonalizeInput): GeneratedRoadmap {
         id: "drop-1",
         skill: "briefing",
         skillLabel: "Routes",
-        text: `Hey {{SEEKER}} — I just mapped your route after your call with {{MENTOR}}. Whenever you're ready, I'm here to help you move toward ${target} at your own pace.`,
+        text: `I just mapped your route toward ${target}. Whenever you're ready, pick a first step and I'll help you with it.`,
         actionType: "roadmap",
         actionLabel: "View route",
       },

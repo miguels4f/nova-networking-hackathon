@@ -16,6 +16,7 @@ import { communityContext, resolveAction } from './Routes'
 import { ResourceCard, RewriteCard } from './RoadmapView'
 import { seekerLabels } from './MentorSpace'
 import { SharedEntries } from './Journal'
+import { IntroThread, awaitingCall, introOf, noMentorYet } from './intro'
 import './whatsapp.css'
 
 export type ProactiveMessage = {
@@ -150,8 +151,37 @@ export function WhatsAppChatsList({ p }: { p: Phone }) {
           </span>
         </button>
 
+        {/* Before the call (intro.tsx): no row at all until a mentor says yes; then their yes and the time. */}
+        {!isMentor && awaitingCall(p) && (
+          <button
+            type="button"
+            className="waRow"
+            data-act="openChat:mentor"
+            onClick={() => {
+              p.activeChat = 'mentor'
+              p.chatSlideIn = true
+              p.go('Routes')
+            }}
+          >
+            <span className="waAvatar">{initialsOf(introOf(p)?.firstName || 'M')}</span>
+            <span className="waRowMain">
+              <span className="waRowHead">
+                <span className="waRowName">{(introOf(p)?.firstName || 'Your mentor').replace(/^./, (c) => c.toUpperCase())}</span>
+                <span className={'waTime' + (p.roadmap?.introUnread ? ' waUnreadTime' : '')}>Mentor</span>
+              </span>
+              <span className="waRowFoot">
+                <span className="waPreview">
+                  {p.roadmap?.stage === 'scheduled'
+                    ? `Booked: ${introOf(p)?.scheduledText || 'your call'}`
+                    : 'Accepted to talk with you. Pick a time.'}
+                </span>
+                {p.roadmap?.introUnread && <span className="waUnreadDot">1</span>}
+              </span>
+            </span>
+          </button>
+        )}
         {/* Chat 2: Partner from your call (Mentor for seekers, Mentee for mentors) */}
-        <button
+        {!(noMentorYet(p) || awaitingCall(p)) && (<button
           type="button"
           className="waRow"
           data-act="openChat:mentor"
@@ -185,7 +215,7 @@ export function WhatsAppChatsList({ p }: { p: Phone }) {
               ) : null}
             </span>
           </span>
-        </button>
+        </button>)}
 
         {/* Connected community peers */}
         {peers.map(([idStr, msgs]) => {
@@ -690,6 +720,8 @@ function MentorWhatsAppThread({ p }: { p: Phone }) {
 }
 
 export function WhatsAppThreadRouter({ p }: { p: Phone }) {
+  // Before the call the mentor's chat is their yes and the time (intro.tsx); the conversation starts after it.
+  if (p.activeChat === 'mentor' && awaitingCall(p)) return <IntroThread p={p} back={() => { p.activeChat = 'list'; p.go(p.hasCircle() ? 'Messages' : 'Path') }} />
   if (p.activeChat === 'mentor') return <MentorWhatsAppThread p={p} />
   return <RoutesWhatsAppThread p={p} />
 }
