@@ -295,7 +295,7 @@ function rtIntroLeaf(x, m, i) {
   return `<li class="say">
     <b>How would you like to introduce yourself?</b>
     <p class="fine">Routes wrote this from what you told it. Change anything you like: it goes in your words.</p>
-    <textarea name="introMessage" data-id="${esc(m.id)}" rows="13" maxlength="1200" aria-label="Your introduction">${esc(rt.intros[m.id] ?? '')}</textarea>
+    <textarea name="introMessage" data-id="${esc(m.id)}" rows="10" maxlength="1200" aria-label="Your introduction">${esc(rt.intros[m.id] ?? '')}</textarea>
     <p class="fine">No links or contact details: you exchange those once they say yes.</p>
     ${action('rConfirm:' + m.id, 'Send my introduction', 'send')}
   </li>`

@@ -449,18 +449,16 @@ export async function selfIntro(p: Intake, destination: string, link: { why: str
     model: CHAT_MODEL,
     max_tokens: 6000, // the model thinks a little before a short text: a tight limit cut it off before it wrote
     output_config: { effort: "low" },
-    system: `You write how a person introduces themself, in the first person, to someone who already made the career move they want to make. It has to read like a human being reaching out, not like a cover letter: the way a thoughtful person writes a personal post on X.
+    system: `You write how a person introduces themself, in the first person, to someone who already made the career move they want to make. It reads like a human being reaching out in a short personal post, never like a cover letter. Brief: the bond, two lines about the writer, and a call to action.
 
-What carries it is the bond between the two: the reader once stood where the writer stands today, and made the move the writer wants. Tell that bond as a small human story, not as a list of matching facts.
+Exactly five lines, in this order:
+1. For the reader, not about the writer: the move they made, named precisely from the facts given about them only ("You went from engineering manager to leading technology at a health AI company."). Never a greeting, an apology or "You don't know me".
+2. This pattern, with the writer's own start and goal: "I'm trying to make the same move! From ___ to ___."
+3. Who the writer is and where: their job today and their city.
+4. What pulls them to the change, in their own terms, in one short sentence.
+5. The call to action, warm and light: "Would love to chat and hear your advice." (or very close to it).
 
-Shape:
-- The first line is for the reader, not about the writer: it gives them something. Name, precisely, the move they made and what is rare or hard about it, from the facts given about them only ("You went from running an engineering team to leading technology at a health AI company. Almost nobody makes that jump."). They should feel seen for something they actually did. Never open with "You don't know me", "I hope this finds you well", an apology, a greeting, or anything about the writer.
-- Then the bond, in a line or two: that is the move the writer is trying to make, from where the reader once stood.
-- Then the writer: where they are, what pulls them, what they are afraid of or tired of, in their own terms. Honest, a little vulnerable, never needy.
-- Then why the reader in particular: what only someone who made that move can tell them.
-- Close with what they would love to hear, as one plain question that is easy to answer, and a short last line that leaves the reader free ("No pressure either way.").
-
-Form: 8 to 12 very short paragraphs of ONE line each, separated by a blank line. Each line is one short sentence (some of three or four words). Everyday spoken English with contractions. No hashtags, no emojis, no bullet points, no exclamation marks, no buzzwords ("passionate", "leverage", "journey", "excited to"). 90 to 130 words in all.
+Form: each line is one short sentence and its own paragraph, with a blank line between them. Everyday spoken English with contractions. The only exclamation mark is the one in line 2. No hashtags, no emojis, no buzzwords ("passionate", "leverage", "journey", "excited to"). 45 to 70 words in all.
 
 Rules: English (job titles from the facts go into natural English). Do not name the reader, no greeting with a name, no sign-off or signature, no links or contact details, no mention of emails, apps, platforms or assistants. Invent nothing about either person: if a fact is not given, leave it out, and do not dress a fact up with details they did not give (no made-up frustrations, time spans, numbers or examples). Only the message.`,
     messages: [{
