@@ -19,6 +19,28 @@ truth). The audio is a WhatsApp recording kept outside the repo.
 | Cold outreach is dead: relevance over customisation | The intro cites the path the two share | Already done: our core |
 | Close the loop: feedback after the meeting | Feedback chat and conclusions after the call | Already done; the ranking learning from it is a next step (docs/IDEA.md) |
 
+## Second review (13 Dec): every request of the talk against the product
+
+| Request in the talk | Status | Where |
+|---|---|---|
+| Reminders when nobody replies | Done: one reminder 48-72 h after an unanswered intro, 09:00-20:00 Madrid, only after a real intro | `pool/src/reminders.ts`, `caminos/src/reminders.ts` |
+| Remind before the meeting | Done: "Coming up" email 24 h before a call booked at least 36 h ahead, plus an in-app notification | same; `journeyView` notifications |
+| Easy cancel | Done: one-click cancel per side; the other side gets a kind notice | `/mentor/x/<token>`, `meetingCancelledEmail` |
+| Double opt-in the day before | Done: "I'll be there" in the 24 h reminder; the seeker sees "<name> confirmed" in the app | `/mentor/y/<token>` |
+| Track no-shows, do not introduce the same person again | Done: "Did <name> join?" in the app after the call; a mentor reported absent is left out of matching for 30 days | `POST /api/no-show`, pool mentor export |
+| Empathy after a bad experience | Done: the cancel notice ("it isn't about you") | `caminos/src/mailText.ts` |
+| Win-win: frame it as mentorship | Done: "help someone start the path you walked" | `caminos/src/intro.ts` |
+| No rejection after rejection | Done: the seeker never sees a decline, a waiting request or a count | `journeyView`, decisions 12 Dec 18:00 |
+| Do not flood the popular person | Done: per-mentor cap; seeker cap of 10 meetings in 14 days | `pool/src/requests.ts`, `mentors.ts` |
+| Data goes stale | Done: profile refresh every 4 months, re-asked monthly | `refreshEmail`, `/mentor/<token>/profile`, `/fresh` |
+| Useful with one user (liquidity) | Done: the routes work without any mentor | pitch |
+| Underserved segments | Pitch only (students and career changers today) | `docs/PITCH.md` |
+| Relevance over customisation | Done: the intro cites the path the two share | `caminos/src/intro.ts` |
+| Close the loop with feedback | Done: feedback after the call; no-show answers feed matching | journey, `POST /api/no-show` |
+| Other channels for reminders (LinkedIn, phone) | Next step | |
+
+Notifications inside the app (Pablo, 13 Dec): the app's Notifications sheet (the bell) shows the seeker's accepted, booked, coming up, confirmed and cancelled chats and the no-show question; never a waiting or declined request.
+
 ## Transcript
 
 [00:00] When you're thinking about, okay, I'm going to build a product that is going to send a message to someone, something like that, please take into consideration that no one replies to messages, okay?
