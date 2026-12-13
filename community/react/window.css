@@ -337,3 +337,15 @@ body:has(#app.career) { background: radial-gradient(ellipse at 0% 0%, #ffffff 0%
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
+
+/* The booked call (intro.tsx): the reminders line and the button that opens the call inside the app. */
+.introCard .introRemind {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--blue, #005e52);
+}
+.introCard a.introJoin {
+  gap: 8px;
+  border-radius: 999px;
+}

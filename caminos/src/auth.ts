@@ -117,3 +117,24 @@ export function readMentorToken(token: unknown): { seekerId: string; mentorId: s
   if (got.length !== want.length || !crypto.timingSafeEqual(got, want)) return null;
   return { seekerId, mentorId };
 }
+
+// The key of one booked call's room (web/call.html): both people of the chat open the same link. Signed like the
+// mentor link, with its own prefix, so a call link opens the call and nothing else (not the mentor room, not a session).
+const callMac = (seekerId: string, mentorId: string) => mac(`call:${seekerId}.${mentorId}`);
+
+export function callToken(seekerId: string, mentorId: string): string {
+  return `${seekerId}.${mentorId}.${callMac(seekerId, mentorId)}`;
+}
+
+/** The seeker and mentor a call link belongs to, or null if this server did not sign it. */
+export function readCallToken(token: unknown): { seekerId: string; mentorId: string } | null {
+  if (typeof token !== "string" || token.length > 300) return null;
+  const parts = token.split(".");
+  if (parts.length !== 3) return null;
+  const [seekerId, mentorId, sig] = parts;
+  if (!validId(seekerId) || !/^[A-Za-z0-9_-]{1,40}$/.test(mentorId)) return null;
+  const want = Buffer.from(callMac(seekerId, mentorId));
+  const got = Buffer.from(sig);
+  if (got.length !== want.length || !crypto.timingSafeEqual(got, want)) return null;
+  return { seekerId, mentorId };
+}

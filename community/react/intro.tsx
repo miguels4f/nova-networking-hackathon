@@ -3,7 +3,7 @@
 // waits would read as a rejection), and the journal stays locked. When the mentor says yes their chat appears, and the
 // time is picked there. The server says where things stand (/api/community/stage); this file follows it.
 import { useEffect, useState } from 'react'
-import { CalendarCheck, Check, Clock, Lock } from 'lucide-react'
+import { Bell, CalendarCheck, Check, Clock, Lock, Video } from 'lucide-react'
 import { post } from './api'
 import type { Phone } from './phone'
 
@@ -16,6 +16,9 @@ export type IntroStage = {
   slots?: { iso: string; text: string }[]
   scheduledText?: string
   meetingUrl?: string | null
+  /** When the call is (ISO) and its room inside the app (the server's web/call.html). */
+  scheduledFor?: string
+  callUrl?: string
 }
 
 const stageOf = (p: Phone) => p.roadmap?.stage
@@ -29,6 +32,25 @@ export const beforeCall = (p: Phone) => noMentorYet(p) || awaitingCall(p)
 export const journalLocked = (p: Phone) => noMentorYet(p)
 export const introOf = (p: Phone): IntroStage | undefined => p.roadmap?.intro
 const cap = (s = '') => s.charAt(0).toUpperCase() + s.slice(1)
+
+// Inside the phone app the page can ask the app itself for things a page cannot do: here, reminders that arrive as
+// the phone's own notifications 24 hours, 12 hours and 1 hour before the call (the app's shell schedules them).
+type AppBridge = { postMessage: (text: string) => void }
+const appBridge = () => (window as unknown as { ReactNativeWebView?: AppBridge }).ReactNativeWebView
+export const inPhoneApp = () => !!appBridge()
+let remindersFor = ''
+/** Tells the app when the call is. Asked again on every visit: the app replaces what it had for this call. */
+function askReminders(intro: IntroStage, justBooked = false) {
+  const app = appBridge()
+  if (!app || intro.stage !== 'scheduled' || !intro.scheduledFor || !intro.requestId) return
+  const key = `${intro.requestId}@${intro.scheduledFor}`
+  if (remindersFor === key && !justBooked) return
+  remindersFor = key
+  try {
+    // preview: a demo account's call is days away, so the app shows one reminder right after booking, to see how they look.
+    app.postMessage(JSON.stringify({ routes: 'callReminders', id: intro.requestId, at: intro.scheduledFor, name: cap(intro.firstName) || 'your mentor', preview: justBooked && !!intro.demo }))
+  } catch { /* the reminders are an extra: the booking stands without them */ }
+}
 
 /** Asks the server where the introduction stands while there is something to wait for, and brings the news in. */
 export function StageWatch({ p }: { p: Phone }) {
@@ -84,10 +106,11 @@ export function IntroThread({ p, back }: { p: Phone; back: () => void }) {
   const name = cap(intro.firstName) || 'Your mentor'
   const slots = intro.slots ?? []
   const slot = slots.length ? slots[ix % slots.length] : undefined
-  async function refresh() {
+  useEffect(() => { if (intro) askReminders(intro) }, [intro?.stage, intro?.scheduledFor])
+  async function refresh(justBooked = false) {
     const res = await post(p, '/api/community/stage', {}, 6000)
     const next = res.ok ? ((await res.json().catch(() => null)) as IntroStage | null) : null
-    if (next && p.roadmap) { p.roadmap.intro = next; p.roadmap.stage = next.stage; p.render() }
+    if (next && p.roadmap) { p.roadmap.intro = next; p.roadmap.stage = next.stage; askReminders(next, justBooked); p.render() }
   }
   async function approve() {
     if (!slot || !intro?.requestId || busy) return
@@ -95,7 +118,7 @@ export function IntroThread({ p, back }: { p: Phone; back: () => void }) {
     try {
       const res = await post(p, '/api/schedule', { requestId: intro.requestId, when: slot.iso }, 12000)
       const out = await res.json().catch(() => ({}))
-      if (res.ok && (out.ok || out.reason === 'already_scheduled')) await refresh()
+      if (res.ok && (out.ok || out.reason === 'already_scheduled')) await refresh(!!out.ok)
       else setNote(out.reason === 'bad_slot' ? 'That time is no longer available. Pick another.' : 'This chat is not available right now.')
     } catch { setNote('I could not book it. Try again.') } finally { setBusy(false) }
   }
@@ -134,9 +157,15 @@ export function IntroThread({ p, back }: { p: Phone; back: () => void }) {
             <>
               <strong><CalendarCheck size={17} /> You’re booked with {name}</strong>
               <p>{intro.scheduledText ? `${intro.scheduledText} (Madrid time) · 30 minutes` : 'The time is confirmed.'}</p>
-              {intro.meetingUrl
-                ? <a className="primary" href={intro.meetingUrl} target="_blank" rel="noreferrer">Join the call</a>
-                : <small>{intro.demo ? 'Demo mode: no email is sent.' : 'You’ll each get an email with the time and the link.'}</small>}
+              {intro.callUrl
+                ? <>
+                    <small>The call happens here, in Routes. Routes takes notes while you talk, for you both.</small>
+                    {inPhoneApp() && <small className="introRemind"><Bell size={14} /> I’ll remind you 24 hours, 12 hours and 1 hour before.</small>}
+                    <a className="primary introJoin" href={intro.callUrl}><Video size={17} /> Join the call</a>
+                  </>
+                : intro.meetingUrl
+                  ? <a className="primary" href={intro.meetingUrl} target="_blank" rel="noreferrer">Join the call</a>
+                  : <small>{intro.demo ? 'Demo mode: no email is sent.' : 'You’ll each get an email with the time and the link.'}</small>}
               {note && <small className="introNote">{note}</small>}
               {intro.demo && (
                 <div className="introActions">

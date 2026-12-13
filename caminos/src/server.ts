@@ -77,15 +77,16 @@ import { buildPersonalizeInput, generateCircleForPerson, hasRealContext, listRec
 import { generateRoadmapForPerson } from "./roadmap";
 import { prepPayload, templatePrep } from "./prep";
 import { inDemo, recording, replayStats } from "./replay";
-import { checkDraft, contactOf, demoAccount, issueSession, mentorToken, readMentorToken, readSession, sameContact, signDraft, verifyGoogleToken } from "./auth";
+import { callToken, checkDraft, contactOf, demoAccount, issueSession, mentorToken, readCallToken, readMentorToken, readSession, sameContact, signDraft, verifyGoogleToken } from "./auth";
 import { approveSchedule, introDryRun, reportNoShow, requestIntro, seekerUpdatesView } from "./outreach";
 import { onMeetingCancelled, reminderGate, runReminders } from "./reminders";
 import { groundedReasons, introText } from "./intro";
 import {
-  JourneyError, callHappened, checkJoinAnswer, joinAnswerOf, markNotificationsRead, notificationsView, saveNotificationsRead, recordJoinAnswer, demoAccept, demoSchedule, addPost, answerRequest, communityFeed, feedbackScriptTurn, joinCommunity, markMet, markSwapped, mentorSlots,
+  JourneyError, MAX_TRANSCRIPT, callHappened, checkJoinAnswer, joinAnswerOf, markNotificationsRead, notificationsView, saveNotificationsRead, recordJoinAnswer, demoAccept, demoSchedule, addPost, answerRequest, communityFeed, feedbackScriptTurn, joinCommunity, markMet, markSwapped, mentorSlots,
   pendingSwaps, recordAnalysis, recordFeedback, recordTranscript, seekerView, syncFromPool, templateAnalysis, autoMet, mentorRoomView, mentorScriptTurn, recordMentorCard, recordMentorTurns, shareWithMentor, templateMentorCard } from "./journey";
 import { explainTerm } from "./glossary";
-import { dynamicVariables, LIVE_MODEL, liveEdit, liveToken, signedUrl, voiceReady } from "./voice";
+import { addCallLine, callTranscript, endCall, joinCall, MAX_LINE, MAX_SIGNAL, pollCall, sendCall, type CallSide } from "./call";
+import { dynamicVariables, LIVE_MODEL, liveEdit, liveTextReady, liveToken, signedUrl, voiceReady } from "./voice";
 import { MAX_TEXT, speak, TtsLimit, ttsReady } from "./tts";
 import {
   MAX_ANSWERS, wrapUp, askForMissing, asidesText, missingFields, mergeProfile, rawStatus, settleAskedTwice, recordAside, recordRequest, recordTurn, scriptTurn, toSeeker, validId,
@@ -220,7 +221,7 @@ const checkMentorId = (b: any) => {
 const isLegacyRequest = (b: any) => b?.sig === undefined;
 
 function check(b: any, path: string) {
-  if (path.startsWith("/api/auth/") || path.startsWith("/api/mentor/")) return; // those modules check their own input
+  if (path.startsWith("/api/auth/") || path.startsWith("/api/mentor/") || path.startsWith("/api/call/")) return; // those modules check their own input
   if (SEEKER_ROUTES.includes(path) && !validId(b?.seekerId)) throw new BadRequest("seekerId is required");
   if (path === "/api/seeker" || path === "/api/voice/start" || path === "/api/updates") return;
   if (path === "/api/english") {
@@ -544,6 +545,9 @@ type IntroStage = {
   slots?: { iso: string; text: string }[];
   scheduledText?: string;
   meetingUrl?: string | null;
+  /** When the call is (ISO), and the link of its room inside the app (web/call.html). */
+  scheduledFor?: string;
+  callUrl?: string;
 };
 function introStage(f: SeekerFile): IntroStage {
   const rank = (st: string) => (st === "met" ? 4 : st === "scheduled" ? 3 : st === "accepted" ? 2 : st === "sent" ? 1 : 0);
@@ -553,8 +557,30 @@ function introStage(f: SeekerFile): IntroStage {
   if (v.status === "sent") return { stage: "pending", demo, mentorId: v.mentorId }; // no name: nobody has answered yet
   const base = { demo, mentorId: v.mentorId, firstName: v.firstName, requestId: v.requestId };
   if (v.status === "accepted") return { ...base, stage: "accepted", slots: v.slots.map((iso) => ({ iso, text: whenText(iso) })) };
-  if (v.status === "scheduled") return { ...base, stage: "scheduled", scheduledText: v.scheduledFor ? whenText(v.scheduledFor) : "", meetingUrl: v.meetingUrl };
+  if (v.status === "scheduled") return { ...base, stage: "scheduled", scheduledText: v.scheduledFor ? whenText(v.scheduledFor) : "", scheduledFor: v.scheduledFor ?? undefined, meetingUrl: v.meetingUrl, callUrl: `/call/${callToken(f.id, v.mentorId)}` };
   return { ...base, stage: "met" };
+}
+
+type CallRoomOf = { key: string; side: CallSide; sid: string; seekerId: string; mentorId: string; names: Record<CallSide, string>; when: string };
+const callNames = new Map<string, { names: Record<CallSide, string>; when: string }>();
+/** Who is calling and in which room, from the signed link in the body. `full` reads the names from the record (once per call). */
+async function callRoom(b: any, full = false): Promise<CallRoomOf> {
+  const target = readCallToken(b?.t);
+  if (!target) throw new Unauthorized("this call link is not valid");
+  if (b.side !== "seeker" && b.side !== "mentor") throw new BadRequest("side must be seeker or mentor");
+  if (typeof b.sid !== "string" || !/^[A-Za-z0-9_-]{6,40}$/.test(b.sid)) throw new BadRequest("sid is required");
+  const key = `${target.seekerId}.${target.mentorId}`;
+  let known = callNames.get(key);
+  if (!known || full) {
+    const f = await seekerWithPool(target.seekerId);
+    const v = seekerView(f).find((x) => x.mentorId === target.mentorId);
+    if (!v || (v.status !== "scheduled" && v.status !== "met")) throw new Forbidden("this call is not booked");
+    const first = (v.firstName || "").trim();
+    const mentor = first ? first.charAt(0).toUpperCase() + first.slice(1) : "Mentor";
+    known = { names: { mentor, seeker: resolveSeekerName(f, mentor) }, when: v.scheduledFor ? whenText(v.scheduledFor) : "" };
+    callNames.set(key, known);
+  }
+  return { key, side: b.side, sid: b.sid, ...target, ...known };
 }
 
 /** The person's name in a community. Without one (a demo account): "You" in their own community, "Your mentee" in their mentor's. */
@@ -1149,6 +1175,53 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
   },
   // Where the person's introduction stands (introStage): the community asks every few seconds while it waits.
   "/api/community/stage": async ({ seekerId }) => introStage(await seekerWithPool(seekerId)),
+
+  // ---- The call inside the app (web/call.html, src/call.ts). No session: the signed call link is the key. ----
+  "/api/call/join": async (b) => {
+    const c = await callRoom(b, true);
+    joinCall(c.key, c.side, c.sid);
+    return {
+      me: c.side,
+      peerName: c.names[c.side === "seeker" ? "mentor" : "seeker"],
+      when: c.when,
+      notes: liveTextReady(),
+      // A demo account has nobody to email the link to: the page offers it, to open the mentor's side on another device.
+      invite: isDemo(c.seekerId) && c.side === "seeker" ? `/call/${encodeURIComponent(b.t)}?me=mentor` : undefined,
+    };
+  },
+  "/api/call/poll": async (b) => {
+    const c = await callRoom(b);
+    return pollCall(c.key, c.side, c.sid, Number.isFinite(b.after) ? Number(b.after) : 0);
+  },
+  "/api/call/send": async (b) => {
+    const c = await callRoom(b);
+    const size = JSON.stringify(b.data ?? null).length;
+    if (!b.data || typeof b.data !== "object" || size > MAX_SIGNAL) throw new BadRequest("data must be a small object");
+    return { ok: sendCall(c.key, c.side, c.sid, b.data) };
+  },
+  // A one-use key for this side's page to transcribe its own microphone (ElevenLabs, as in the interview).
+  "/api/call/notes": async (b) => {
+    await callRoom(b);
+    return { token: await liveToken(), model: LIVE_MODEL };
+  },
+  "/api/call/line": async (b) => {
+    const c = await callRoom(b);
+    if (typeof b.text !== "string" || !b.text.trim() || b.text.length > MAX_LINE * 2) throw new BadRequest("text must be a short line");
+    return { ok: addCallLine(c.key, c.side, c.sid, b.text) };
+  },
+  // Someone hangs up. If the two were in the call together, the chat counts as held and what was said is kept
+  // as its transcript: from there the community and Routes' answers know the call (communityPersonalize.ts).
+  "/api/call/end": async (b) => {
+    const c = await callRoom(b, true);
+    const out = endCall(c.key);
+    if (out.first && out.together) {
+      let f = markMet(await seekerWithPool(c.seekerId), c.mentorId);
+      const text = callTranscript(out.lines, c.names, MAX_TRANSCRIPT);
+      if (text) f = recordTranscript(f, c.mentorId, text);
+      await putSeeker(f);
+    }
+    return { ok: true, held: out.together, lines: out.lines.length };
+  },
   "/api/community/bootstrap": async ({ seekerId, mentorId, manual, refresh, role }) => {
     let f = await seekerWithPool(seekerId);
     // Mentor mode: use this session's call if present, else fall back to the most recent local demo call
@@ -1707,6 +1780,10 @@ http
       if (req.method === "GET" && /^\/mentor-room\/[^/?]+(\?.*)?$/.test(req.url!)) {
         return send(res, 200, fs.readFileSync(path.resolve(here, "../web/mentor-room.html"), "utf8"), "text/html; charset=utf-8");
       }
+      // A booked chat's call, inside the app: both people open the same signed link (web/call.html).
+      if (req.method === "GET" && /^\/call\/[^/?]+(\?.*)?$/.test(req.url!)) {
+        return send(res, 200, fs.readFileSync(path.resolve(here, "../web/call.html"), "utf8"), "text/html; charset=utf-8");
+      }
       // DEPRECATED: the old mentor page (legacy requests only).
       if (req.method === "GET" && (req.url === "/mentor" || req.url!.startsWith("/mentor?"))) {
         return send(res, 200, fs.readFileSync(path.resolve(here, "../web/mentor.html"), "utf8"), "text/html; charset=utf-8");
@@ -1720,7 +1797,8 @@ http
       // Claude credits. The seeker id always comes from the session token, never from the body.
       // The old mentor page's routes carry their own key: the signed link.
       let demoCall = false;
-      if (!req.url!.startsWith("/api/auth/") && !req.url!.startsWith("/api/mentor/")) {
+      // A call's routes carry their own key too: the signed call link both people open (callRoom below).
+      if (!req.url!.startsWith("/api/auth/") && !req.url!.startsWith("/api/mentor/") && !req.url!.startsWith("/api/call/")) {
         let seekerId = readSession(req.headers.authorization?.replace(/^Bearer /, ""));
         if (!seekerId && MENTOR_TOKEN_COMMUNITY_ROUTES.has(req.url!) && typeof b.t === "string" && b.t) {
           try {
