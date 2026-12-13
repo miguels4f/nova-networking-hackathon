@@ -408,12 +408,13 @@ describe("notifications (the Routes section of the bell)", () => {
 
 describe("demo mode: the mentor's yes and the booking, simulated", () => {
   const sent = (): SeekerFile => recordRequest({ id: "demo-12345678", profile: emptyIntake(), sessions: [] }, { ...req("P9"), via: "pool" });
-  it("a waiting demo request is accepted with three times, then the seeker books one and can have the chat", async () => {
+  it("a waiting demo request is accepted with five times, then the seeker books one and can have the chat", async () => {
     const { demoAccept, demoSchedule } = await import("../src/journey");
     const acc = demoAccept(sent(), "P9", new Date("2026-12-13T10:00:00Z"));
     const v = seekerView(acc)[0];
     expect(v).toMatchObject({ status: "accepted", requestId: "demo_P9" });
-    expect(v.slots).toEqual(["2026-12-14T09:00:00.000Z", "2026-12-14T17:00:00.000Z", "2026-12-15T12:00:00.000Z"]);
+    // as many as a real mentor may offer on their page
+    expect(v.slots).toEqual(["2026-12-14T09:00:00.000Z", "2026-12-14T17:00:00.000Z", "2026-12-15T12:00:00.000Z", "2026-12-16T09:00:00.000Z", "2026-12-17T17:00:00.000Z"]);
     expect(demoSchedule(acc, "demo_P9", "2026-12-20T09:00:00.000Z")).toEqual({ ok: false, reason: "bad_slot" });
     const out = demoSchedule(acc, "demo_P9", v.slots[1]);
     if (!out.ok) throw new Error("not booked");

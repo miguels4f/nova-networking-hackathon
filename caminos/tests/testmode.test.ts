@@ -54,7 +54,7 @@ describe("test seeker and sample data", () => {
     expect(seedFile(id, "profile", mentor, "Ana").requests).toBeUndefined();
     const status = (s: (typeof STAGES)[number]) => seedFile(id, s, mentor, "Ana").requests![0];
     expect(status("accepted")).toMatchObject({ status: "accepted", poolRequestId: `demo_${mentor.id}` });
-    expect(status("accepted").slots).toHaveLength(3);
+    expect(status("accepted").slots).toHaveLength(5);
     expect(status("scheduled")).toMatchObject({ status: "scheduled" });
     expect(status("met").meeting?.analysis).toBeUndefined();
     expect(status("analysis").meeting?.analysis?.targetRole).toBeTruthy();
@@ -64,7 +64,7 @@ describe("test seeker and sample data", () => {
     const links = () => ({ jitsi: "https://meet.jit.si/x", calendar: "https://calendar.google.com/x" });
     const accepted = testMeetings(seedFile(newTestSeekerId(), "accepted", mentor, "Ana"), () => "PM", links);
     expect(accepted).toMatchObject([{ requestId: `demo_${mentor.id}`, mentorName: "Ana", call: null }]);
-    expect(accepted[0].slots).toHaveLength(3);
+    expect(accepted[0].slots).toHaveLength(5);
     const booked = testMeetings(seedFile(newTestSeekerId(), "scheduled", mentor, "Ana"), () => "PM", links);
     expect(booked[0].call).toMatchObject({ feedbackOpen: true, feedbackGiven: false });
     expect(testMeetings(seedFile(newTestSeekerId(), "profile", mentor, "Ana"), () => "", links)).toEqual([]);

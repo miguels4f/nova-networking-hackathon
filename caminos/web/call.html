@@ -1,0 +1,499 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#0b1413">
+<title>Routes call</title>
+<!--
+  A booked chat's call, inside the app. Both people open the same signed link (/call/<key>; the mentor's ends in
+  ?me=mentor). Picture and sound go straight from one device to the other (WebRTC); the server only passes the two
+  connection descriptions (src/call.ts). While they talk, each page transcribes its own microphone and hands the
+  finished sentences to the server, which keeps them as the meeting's transcript: that is how Routes knows the call.
+  The screen is a phone call's: the other person fills it, you sit in a corner, the controls float at the bottom.
+-->
+<style>
+  :root { --safe-t: env(safe-area-inset-top, 0px); --safe-b: env(safe-area-inset-bottom, 0px); color-scheme: dark; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; margin: 0; overflow: hidden; background: #0b1413; color: #fff;
+    font: 16px/1.35 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif; -webkit-user-select: none; user-select: none; }
+  video { background: #0b1413; object-fit: cover; }
+  #remote { position: fixed; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity .5s ease; }
+  body.live #remote { opacity: 1; }
+  /* You: the whole screen while it rings, a corner once the other person is there. */
+  #self { position: fixed; z-index: 2; right: 0; bottom: 0; width: 100%; height: 100%; border-radius: 0;
+    transition: width .5s cubic-bezier(.3,.8,.3,1), height .5s cubic-bezier(.3,.8,.3,1), right .5s, bottom .5s, border-radius .5s, opacity .3s; }
+  #self.mirror { transform: scaleX(-1); }
+  body.live #self { right: 14px; bottom: calc(124px + var(--safe-b)); width: 108px; height: 160px; border-radius: 18px;
+    box-shadow: 0 10px 30px rgb(0 0 0 / .45); }
+  body.camOff #self { opacity: 0; }
+  .shade { position: fixed; inset: 0; z-index: 3; pointer-events: none;
+    background: linear-gradient(#0b1413b8 0, #0b141300 26%, #0b141300 62%, #0b1413cc 100%); }
+  body:not(.live) .shade { background: linear-gradient(#0b1413c9 0, #0b14135c 40%, #0b14135c 60%, #0b1413d9 100%); }
+
+  header { position: fixed; z-index: 4; left: 0; right: 0; top: 0; padding: calc(18px + var(--safe-t)) 20px 0; text-align: center;
+    transition: padding .45s ease; }
+  #name { display: block; font-size: 32px; font-weight: 600; letter-spacing: -.01em; text-shadow: 0 1px 12px rgb(0 0 0 / .35);
+    transition: font-size .45s ease; }
+  #state { display: block; margin-top: 4px; font-size: 17px; color: rgb(255 255 255 / .78); font-variant-numeric: tabular-nums; }
+  body:not(.live) header { padding-top: calc(64px + var(--safe-t)); }
+  body.live #name { font-size: 20px; }
+  body.live #state { font-size: 14px; margin-top: 1px; }
+  #notes { display: none; margin: 10px auto 0; width: max-content; max-width: 100%; align-items: center; gap: 7px; padding: 6px 12px;
+    border-radius: 999px; font-size: 12.5px; color: rgb(255 255 255 / .9); background: rgb(20 40 36 / .5);
+    -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
+  body.live #notes.on { display: flex; }
+  #notes i { width: 7px; height: 7px; border-radius: 50%; background: #6ee7b7; animation: pulse 1.8s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .35; } }
+  #invite { display: none; margin: 18px auto 0; padding: 9px 16px; border: 1px solid rgb(255 255 255 / .35); border-radius: 999px;
+    background: rgb(255 255 255 / .12); color: #fff; font: inherit; font-size: 14px; -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
+  body:not(.live) #invite.on { display: inline-block; }
+  #link { display: none; margin: 10px auto 0; max-width: 320px; font-size: 12px; word-break: break-all; color: rgb(255 255 255 / .8);
+    -webkit-user-select: text; user-select: text; }
+
+  footer { position: fixed; z-index: 4; left: 50%; bottom: calc(22px + var(--safe-b)); transform: translateX(-50%); display: flex; gap: 14px;
+    padding: 12px 16px; border-radius: 40px; background: rgb(28 44 41 / .58); border: 1px solid rgb(255 255 255 / .1);
+    -webkit-backdrop-filter: blur(26px) saturate(1.4); backdrop-filter: blur(26px) saturate(1.4); }
+  footer button { width: 58px; height: 58px; border: 0; border-radius: 50%; padding: 0; display: grid; place-items: center; color: #fff;
+    background: rgb(255 255 255 / .16); transition: background .15s, transform .1s; }
+  footer button:active { transform: scale(.93); }
+  footer button svg { width: 25px; height: 25px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  footer button .no { display: none; }
+  footer button.off { background: #fff; color: #10201d; }
+  footer button.off .yes { display: none; }
+  footer button.off .no { display: block; }
+  footer button#end { background: #ff3b30; }
+  footer button#end svg { fill: #fff; stroke: none; transform: rotate(135deg); width: 27px; height: 27px; }
+  footer button[hidden] { display: none; }
+
+  #gate { position: fixed; z-index: 9; inset: 0; display: none; place-items: center; padding: 28px; text-align: center;
+    background: radial-gradient(120% 80% at 50% 0%, #12423a 0, #0b1413 70%); }
+  #gate.on { display: grid; }
+  #gate h1 { margin: 0 0 8px; font-size: 26px; font-weight: 600; letter-spacing: -.01em; }
+  #gate p { margin: 0 auto; max-width: 300px; color: rgb(255 255 255 / .76); }
+  #gate button { margin-top: 24px; padding: 15px 28px; border: 0; border-radius: 999px; font: inherit; font-weight: 600; color: #fff;
+    background: linear-gradient(#0c8971, #066756); box-shadow: 0 10px 24px rgb(6 103 86 / .4); }
+  #gate button[hidden] { display: none; }
+  #tap { position: fixed; z-index: 5; left: 50%; top: 50%; transform: translate(-50%, -50%); display: none; padding: 12px 20px; border: 0;
+    border-radius: 999px; font: inherit; color: #10201d; background: #fff; }
+  #tap.on { display: block; }
+</style>
+</head>
+<body>
+<video id="remote" playsinline autoplay></video>
+<video id="self" class="mirror" playsinline autoplay muted></video>
+<div class="shade"></div>
+
+<header>
+  <strong id="name">&nbsp;</strong>
+  <span id="state">&nbsp;</span>
+  <div id="notes" role="status"><i></i>Routes is taking notes</div>
+  <button id="invite" type="button">Copy the mentor’s link</button>
+  <div id="link"></div>
+</header>
+
+<button id="tap" type="button">Tap to turn the sound on</button>
+
+<footer>
+  <button id="flip" type="button" aria-label="Turn the camera around">
+    <svg viewBox="0 0 24 24"><path d="M11 19H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5"/><path d="M13 5h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-5"/><circle cx="12" cy="12" r="3"/><path d="m18 22-3-3 3-3"/><path d="m6 2 3 3-3 3"/></svg>
+  </button>
+  <button id="cam" type="button" aria-label="Camera" aria-pressed="true">
+    <svg class="yes" viewBox="0 0 24 24"><path d="m16 13 5.2 3.5a.5.5 0 0 0 .8-.4V7.9a.5.5 0 0 0-.8-.4L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/></svg>
+    <svg class="no" viewBox="0 0 24 24"><path d="M10.7 6H14a2 2 0 0 1 2 2v2.5l5.2-3.1a.5.5 0 0 1 .8.5v8.2"/><path d="M16 16a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h2"/><path d="m2 2 20 20"/></svg>
+  </button>
+  <button id="mic" type="button" aria-label="Microphone" aria-pressed="true">
+    <svg class="yes" viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></svg>
+    <svg class="no" viewBox="0 0 24 24"><path d="m2 2 20 20"/><path d="M18.9 13.2A7.1 7.1 0 0 0 19 12v-2"/><path d="M5 10v2a7 7 0 0 0 12 5"/><path d="M15 9.3V5a3 3 0 0 0-5.7-1.3"/><path d="M9 9v3a3 3 0 0 0 5.1 2.1"/><path d="M12 19v3"/></svg>
+  </button>
+  <button id="end" type="button" aria-label="End the call">
+    <svg viewBox="0 0 24 24"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+  </button>
+</footer>
+
+<div id="gate">
+  <div>
+    <h1 id="gateTitle"></h1>
+    <p id="gateText"></p>
+    <button id="gateGo" type="button"></button>
+  </div>
+</div>
+
+<script src="/vendor/elevenlabs-client.js"></script>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id)
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+  const t = decodeURIComponent((location.pathname.match(/^\/call\/([^/?]+)/) || [])[1] || '')
+  const query = new URLSearchParams(location.search)
+  // Who is opening it. The app's own button says so (?me=seeker). The link from the email is one for both people, so
+  // there the page looks at who is signed in here: the person whose call this is, or else their mentor (mentors have
+  // no account; they come from the email). The call's key starts with the person's account id.
+  const side = (() => {
+    const me = query.get('me')
+    if (me === 'mentor' || me === 'seeker') return me
+    try {
+      const mine = JSON.parse(localStorage.getItem('caminos.auth') || 'null')?.account?.seekerId
+      return mine && mine === t.split('.')[0] ? 'seeker' : 'mentor'
+    } catch {
+      return 'mentor'
+    }
+  })()
+  // Where the email's link came from (the meeting page), to go back to after the call. Only that page.
+  const back = /^\/(reunion|mentor\/r)\/[A-Za-z0-9._~-]+$/.test(query.get('back') || '') ? query.get('back') + (query.get('back').startsWith('/mentor/') ? '?a=accept' : '') : ''
+  // The mentor's own key to their side of the community, when they came from their own page: where they go after the call.
+  const ownSpace = /^[A-Za-z0-9._~-]{8,300}$/.test(query.get('space') || '') ? query.get('space') : ''
+  const sid = Array.from(crypto.getRandomValues(new Uint8Array(14)), (b) => (b % 36).toString(36)).join('')
+  const HOME = '/community/' // where the person's side of the app goes on after the call
+  const S = { stream: null, pc: null, peerSid: null, after: 0, live: false, liveAt: 0, lastPeer: 0, ended: false, front: true, offering: false, notes: null, wantNotes: false, info: null }
+
+  async function api(path, body) {
+    const res = await fetch('/api/call/' + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ t, side, sid, ...body }) })
+    if (!res.ok) throw Object.assign(new Error('call ' + res.status), { status: res.status })
+    return res.json()
+  }
+  const setState = (text) => { $('state').textContent = text }
+  function gate(title, text, label, go) {
+    $('gateTitle').textContent = title
+    $('gateText').textContent = text
+    $('gateGo').hidden = !label
+    $('gateGo').textContent = label || ''
+    $('gateGo').onclick = go ? () => { $('gate').classList.remove('on'); go() } : null
+    $('gate').classList.add('on')
+  }
+
+  // ---- Camera and microphone ----
+  async function media(front) {
+    const audio = { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+    try {
+      return await navigator.mediaDevices.getUserMedia({ audio, video: { facingMode: front ? 'user' : 'environment', width: { ideal: 1280 }, height: { ideal: 720 } } })
+    } catch (e) {
+      // No camera on this device (or it is busy): the call goes on with sound only.
+      if (e && ['NotFoundError', 'OverconstrainedError', 'NotReadableError'].includes(e.name)) return navigator.mediaDevices.getUserMedia({ audio })
+      throw e
+    }
+  }
+  const audioTrack = () => S.stream?.getAudioTracks()[0]
+  const videoTrack = () => S.stream?.getVideoTracks()[0]
+
+  async function begin() {
+    try {
+      S.stream = await media(true)
+    } catch {
+      return gate('Camera and microphone', 'Routes needs your camera and microphone for this call. Allow them and try again.', 'Try again', begin)
+    }
+    $('self').srcObject = S.stream
+    if (!videoTrack()) { $('cam').hidden = true; $('flip').hidden = true; document.body.classList.add('camOff') }
+    try {
+      S.info = await api('join')
+    } catch (e) {
+      stopMedia()
+      if (e.status === 403) return gate('Not booked yet', 'This call opens once its time is confirmed.', '', null)
+      if (e.status === 401) return gate('This link is not valid', 'Open the call from your chat in Routes.', '', null)
+      return gate('No connection', 'I could not open the call. Check your connection.', 'Try again', begin)
+    }
+    $('name').textContent = S.info.peerName
+    setState(side === 'seeker' ? 'Calling…' : 'Waiting for ' + S.info.peerName + '…')
+    S.wantNotes = !!S.info.notes
+    if (S.info.invite) $('invite').classList.add('on')
+    try { navigator.wakeLock?.request('screen').catch(() => {}) } catch {}
+    void loop()
+  }
+
+  // ---- Meeting the other side: ask the server what they left, a few times a second while it rings ----
+  async function loop() {
+    while (!S.ended) {
+      try {
+        const r = await api('poll', { after: S.after })
+        if (S.ended) return
+        if (r.state === 'replaced') return leave('other')
+        if (r.state === 'rejoin') {
+          await api('join')
+          dropPeer()
+          S.after = 0
+          S.peerSid = null
+        } else {
+          if (r.ended) return leave('peer')
+          if (r.peerSid !== S.peerSid) { S.peerSid = r.peerSid; dropPeer() } // they opened the call anew: connect from scratch
+          for (const m of r.msgs) { S.after = Math.max(S.after, m.n); await signal(m.data) }
+          if (r.peer) S.lastPeer = Date.now()
+          // They were in the call and their page is gone (closed, no signal): after a while the call is over.
+          else if (S.liveAt && Date.now() - S.lastPeer > 25000) return leave('peer')
+          if (side === 'seeker' && r.peer && r.peerSid && !S.pc && !S.offering) void offer()
+        }
+      } catch (e) {
+        if (e.status === 401 || e.status === 403) return leave('error')
+      }
+      await sleep(S.live ? 1500 : 700)
+    }
+  }
+
+  function newPc() {
+    const pc = new RTCPeerConnection({ iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }] })
+    for (const track of S.stream.getTracks()) pc.addTrack(track, S.stream)
+    pc.ontrack = (e) => {
+      if (S.pc !== pc) return
+      const v = $('remote')
+      if (v.srcObject !== e.streams[0]) {
+        v.srcObject = e.streams[0]
+        v.play().catch(() => $('tap').classList.add('on'))
+      }
+    }
+    pc.onconnectionstatechange = () => {
+      if (S.pc !== pc) return
+      if (pc.connectionState === 'connected') goLive()
+      else if (pc.connectionState === 'disconnected') setState('Reconnecting…')
+      else if (pc.connectionState === 'failed') dropPeer() // the caller's side offers again on its next look
+    }
+    return pc
+  }
+  // The whole description in one message: wait until the device has listed the ways to reach it.
+  function gathered(pc) {
+    if (pc.iceGatheringState === 'complete') return Promise.resolve()
+    return new Promise((done) => {
+      const timer = setTimeout(done, 2000)
+      pc.addEventListener('icegatheringstatechange', () => { if (pc.iceGatheringState === 'complete') { clearTimeout(timer); done() } })
+    })
+  }
+  async function offer() {
+    S.offering = true
+    try {
+      const pc = (S.pc = newPc())
+      const to = S.peerSid
+      await pc.setLocalDescription(await pc.createOffer())
+      await gathered(pc)
+      if (S.pc !== pc) return
+      await api('send', { data: { kind: 'offer', from: sid, to, sdp: pc.localDescription.sdp } })
+      setTimeout(() => { if (S.pc === pc && !['connected', 'connecting'].includes(pc.connectionState)) dropPeer() }, 12000) // no answer: again
+    } catch {
+      dropPeer()
+    } finally {
+      S.offering = false
+    }
+  }
+  async function signal(d) {
+    if (!d || d.to !== sid) return // meant for a page this side no longer has open
+    try {
+      if (d.kind === 'offer' && side === 'mentor') {
+        dropPeer()
+        const pc = (S.pc = newPc())
+        await pc.setRemoteDescription({ type: 'offer', sdp: d.sdp })
+        await pc.setLocalDescription(await pc.createAnswer())
+        await gathered(pc)
+        if (S.pc !== pc) return
+        await api('send', { data: { kind: 'answer', from: sid, to: d.from, sdp: pc.localDescription.sdp } })
+      } else if (d.kind === 'answer' && side === 'seeker' && S.pc?.signalingState === 'have-local-offer') {
+        await S.pc.setRemoteDescription({ type: 'answer', sdp: d.sdp })
+      }
+    } catch {
+      dropPeer()
+    }
+  }
+  function dropPeer() {
+    const pc = S.pc
+    S.pc = null
+    if (pc) { pc.ontrack = pc.onconnectionstatechange = null; try { pc.close() } catch {} }
+    $('remote').srcObject = null
+    if (S.live) {
+      S.live = false
+      document.body.classList.remove('live')
+      setState('Reconnecting…')
+    }
+  }
+
+  let clock = 0
+  function goLive() {
+    if (S.live) return
+    S.live = true
+    S.liveAt ||= Date.now()
+    S.lastPeer = Date.now()
+    document.body.classList.add('live')
+    const show = () => {
+      const s = Math.floor((Date.now() - S.liveAt) / 1000)
+      if (S.live) setState(String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'))
+    }
+    show()
+    clearInterval(clock)
+    clock = setInterval(show, 1000)
+    void startNotes()
+  }
+
+  // ---- Routes takes notes: this page transcribes its own microphone and hands each finished sentence to the server ----
+  async function startNotes() {
+    const lib = window.ElevenLabsClient
+    const track = audioTrack()
+    if (!S.wantNotes || S.notes || !lib?.Scribe || !track) return
+    const N = (S.notes = { open: false, ctx: null, scribe: null })
+    try {
+      const { token, model } = await api('notes')
+      if (!token || S.notes !== N) throw new Error('no notes')
+      const ctx = (N.ctx = new (window.AudioContext || window.webkitAudioContext)())
+      const src = ctx.createMediaStreamSource(new MediaStream([track]))
+      const proc = ctx.createScriptProcessor(4096, 1, 1)
+      const quiet = ctx.createGain() // the processor only runs when it leads somewhere; this keeps it silent
+      quiet.gain.value = 0
+      src.connect(proc)
+      proc.connect(quiet)
+      quiet.connect(ctx.destination)
+      const scribe = (N.scribe = lib.Scribe.connect({ token, modelId: model, audioFormat: 'pcm_16000', sampleRate: 16000, commitStrategy: 'vad', vadSilenceThresholdSecs: 0.6 }))
+      scribe.on(lib.RealtimeEvents.SESSION_STARTED, () => { if (S.notes === N) { N.open = true; $('notes').classList.add('on') } })
+      scribe.on(lib.RealtimeEvents.COMMITTED_TRANSCRIPT, (d) => {
+        const text = ((d && d.text) || '').trim()
+        if (text && S.notes === N && S.live) api('line', { text }).catch(() => {})
+      })
+      scribe.on(lib.RealtimeEvents.CLOSE, () => { if (S.notes === N) stopNotes() })
+      // The microphone's own rate (44.1 or 48 kHz) down to the 16 kHz the transcription takes: each sample out is the
+      // average of the ones it covers. Sent in pieces of 0.2 s.
+      const step = ctx.sampleRate / 16000
+      let pos = 0
+      let parts = []
+      let size = 0
+      proc.onaudioprocess = (e) => {
+        if (!N.open || S.notes !== N) return
+        const inp = e.inputBuffer.getChannelData(0)
+        const out = new Int16Array(Math.ceil(inp.length / step) + 1)
+        let n = 0
+        for (; pos + step <= inp.length; pos += step) {
+          let sum = 0
+          let count = 0
+          for (let i = Math.floor(pos); i < Math.floor(pos + step); i++) { sum += inp[i]; count++ }
+          const v = Math.max(-1, Math.min(1, count ? sum / count : 0))
+          out[n++] = v < 0 ? v * 0x8000 : v * 0x7fff
+        }
+        pos -= inp.length
+        if (pos < 0) pos = 0
+        parts.push(new Uint8Array(out.buffer, 0, n * 2))
+        size += n * 2
+        if (size < 6400) return
+        let bytes = ''
+        for (const p of parts) bytes += String.fromCharCode.apply(null, p)
+        parts = []
+        size = 0
+        try { scribe.send({ audioBase64: btoa(bytes) }) } catch { stopNotes() }
+      }
+      if (ctx.state === 'suspended') ctx.resume().catch(() => {})
+    } catch {
+      if (S.notes === N) stopNotes()
+    }
+  }
+  function stopNotes() {
+    const N = S.notes
+    S.notes = null
+    $('notes').classList.remove('on')
+    if (!N) return
+    try { N.scribe?.close() } catch {}
+    try { N.ctx?.close() } catch {}
+  }
+
+  // ---- Controls ----
+  $('mic').onclick = () => {
+    const track = audioTrack()
+    if (!track) return
+    track.enabled = !track.enabled
+    $('mic').classList.toggle('off', !track.enabled)
+    $('mic').setAttribute('aria-pressed', String(track.enabled))
+  }
+  $('cam').onclick = () => {
+    const track = videoTrack()
+    if (!track) return
+    track.enabled = !track.enabled
+    $('cam').classList.toggle('off', !track.enabled)
+    $('cam').setAttribute('aria-pressed', String(track.enabled))
+    document.body.classList.toggle('camOff', !track.enabled)
+  }
+  let flipping = false
+  $('flip').onclick = async () => {
+    const old = videoTrack()
+    if (!old || flipping) return
+    flipping = true
+    try {
+      const want = !S.front
+      old.stop() // a phone lends one camera at a time
+      const got = await navigator.mediaDevices.getUserMedia({ video: { facingMode: want ? 'user' : { exact: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } } })
+      const next = got.getVideoTracks()[0]
+      next.enabled = old.enabled
+      S.stream.removeTrack(old)
+      S.stream.addTrack(next)
+      await S.pc?.getSenders().find((s) => s.track === old || s.track?.kind === 'video')?.replaceTrack(next)
+      S.front = want
+      $('self').classList.toggle('mirror', want)
+      $('self').srcObject = S.stream
+    } catch {
+      // No second camera (a laptop): the first one comes back.
+      try {
+        const back = (await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' } })).getVideoTracks()[0]
+        S.stream.removeTrack(old)
+        S.stream.addTrack(back)
+        await S.pc?.getSenders().find((s) => s.track?.kind === 'video' || s.track === old)?.replaceTrack(back)
+        $('self').srcObject = S.stream
+        $('flip').hidden = true
+      } catch {}
+    } finally {
+      flipping = false
+    }
+  }
+  $('end').onclick = () => void leave('mine')
+  $('tap').onclick = () => { $('tap').classList.remove('on'); $('remote').play().catch(() => {}) }
+  $('invite').onclick = async () => {
+    const url = location.origin + S.info.invite
+    try {
+      await navigator.clipboard.writeText(url)
+      $('invite').textContent = 'Link copied'
+    } catch {
+      $('link').textContent = url
+      $('link').style.display = 'block'
+    }
+  }
+
+  function stopMedia() {
+    for (const track of S.stream?.getTracks() ?? []) track.stop()
+    $('self').srcObject = null
+  }
+  // The call is over on this screen: mine (I hung up), peer (they did, or left), other (opened elsewhere), error.
+  async function leave(why) {
+    if (S.ended) return
+    S.ended = true
+    clearInterval(clock)
+    const wasLive = !!S.liveAt
+    stopNotes()
+    const pc = S.pc
+    S.pc = null
+    try { pc?.close() } catch {}
+    stopMedia()
+    $('remote').srcObject = null
+    if (why === 'other') return gate('This call is open on another screen', 'Carry on there.', '', null)
+    if (why === 'error') return gate('This call is no longer available', '', '', null)
+    gate(wasLive ? 'Call ended' : 'Call cancelled', wasLive && S.wantNotes ? 'Routes is saving the notes from your call…' : '', '', null)
+    let held = false
+    let space = ownSpace
+    try {
+      const out = await api('end')
+      held = !!out.held
+      if (!space && typeof out.space === 'string') space = out.space
+    } catch {}
+    // The call took place: inside the phone app, its reminders (24 h, 12 h, 1 h before) are no longer wanted.
+    if (held && side === 'seeker' && S.info?.requestId) {
+      try { window.ReactNativeWebView?.postMessage(JSON.stringify({ routes: 'callReminders', id: S.info.requestId, cancel: true })) } catch {}
+    }
+    if (side === 'seeker') {
+      await sleep(held ? 900 : 250)
+      return location.replace(HOME)
+    }
+    // The mentor goes on to their side of the community, as the person goes to theirs: what was said is already there.
+    if (held && space) {
+      const to = '/community/?mentor=' + encodeURIComponent(space)
+      gate('Call ended', 'Thank you for your time. Routes kept the notes of this call for you both. Opening your Routes space…', 'Open it now', () => location.replace(to))
+      await sleep(2200)
+      return location.replace(to)
+    }
+    gate('Call ended', held ? 'Thank you for your time. Routes kept the notes of this call for you both.' : '', back ? 'Back to your chat page' : '', back ? () => location.replace(back) : null)
+  }
+
+  if (!t || !navigator.mediaDevices?.getUserMedia || !window.RTCPeerConnection) gate('This call cannot open here', 'Open it in Routes or in an up-to-date browser.', '', null)
+  // The mentor arrives from a link: one tap first, so the browser lets the camera and the sound start.
+  else if (side === 'mentor') gate('Your Routes call', 'Your camera and microphone turn on when you join. Routes writes down what is said, so you both keep the notes.', 'Join the call', begin)
+  else void begin()
+})()
+</script>
+</body>
+</html>
