@@ -199,14 +199,9 @@ function rtSpeak(text) {
     })
 }
 
-// The Routes mark: where you are (small ring) and where you want to be (the larger ring), joined by
-// a dotted route. Two rings like the app's Circles mark, in the current scenario's colours.
-const rtLogo = (size = 30) =>
-  `<svg class="rtLogo" width="${size}" height="${size}" viewBox="0 0 32 32" fill="none" stroke-linecap="round" aria-hidden="true">
-    <circle cx="7.5" cy="24.5" r="4.4" stroke="var(--gold)" stroke-width="3.2"/>
-    <path d="M11.6 22.2C16 20.6 12.4 15 18.2 13.4" stroke="currentColor" stroke-width="2.3" stroke-dasharray="0.01 3.1"/>
-    <circle cx="23.5" cy="9.5" r="6.6" stroke="currentColor" stroke-width="3.2"/>
-  </svg>`
+// The Routes logo (Javi's routes.png, cropped by .routesLogo): the same mark as the sign-in screen, so the
+// chat and the sign-in header carry the new branding instead of the two-ring SVG above.
+const rtBrand = () => `<span class="routesLogo" aria-hidden="true"><img src="assets/routes.png" alt=""></span>`
 const rtInitials = (name) =>
   `<span aria-hidden="true" class="avatar initials" style="--size:40px">${esc((name || '?')[0])}</span>`
 const rtYears = (y) => (y < 1 ? 'less than a year' : y + (y === 1 ? ' year' : ' years'))
@@ -367,13 +362,13 @@ function routesBody() {
   if (rt.phase === 'signin') {
     // Sign-in keeps its header row (another change hides it with .rtTop:has(+ .rtEntry)).
     return `<div class="chatTop row rtTop">
-      <span class="rtMark small">${rtLogo(28)}</span>
+      ${rtBrand()}
       <span class="identity"><strong>Routes agent</strong><small>Sign in to start</small></span>
     </div>${rtSignInBody()}`
   }
   const state = rtVoiceState()
   return `<div class="rtVoz ${state} ${rt.keyboard ? 'typing' : ''}">
-    <button type="button" class="rtVozMark" data-act="rMenu" aria-label="Menu: My profile, ${rt.keyboard ? 'Talk' : 'Type'} instead, Sign out" aria-expanded="${!!rt.menu}">${rtLogo(30)}</button>
+    <button type="button" class="rtVozMark" data-act="rMenu" aria-label="Menu: My profile, ${rt.keyboard ? 'Talk' : 'Type'} instead, Sign out" aria-expanded="${!!rt.menu}">${rtBrand()}</button>
     ${rt.menu ? rtMenuBody() : ''}
     <div class="log" role="log" aria-label="Conversation with the Routes agent">${rtLogBody()}</div>
     <div class="rtAurora" aria-hidden="true"><i></i><i></i><i></i></div>
