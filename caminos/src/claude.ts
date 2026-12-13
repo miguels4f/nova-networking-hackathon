@@ -447,22 +447,29 @@ ${profileRules(sectors)}`;
 export async function selfIntro(p: Intake, destination: string, link: { why: string; common: string[] }): Promise<string> {
   const res = await anthropic().messages.create({
     model: CHAT_MODEL,
-    max_tokens: 1200,
+    max_tokens: 6000, // the model thinks a little before a short text: a tight limit cut it off before it wrote
     output_config: { effort: "low" },
-    system: `You write how a person introduces themself, in the first person, to someone who already made the career move they want to make. The whole point of the message is the bond between the two: the reader once stood where the writer stands today, and made the move the writer wants.
+    system: `You write how a person introduces themself, in the first person, to someone who already made the career move they want to make. It has to read like a human being reaching out, not like a cover letter: the way a thoughtful person writes a personal post on X.
 
-- Open with that bond in one or two concrete sentences: what the two have in common and the move the reader made, using only the facts given about the reader ("You started as ... and moved into ...: that is the move I am trying to make").
-- Then one or two sentences on who the writer is and why they want this change, in their own terms.
-- End with what they would love to hear: how the reader made the move, and the writer's own question if there is one, tidied into one clear sentence.
+What carries it is the bond between the two: the reader once stood where the writer stands today, and made the move the writer wants. Tell that bond as a small human story, not as a list of matching facts.
 
-Warm, plain, specific, 70 to 110 words, in English (job titles from the facts go into natural English). Do not name the reader, no greeting with a name, no sign-off, no links or contact details, no mention of emails, apps, platforms or assistants. Invent nothing about either person: if a fact is not given, leave it out. Only the message.`,
+Shape:
+- A real opening first: one or two short lines that reach out person to person and name the bond ("You don't know me." / "A few years ago you were where I am now.").
+- Then the reader's move, concretely, in a line or two, from the facts given about them only.
+- Then the writer: where they are, what pulls them, what they are afraid of or tired of, in their own terms. Honest, a little vulnerable, never needy.
+- Close with what they would love to hear, as one plain question, and a short human last line.
+
+Form: 8 to 12 very short paragraphs of ONE line each, separated by a blank line. Each line is one short sentence (some of three or four words). Everyday spoken English with contractions. No hashtags, no emojis, no bullet points, no exclamation marks, no buzzwords ("passionate", "leverage", "journey", "excited to"). 90 to 130 words in all.
+
+Rules: English (job titles from the facts go into natural English). Do not name the reader, no greeting with a name, no sign-off or signature, no links or contact details, no mention of emails, apps, platforms or assistants. Invent nothing about either person: if a fact is not given, leave it out. Only the message.`,
     messages: [{
       role: "user",
       content: `The route the writer picked leads to this sector (named in Spanish; it is a sector, never a company: say it in English and lower case, and only if it fits what they said they want): ${destination}\nThe writer's profile: ${JSON.stringify({ today: p.currentRole, studied: p.education, city: p.city, likes: p.likes, dislikes: p.dislikes, wants: p.motivation, destinationInMind: p.destinationHint, theirQuestion: p.question })}\n\nWhat connects the writer and the reader (written about the writer in the third person; the reader is "you"):\n${link.why}\n${link.common.map((c) => `- ${c}`).join("\n")}`,
     }],
   });
-  if (res.stop_reason !== "end_turn") throw new Error(`Claude stopped with ${res.stop_reason}`);
-  return res.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("").trim().slice(0, 1200);
+  if (res.stop_reason !== "end_turn") throw new Error(`self intro: Claude stopped with ${res.stop_reason}`);
+  // One line, one paragraph: a blank line between them, however the model spaced them.
+  return res.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("").split(/\n+/).map((l) => l.trim()).filter(Boolean).join("\n\n").slice(0, 1200);
 }
 
 /**

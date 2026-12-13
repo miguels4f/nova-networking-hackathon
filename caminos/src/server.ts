@@ -688,7 +688,7 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
   "/api/draft": async ({ seekerId, destination, bridge, mentorId, intake }) => {
     const d = await buildDraft({ seekerId, destination, bridge, mentorId }, draftDeps);
     // A first version of the person's own introduction, for them to edit ("" without Claude: the page writes a plain one).
-    const self = hasKey ? await selfIntro((await getSeeker(seekerId)).profile, d.seeker?.destination || destination, { why: d.why, common: (d.cited ?? []).map((c) => c.text) }).catch((err) => (console.warn(`[caminos] self intro failed: ${codeOf(err)}`), "")) : "";
+    const self = hasKey ? await selfIntro((await getSeeker(seekerId)).profile, d.seeker?.destination || destination, { why: d.why, common: (d.cited ?? []).map((c) => c.text) }).catch((err) => (console.warn(`[caminos] self intro failed: ${codeOf(err)} ${(err as Error)?.message?.slice(0, 80) ?? ""}`), "")) : "";
     const out = { ...d, self, sig: signDraft(draftSigParts(seekerId, mentorId, d)) };
     if (intake === undefined) return out;
     // DEPRECATED: the current Routes tab (it sends `intake`) previews top, question and bottom, with the question it edited.
