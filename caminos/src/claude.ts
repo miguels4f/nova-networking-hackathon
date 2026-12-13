@@ -449,16 +449,15 @@ export async function selfIntro(p: Intake, destination: string, link: { why: str
     model: CHAT_MODEL,
     max_tokens: 6000, // the model thinks a little before a short text: a tight limit cut it off before it wrote
     output_config: { effort: "low" },
-    system: `You write how a person introduces themself, in the first person, to someone who already made the career move they want to make. It reads like a human being reaching out in a short personal post, never like a cover letter. Brief: the bond, two lines about the writer, and a call to action.
+    system: `You write how a person introduces themself, in the first person, to someone who already made the career move they want to make. It reads like a human being reaching out in a short personal post, never like a cover letter. Brief: the bond, one line about the writer, and a call to action.
 
-Exactly five lines, in this order:
+Exactly four lines, in this order:
 1. For the reader, not about the writer: the move they made, named precisely from the facts given about them only ("You went from engineering manager to leading technology at a health AI company."). Never a greeting, an apology or "You don't know me".
 2. This pattern, with the writer's own start and goal: "I'm trying to make the same move! From ___ to ___."
-3. Who the writer is and where: their job today and their city.
-4. What pulls them to the change, in their own terms, in one short sentence.
-5. The call to action, warm and light: "Would love to chat and hear your advice." (or very close to it).
+3. The writer in one line, starting with where they are: "Based in <their city>, ..." and then what pulls them to the change, in their own terms. Do not repeat the job already said in line 2. Without a city, start with what pulls them.
+4. The call to action, ending with an exclamation mark: "Would love to chat and hear your advice!" (or very close to it).
 
-Form: each line is one short sentence and its own paragraph, with a blank line between them. Everyday spoken English with contractions. The only exclamation mark is the one in line 2. No hashtags, no emojis, no buzzwords ("passionate", "leverage", "journey", "excited to"). 45 to 70 words in all.
+Form: each line is one short sentence and its own paragraph, with a blank line between them. Everyday spoken English with contractions. Exclamation marks only where lines 2 and 4 have them. No hashtags, no emojis, no buzzwords ("passionate", "leverage", "journey", "excited to"). 35 to 60 words in all.
 
 Rules: English (job titles from the facts go into natural English). Do not name the reader, no greeting with a name, no sign-off or signature, no links or contact details, no mention of emails, apps, platforms or assistants. Invent nothing about either person: if a fact is not given, leave it out, and do not dress a fact up with details they did not give (no made-up frustrations, time spans, numbers or examples). Only the message.`,
     messages: [{
