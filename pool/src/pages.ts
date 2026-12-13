@@ -1,3 +1,4 @@
+import type { AskDay } from "./booking";
 import { AUDIENCES, CALLS_PER_MONTH, HELP_TYPES, helpLabel } from "./types";
 
 /** How long a seeker-mentor chat lasts (caminos/src/intro.ts CALL_MINUTES says the same in the emails). */
@@ -64,7 +65,8 @@ footer{margin-top:var(--s6);border-top:1px solid var(--line);padding-top:var(--s
 [hidden]{display:none!important}
 `;
 
-function layout(ctx: Ctx, title: string, body: string, opts: { script?: boolean; footer?: boolean } = {}): string {
+/** `css` and `js`: a page's own style and script, appended with the same nonce (the CSP allows nothing else). */
+function layout(ctx: Ctx, title: string, body: string, opts: { script?: boolean; footer?: boolean; css?: string; js?: string } = {}): string {
   const footer =
     opts.footer === false
       ? ""
@@ -76,12 +78,12 @@ function layout(ctx: Ctx, title: string, body: string, opts: { script?: boolean;
 </footer>`;
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex"><title>${esc(title)}</title><style nonce="${esc(ctx.nonce)}">${CSS}</style></head>
+<meta name="robots" content="noindex"><title>${esc(title)}</title><style nonce="${esc(ctx.nonce)}">${CSS}${opts.css ?? ""}</style></head>
 <body><main><header class="brand">${LOGO}Routes</header>
 ${ctx.flash ? `<div class="flash ${ctx.flash.kind}" role="status">${esc(ctx.flash.text)}</div>` : ""}
 ${body}
 ${footer}
-</main>${opts.script ? `<script nonce="${esc(ctx.nonce)}">${CALL_SCRIPT}</script>` : ""}</body></html>`;
+</main>${opts.script ? `<script nonce="${esc(ctx.nonce)}">${CALL_SCRIPT}</script>` : ""}${opts.js ? `<script nonce="${esc(ctx.nonce)}">${opts.js}</script>` : ""}</body></html>`;
 }
 
 const hello = (ctx: Ctx) => `<h1>${ctx.firstName ? `Hello ${esc(ctx.firstName)}` : "Hello"}</h1>`;
@@ -367,22 +369,227 @@ export function pageFeedback(ctx: Ctx, back: string, given: boolean): string {
   return layout(ctx, "Routes: after the chat", `${body}<p><a class="button secondary" href="${esc(back)}">Back to the chat</a></p>`);
 }
 
+// The accept page's week calendar (pageRequestAsk). Columns are days, rows the half hours from 09:00 to 19:30
+// Madrid. Every pickable cell is a label around a visually hidden checkbox, so the form works without JavaScript
+// (CSS :checked paints the block); ASK_SCRIPT only adds week paging, drag to paint, the counter and the chips.
+const ASK_CSS = `
+main:has(#ask){max-width:52rem}
+.cal-legend{margin-bottom:0}
+.wk{margin:var(--s3) 0 var(--s4)}
+.wk-head{display:flex;align-items:center;gap:var(--s2);flex-wrap:wrap;margin-bottom:var(--s2)}
+.wk-head h2{flex:1;margin:0;white-space:nowrap;font-size:var(--fs-m);font-weight:600;font-family:var(--font-body)}
+.wk-nav button{min-height:36px;margin:0 0 0 var(--s1);padding:0 var(--s3);font-size:var(--fs-s)}
+.wk-nav .long{margin-left:.25em}
+.wk-nav button:disabled{opacity:.4;cursor:default;filter:none;background:var(--surface)}
+.cal-scroll{overflow-x:auto}
+.cal{--cell:28px;--gut:3rem;display:grid;grid-auto-flow:column;grid-template-rows:auto repeat(22,var(--cell));min-width:18rem;border-bottom:1px solid var(--line);font-size:var(--fs-xs);user-select:none;-webkit-user-select:none}
+${[1, 2, 3, 4, 5, 6, 7].map((n) => `.cal.d${n}{grid-template-columns:var(--gut) repeat(${n},minmax(0,1fr))}`).join("")}
+@media (pointer:coarse){.cal{--cell:36px}}
+.cal .g{color:var(--muted);text-align:right;padding-right:var(--s2);line-height:1;transform:translateY(-.45em)}
+.cal .dh{text-align:center;padding:0 0 var(--s1);border-left:1px solid var(--line);color:var(--muted);line-height:1.2}
+.cal .dh .wd{display:block;font-size:var(--fs-xs);text-transform:uppercase;letter-spacing:.04em}
+.cal .dh .dn{display:inline-block;min-width:1.9em;padding:2px 0;font-size:var(--fs-m);font-weight:600;color:var(--ink);border-radius:999px}
+.cal .dh.t .wd{color:var(--accent-ink)}.cal .dh.t .dn{background:var(--accent);color:var(--on-accent)}
+.cal .c{position:relative;display:block;margin:0;border-left:1px solid var(--line);border-top:1px solid var(--line)}
+.cal .c.hh{border-top-style:dashed;border-top-color:#f0f1f4}
+.cal .c.t{background:#f8faff}
+.cal .c.off{background:repeating-linear-gradient(135deg,transparent 0 5px,var(--line) 5px 6px) var(--surface-2)}
+.cal .ev{position:absolute;inset:1px 2px;display:flex;align-items:center;justify-content:flex-start;gap:2px;padding-left:4px;border-radius:4px;overflow:hidden;white-space:nowrap;line-height:1.1;font-weight:600}
+.cal .ev i{display:none;font-style:normal;font-weight:400}
+@media (min-width:52rem){.cal .ev i{display:inline}}
+.cal label.slot{cursor:pointer}
+.cal label.slot input{position:absolute;opacity:0;width:1px;height:1px;margin:0;pointer-events:none}
+.cal label.slot .ev{color:transparent}
+.cal label.slot:hover .ev{background:var(--accent-soft);color:var(--accent-ink)}
+.cal label.slot input:checked+.ev{background:var(--accent);color:var(--on-accent);border-left:3px solid var(--brand)}
+.cal label.slot input:focus-visible+.ev{box-shadow:var(--focus);color:var(--accent-ink)}
+.cal label.slot input:checked:focus-visible+.ev{color:var(--on-accent)}
+.cal .busy .ev{justify-content:center;padding:0 2px;background:#dfe2e8;color:var(--muted);white-space:normal;text-align:center;font-weight:600}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.chips{display:flex;flex-wrap:wrap;gap:var(--s2);margin:var(--s3) 0}
+.chips button{min-height:32px;margin:0;padding:0 var(--s3);border-radius:999px;font-size:var(--fs-s);background:var(--accent-soft);color:var(--accent-ink);border-color:var(--accent-soft)}
+.chips button span{margin-left:var(--s2);font-weight:400}
+.pickbar{display:flex;align-items:center;gap:var(--s3);flex-wrap:wrap;padding:var(--s3) 0}
+.pickbar button{margin:0}.pickbar button:disabled{opacity:.45;cursor:default;filter:none}
+.pickbar .count{margin:0;font-weight:600}.pickbar .hint{margin:0;flex-basis:100%}
+@media (max-width:40rem){
+.pickbar{position:sticky;bottom:0;z-index:2;background:var(--bg);border-top:1px solid var(--line);margin:0 calc(-1 * var(--s4));padding:var(--s3) var(--s4)}
+.pickbar .count{flex:1}
+}
+@media (max-width:30rem){
+.cal{--gut:2.1rem;font-size:11px}.cal .g{padding-right:var(--s1)}
+.cal .busy .ev{font-size:10px}.cal .ev{padding-left:2px}.wk-nav .long{display:none}
+.cal .dh .dn{font-size:var(--fs-s)}
+}
+`;
+
+const ASK_SCRIPT = String.raw`(function () {
+  var form = document.getElementById("ask");
+  if (!form) return;
+  var max = Number(form.getAttribute("data-max")) || 5;
+  var weeks = [].slice.call(form.querySelectorAll(".wk"));
+  var boxes = [].slice.call(form.querySelectorAll(".cal input"));
+  var count = document.getElementById("count"), limit = document.getElementById("limit"), chips = document.getElementById("chips");
+  var accept = form.querySelector('button[name="a"]');
+  var timer = 0, mode = null, swallow = false;
+
+  function picked() { return boxes.filter(function (b) { return b.checked; }); }
+  function show(i) { weeks.forEach(function (w, j) { w.hidden = j !== i; }); }
+  function hint(on) {
+    clearTimeout(timer);
+    limit.hidden = !on;
+    if (on) timer = setTimeout(function () { if (picked().length <= max) limit.hidden = true; }, 4000);
+  }
+  function update() {
+    var p = picked();
+    count.textContent = p.length + " of " + max + " times picked";
+    accept.disabled = p.length === 0 || p.length > max;
+    if (p.length > max) hint(true);
+    else if (p.length < max) hint(false);
+    chips.textContent = "";
+    p.forEach(function (b) {
+      var c = document.createElement("button");
+      c.type = "button";
+      c.textContent = b.getAttribute("data-short");
+      var x = document.createElement("span");
+      x.textContent = "x";
+      x.setAttribute("aria-hidden", "true");
+      c.appendChild(x);
+      c.setAttribute("aria-label", "Remove " + b.getAttribute("aria-label"));
+      c.addEventListener("click", function () { b.checked = false; update(); });
+      chips.appendChild(c);
+    });
+    chips.hidden = !p.length;
+  }
+  // Turns one cell on or off; refuses a sixth (or whatever max is) with the hint.
+  function set(b, on) {
+    if (b.checked === on) return false;
+    if (on && picked().length >= max) { hint(true); return false; }
+    b.checked = on;
+    return true;
+  }
+  function boxOf(el) {
+    var l = el && el.closest ? el.closest("label.slot") : null;
+    return l ? l.querySelector("input") : null;
+  }
+
+  // Keyboard and touch: the native toggle, checked against the cap.
+  form.addEventListener("change", function (e) {
+    var b = e.target;
+    if (b.name !== "slot") return;
+    if (b.checked && picked().length > max) { b.checked = false; hint(true); }
+    update();
+  });
+  // Mouse only: press and drag paints (or clears) every cell it passes. Touch keeps tap to toggle and scrolling.
+  form.addEventListener("pointerdown", function (e) {
+    if (e.pointerType !== "mouse" || e.button !== 0) return;
+    var b = boxOf(e.target);
+    if (!b) return;
+    e.preventDefault();
+    mode = !b.checked;
+    swallow = true;
+    if (set(b, mode)) update();
+  });
+  form.addEventListener("pointerover", function (e) {
+    if (mode === null) return;
+    var b = boxOf(e.target);
+    if (b && set(b, mode)) update();
+  });
+  document.addEventListener("pointerup", function () {
+    mode = null;
+    setTimeout(function () { swallow = false; }, 0);
+  });
+  // The click that follows a press was already handled: stop the label toggling the box back.
+  form.addEventListener("click", function (e) {
+    if (swallow && boxOf(e.target)) e.preventDefault();
+    swallow = false;
+  });
+  form.addEventListener("submit", function (e) {
+    var n = picked().length;
+    if (n === 0 || n > max) { e.preventDefault(); hint(n > max); }
+  });
+
+  [].slice.call(form.querySelectorAll(".wk-nav")).forEach(function (n) { n.hidden = false; });
+  [].slice.call(form.querySelectorAll("button[data-go]")).forEach(function (b) {
+    b.addEventListener("click", function () { show(Number(b.getAttribute("data-go"))); });
+  });
+  var first = picked()[0];
+  var start = first ? weeks.indexOf(first.closest(".wk")) : 0;
+  show(start < 0 ? 0 : start);
+  count.hidden = false;
+  update();
+})();`;
+
+/** For tests: the accept page's script, to check that it parses. */
+export const askScriptSource = ASK_SCRIPT;
+
+const MONTH = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", month: "long" });
+const monthOf = (date: string) => MONTH.format(new Date(`${date}T12:00:00Z`));
+const dayOf = (date: string) => Number(date.slice(8, 10));
+
+/** "13 - 19 December", or "28 December - 3 January" across a month. */
+function weekTitle(days: AskDay[]): string {
+  const a = days[0].date, b = days[days.length - 1].date;
+  if (a === b) return `${dayOf(a)} ${monthOf(a)}`;
+  return monthOf(a) === monthOf(b) ? `${dayOf(a)} - ${dayOf(b)} ${monthOf(b)}` : `${dayOf(a)} ${monthOf(a)} - ${dayOf(b)} ${monthOf(b)}`;
+}
+
+/** "14:30" for the Madrid wall time of a slot start plus `plus` minutes. */
+const hhmm = (iso: string, plus = 0): string => {
+  const m = Number(iso.slice(11, 13)) * 60 + Number(iso.slice(14, 16)) + plus;
+  return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+};
+
+function weekGrid(days: AskDay[], w: number, total: number, busy: Set<number>, picked: Set<number>): string {
+  const title = weekTitle(days);
+  const rows = days[0].slots.map((s) => s.iso);
+  const gutter = `<div aria-hidden="true"></div>${rows.map((iso) => `<div class="g">${iso.slice(14, 16) === "00" ? hhmm(iso) : ""}</div>`).join("")}`;
+  const cols = days
+    .map((d) => {
+      const t = d.today ? " t" : "";
+      const head = `<div class="dh${t}"><span class="wd">${esc(d.weekday)}</span> <span class="dn">${dayOf(d.date)}</span></div>`;
+      const cells = d.slots
+        .map((s) => {
+          const cls = `c${s.iso.slice(14, 16) === "30" ? " hh" : ""}${t}`;
+          const at = Date.parse(s.iso);
+          if (busy.has(at)) return `<div class="${cls} busy"><span class="ev">Routes chat<span class="sr">, ${esc(whenLabel(s.iso))}, already booked</span></span></div>`;
+          if (s.state !== "open") return `<div class="${cls} off" aria-hidden="true"></div>`;
+          return `<label class="${cls} slot"><input type="checkbox" name="slot" value="${esc(s.iso)}" aria-label="${esc(whenLabel(s.iso))}" data-short="${esc(`${d.weekday} ${dayOf(d.date)}, ${hhmm(s.iso)}`)}"${picked.has(at) ? " checked" : ""}><span class="ev"><b>${hhmm(s.iso)}</b><i> - ${hhmm(s.iso, CALL_MINUTES)}</i></span></label>`;
+        })
+        .join("");
+      return head + cells;
+    })
+    .join("");
+  const nav = `<span class="wk-nav" hidden><button type="button" class="secondary" data-go="${w - 1}" aria-label="Previous week"${w === 0 ? " disabled" : ""}>Previous<span class="long">week</span></button><button type="button" class="secondary" data-go="${w + 1}" aria-label="Next week"${w === total - 1 ? " disabled" : ""}>Next<span class="long">week</span></button></span>`;
+  return `<div class="wk" id="wk-${w}"><div class="wk-head"><h2 id="wk-${w}-t">${esc(title)}</h2>${nav}</div>
+<div class="cal-scroll"><div class="cal d${days.length}" role="group" aria-labelledby="wk-${w}-t">${gutter}${cols}</div></div></div>`;
+}
+
 /**
  * The page a request link opens: it asks, and the buttons post the answer (a link that answered on GET could be "clicked" by a mail scanner).
- * Two forms: accepting also offers the slots the mentor can talk (checkboxes), declining is one button.
+ * Two forms: accepting also offers the times the mentor can talk, picked on a week calendar (booking.ts askCalendar: two
+ * weeks from today, one page each); declining is one button. `busy`: the mentor's Routes chats already booked (times only,
+ * never with whom), shown as grey blocks. `picked`: times to show already picked (a re-ask). `max`: the server's cap (MAX_SLOTS).
  */
-export function pageRequestAsk(ctx: Ctx, suggested: "accept" | "decline", slots: string[]): string {
+export function pageRequestAsk(ctx: Ctx, suggested: "accept" | "decline", weeks: AskDay[][], opts: { busy?: string[]; picked?: string[]; max?: number } = {}): string {
   const button = (value: "accept" | "decline", label: string) => `<button type="submit" name="a" value="${value}"${suggested === value ? "" : ' class="secondary"'}>${label}</button>`;
+  const max = opts.max ?? 5;
+  const busy = new Set((opts.busy ?? []).map((s) => Date.parse(s)));
+  const picked = new Set((opts.picked ?? []).map((s) => Date.parse(s)));
+  const shown = weeks.filter((w) => w.length);
   return layout(
     ctx,
     "Routes: would you like to talk to this person?",
     `<h1>Someone would like to talk to you</h1><section><p>Someone who is thinking about making the move you made has asked for a chat with you. It is completely fine to say no, and no reason is needed.</p>
-<form method="post" action="${esc(ctx.base)}/answer"><p>If you accept, we will share your name and your email with this person and send you both an email with the time and the link to the chat.</p>
-<fieldset><legend>When suits you? Tick one or more times (Madrid time). The chat lasts ${CALL_MINUTES} minutes.</legend>
-${slots.map((s) => `<label><input type="checkbox" name="slot" value="${esc(s)}"> ${esc(whenLabel(s))}</label>`).join("")}
+<form method="post" action="${esc(ctx.base)}/answer" id="ask" data-max="${max}"><p>If you accept, we will share your name and your email with this person and send you both an email with the time and the link to the chat.</p>
+<fieldset><legend class="cal-legend">When suits you? Pick one or more times (Madrid time). Each chat lasts ${CALL_MINUTES} minutes.</legend>
+<p class="hint">Up to ${max} times.${busy.size ? " Grey blocks are Routes chats you already have." : ""}</p>
+${shown.map((w, i) => weekGrid(w, i, shown.length, busy, picked)).join("\n")}
 </fieldset>
-<p>${button("accept", "Yes, I accept")}</p></form>
+<div id="chips" class="chips" aria-label="Times picked" hidden></div>
+<div class="pickbar"><p class="count" id="count" aria-live="polite" hidden></p>${button("accept", "Yes, I accept")}<p class="hint" id="limit" role="status" hidden>You can pick up to ${max} times. Remove one to pick another.</p></div></form>
 <form method="post" action="${esc(ctx.base)}/answer"><p>${button("decline", "No, thanks")}</p></form></section>`,
+    { css: ASK_CSS, js: ASK_SCRIPT },
   );
 }
 

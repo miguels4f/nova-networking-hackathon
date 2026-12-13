@@ -1489,6 +1489,56 @@ select {
 .rtRow > * {
   flex: 1;
 }
+/* The proposal card's week view (journey.js rjWeekView): one column per day, the offered times as chips. */
+.rtWeekLead {
+  margin: 14px 0 6px;
+}
+.rtWeek {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(42px, 1fr);
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.rtWeek::-webkit-scrollbar {
+  display: none;
+}
+.rtDay {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.rtDayHead {
+  padding: 2px 0 4px;
+  border-bottom: 1px solid var(--line);
+  text-align: center;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--grey);
+  white-space: nowrap;
+}
+.rtCard .rtTime {
+  min-height: 40px;
+  padding: 0 2px;
+  border-radius: 12px;
+  background: var(--tint);
+  color: var(--blue);
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  white-space: nowrap;
+}
+.rtCard .rtTime[aria-pressed='true'] {
+  background: var(--blue);
+  color: white;
+}
+.rtCard .rtTime:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
 .rtLink {
   display: flex;
   align-items: center;

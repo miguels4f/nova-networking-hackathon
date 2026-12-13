@@ -271,6 +271,14 @@ async function rjApprove(mentorId) {
   if (page === 'Routes') paintRoutes()
   if (refresh) rjRefresh()
 }
+// The week view on the proposal card: the seeker taps one offered time; Approve books that one (rt.slotIx).
+function rjSlotPick(mentorId, ix) {
+  const r = rjReq(mentorId)
+  if (!r?.slots?.length || rt.sched[mentorId] || !(ix >= 0 && ix < r.slots.length)) return
+  rt.slotIx[mentorId] = ix
+  delete rt.cardNote[mentorId]
+  if (page === 'Routes') paintRoutes()
+}
 function rjOtherTime(mentorId) {
   const r = rjReq(mentorId)
   if (!r?.slots?.length || rt.sched[mentorId]) return
@@ -328,11 +336,37 @@ function rjProposalCard(r) {
     ${
       gone
         ? '<p class="fine">This chat is no longer available.</p>'
-        : `<p class="fine">Approving shares your name and email with this person.</p>
+        : `${slots.length > 1 ? rjWeekView(r.mentorId, slots, ix) : ''}
+    <p class="fine">Approving shares your name and email with this person.</p>
     ${note ? `<p class="fine">${esc(note)}</p>` : ''}
-    ${slots.length ? `<div class="rtActions rtRow">${action('rjApprove:' + r.mentorId, 'Approve', 'check')}${slots.length > 1 ? action('rjOther:' + r.mentorId, 'Another time', 'clock', 'secondary') : ''}</div>` : ''}`
+    ${slots.length ? `<div class="rtActions rtRow">${action('rjApprove:' + r.mentorId, 'Approve', 'check')}</div>` : ''}`
     }
   </div></div>`
+}
+// Every offered time at once, as a small week view: one column per day with times, the times in order.
+// Buttons carry the slot's index in r.slots, so Approve still books offered[rt.slotIx] (rjApprove).
+const rjWeekDay = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Madrid', weekday: 'short', day: 'numeric' })
+const rjWeekKey = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid', year: 'numeric', month: '2-digit', day: '2-digit' })
+const rjWeekTime = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Madrid', hour: '2-digit', minute: '2-digit', hour12: false })
+function rjWeekView(mentorId, slots, ix) {
+  const days = new Map() // "2026-12-13" -> { head, items: [{ i, t, time }] }
+  slots.forEach((iso, i) => {
+    const d = new Date(iso)
+    const ok = !isNaN(d)
+    const key = ok ? rjWeekKey.format(d) : '~'
+    if (!days.has(key)) days.set(key, { head: ok ? rjWeekDay.format(d) : 'Other', items: [] })
+    days.get(key).items.push({ i, t: ok ? d.getTime() : Infinity, time: ok ? rjWeekTime.format(d) : String(iso || '') })
+  })
+  const cols = [...days.entries()]
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([, day]) => {
+      const times = day.items
+        .sort((a, b) => a.t - b.t)
+        .map((s) => `<button type="button" class="rtTime" data-act="rjSlot:${s.i}.${esc(mentorId)}" aria-pressed="${s.i === ix}" aria-label="${esc(rjWhen(slots[s.i]))}">${esc(s.time)}</button>`)
+        .join('')
+      return `<div class="rtDay"><span class="rtDayHead">${esc(day.head)}</span>${times}</div>`
+    })
+  return `<p class="fine rtWeekLead">Pick a time:</p><div class="rtWeek" role="group" aria-label="Times offered, Madrid time">${cols.join('')}</div>`
 }
 function rjAnalysisCard(mentorId) {
   const r = rjReq(mentorId)
@@ -572,6 +606,11 @@ function rjAction(act, id) {
     case 'rjOther':
       rjOtherTime(id)
       return true
+    case 'rjSlot': {
+      const dot = (id || '').indexOf('.') // "<slot index>.<mentorId>": the delegation passes one id
+      if (dot > 0) rjSlotPick(id.slice(dot + 1), Number(id.slice(0, dot)))
+      return true
+    }
     case 'rjShare':
     case 'rjUnshare':
       rtPost('/api/meeting/share', { mentorId: id, share: act === 'rjShare' })

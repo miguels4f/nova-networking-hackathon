@@ -98,7 +98,8 @@ export function declineRequest(db: Db, id: string): Promise<boolean> {
   });
 }
 
-const MAX_SLOTS = 6;
+/** How many times a mentor may offer when accepting (product owner, 13 Dec: at most 5). The accept page says the same. */
+export const MAX_SLOTS = 5;
 
 export class SlotError extends Error {
   constructor(readonly code: "no_slots" | "too_many_slots" | "bad_slot") {
@@ -107,7 +108,7 @@ export class SlotError extends Error {
 }
 
 /**
- * The mentor accepts and offers 1 to 6 distinct half-hour slots (each one checked by checkSlot: future, within
+ * The mentor accepts and offers 1 to MAX_SLOTS (5) distinct half-hour slots (each one checked by checkSlot: future, within
  * 14 days, inside the window, on the grid). Throws SlotError (no_slots, too_many_slots, bad_slot). Only a request
  * still 'sent' changes: returns true, or false when nothing changed (already answered, or unknown).
  */
@@ -128,6 +129,19 @@ export async function acceptRequest(db: Db, id: string, slots: string[], opts: {
     await logEvent(db, "accepted", { personId: req.mentor_id, data: { requestId: id, seekerId: req.seeker_id } });
     return true;
   });
+}
+
+/**
+ * The mentor's Routes chats already booked (accepted, a slot approved by the seeker, not cancelled), as the stored
+ * Madrid ISO starts, soonest first. Only times: the accept page shows them as busy and never says with whom.
+ */
+export async function mentorBookedTimes(db: Db, mentorId: string): Promise<string[]> {
+  const rows = await all<{ scheduled_for: string }>(
+    db,
+    "SELECT scheduled_for FROM pool_request WHERE mentor_id = ? AND status = 'accepted' AND scheduled_for IS NOT NULL AND cancelled_at IS NULL",
+    mentorId,
+  );
+  return rows.map((r) => r.scheduled_for).sort((a, b) => Date.parse(a) - Date.parse(b));
 }
 
 /** The times are what the notifications need: answeredAt is a date (YYYY-MM-DD), the others full UTC ISO instants; null when it never happened. */
