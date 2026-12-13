@@ -118,6 +118,8 @@ export class Phone {
   // Living tree evolution state (both Seeker Roadmap and Mentor Network)
   treeWave = 0
   extraRoadmapNodes: Record<string, RoadmapNode> = {}
+  /** Branches grown after a step was done: the done step stays and the next one hangs from it (lineage = index of the first-level branch). */
+  grown: { id: string; parentId: string; lineage: number; wave: number }[] = []
   mentorPeerOffset = 0
   mentorGrowthDone = false
   mentorGrowthCount = 0

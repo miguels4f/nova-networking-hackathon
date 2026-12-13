@@ -27,6 +27,17 @@ const NAME_MAX = 40;
 export const ROLE_FALLBACK = "someone who wants to change jobs";
 
 /** One line, no emails or phone numbers, at most `max` characters. */
+/** Like oneLine, but a cut falls on a word and never ends on a dangling "and a": "Aeronautical engineer at Indra, two years…". */
+const oneLineWords = (s: unknown, max: number): string => {
+  const t = redactContact(String(s ?? "").replace(/\s+/g, " ").trim());
+  if (t.length <= max) return t;
+  const room = max - 1; // the ellipsis counts
+  const cut = t.slice(0, room + 1);
+  if (cut.lastIndexOf(" ") < 20) return t.slice(0, max); // one very long word: the plain cut, as before
+  const words = cut.slice(0, cut.lastIndexOf(" ")).split(" ");
+  while (words.length > 3 && /^(a|an|and|or|the|at|of|in|to|for|with|as|then|before|after|;|,)$/i.test(words[words.length - 1].replace(/[,;]+$/, ""))) words.pop();
+  return words.join(" ").replace(/[,;:\s]+$/, "") + "…";
+};
 const oneLine = (s: unknown, max: number): string => redactContact(String(s ?? "").replace(/\s+/g, " ").trim()).slice(0, max);
 
 export async function buildDraft(a: { seekerId: string; destination: string; bridge?: string | null; mentorId: string }, d: DraftDeps): Promise<Draft> {
@@ -38,7 +49,7 @@ export async function buildDraft(a: { seekerId: string; destination: string; bri
   const match = scoreMentor(seeker, mentor, { destination: a.destination, bridge: a.bridge ?? undefined });
   if (!match) throw new BadRequest("this mentor does not match this destination");
 
-  const role = oneLine(profile.currentRole || seeker.origin.title || seeker.origin.area, 80);
+  const role = oneLineWords(profile.currentRole || seeker.origin.title || seeker.origin.area, 80);
   const roleFallback = !role;
   const who = {
     role: role || ROLE_FALLBACK,
@@ -134,4 +145,34 @@ export function cleanIntroMessage(raw: unknown): { ok: true; text: string } | { 
     return { ok: false, reason: "leave out links, email addresses and phone numbers: you exchange those once they say yes" };
   if (/yes,? i accept|no,? thanks|unsubscribe|don't want to receive more messages/i.test(text)) return { ok: false, reason: "that wording is reserved for the reply buttons: say it another way" };
   return { ok: true, text };
+}
+
+/** What the seeker may change before sending: the subject, the main paragraph and the ask. The first line (who writes, that it is an AI agent)
+ *  and the seeker card stay as the server wrote them. The signature covers the original; the edit is checked here instead. Throws BadRequest. */
+export type IntroEdit = { subject?: string; why?: string; ask?: string };
+export function applyEdit<T extends { subject: string; why: string; ask: string }>(d: T, edit: unknown): T {
+  if (edit === undefined || edit === null) return d;
+  if (typeof edit !== "object" || Array.isArray(edit)) throw new BadRequest("edit must be an object");
+  const e = edit as Record<string, unknown>;
+  const out = { ...d };
+  const limits = { subject: 200, why: 2000, ask: 1000 } as const;
+  for (const k of ["subject", "why", "ask"] as const) {
+    if (e[k] === undefined) continue;
+    if (typeof e[k] !== "string") throw new BadRequest(`${k} must be text`);
+    // eslint-disable-next-line no-control-regex
+    let v = (e[k] as string).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").trim();
+    if (k === "subject") v = v.replace(/\s*[\r\n]+\s*/g, " "); // a subject is one line: no header injection
+    if (!v) throw new BadRequest(`${k} cannot be empty`);
+    if (v.length > limits[k]) throw new BadRequest(`${k} is too long (at most ${limits[k]} characters)`);
+    out[k] = v as T[typeof k];
+  }
+  try { assertNoContact({ subject: out.subject, why: out.why, ask: out.ask }); } // the same rule as the draft: no email or phone leaves in a message
+  catch { throw new BadRequest("remove emails and phone numbers from your message"); }
+  // The mail comes from the platform: the seeker's own words never carry a link or a domain (phishing), nor the accept/decline wording of the platform's buttons.
+  const edited = [out.subject, out.why, out.ask].join("\n");
+  if (/(?:https?:|ftp:|mailto:|www\.)|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|org|net|io|ai|es|eu|co|me|ly|app|dev|link|xyz|info|biz|gl|to|cc|site|online|page)\b/i.test(edited))
+    throw new BadRequest("remove links from your message: the mentor gets only the Routes buttons");
+  if (/yes,? i accept|no,? thanks|unsubscribe|don't want to receive more messages/i.test(edited))
+    throw new BadRequest("please use your own words; the answer buttons are added by Routes");
+  return out;
 }

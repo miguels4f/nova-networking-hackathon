@@ -48,7 +48,7 @@ body:has(#app.career) { background: radial-gradient(ellipse at 0% 0%, #ffffff 0%
 .unifiedNav main {
   background: var(--branch-bg), var(--aurora-bg);
 }
-.unifiedNav .campus { background: transparent; padding-inline: var(--pad); padding-top: calc(20px + env(safe-area-inset-top)); }
+.unifiedNav .campus { background: transparent; isolation: auto; padding-inline: var(--pad); padding-top: calc(20px + env(safe-area-inset-top)); }
 .unifiedNav .wordmark { font-size: 21px; letter-spacing: -.04em; }
 #app.unifiedNav nav {
   background: #fffefa;
