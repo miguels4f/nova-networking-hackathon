@@ -10,6 +10,7 @@ import {
   INTRO_REMINDER_DAYS,
   MEETING_MIN_BOOKED_HOURS,
   MEETING_REMINDER_HOURS,
+  NO_SHOW_ASK_DAYS,
   NO_SHOW_DAYS,
   REFRESH_MONTHS,
   REFRESH_REASK_DAYS,
@@ -660,6 +661,24 @@ dbDescribe("no-show tracking", () => {
       expect(await row(db, r), col).toMatchObject({ no_show_by: null, no_show_at: null });
     }
     expect(await events(db, "no_show")).toHaveLength(2);
+  });
+
+  it("after 7 days from the call start any answer is 'too_late' and nothing is recorded; a recent no can still be taken back", async () => {
+    expect(NO_SHOW_ASK_DAYS).toBe(7);
+    const db = await memdb();
+    const { a } = await people(db);
+    const r = await booked(db, a);
+    const lastMoment = new Date(CALL_AT.getTime() + 7 * DAY - 1);
+    const closed = new Date(CALL_AT.getTime() + 7 * DAY);
+    expect(await recordNoShow(db, { requestId: r, seekerId: "s1", joined: true }, lastMoment)).toEqual({ ok: true, recorded: false });
+    expect(await recordNoShow(db, { requestId: r, seekerId: "s1", joined: false }, closed)).toEqual({ ok: false, reason: "too_late" });
+    expect(await recordNoShow(db, { requestId: r, seekerId: "s1", joined: true }, closed)).toEqual({ ok: false, reason: "too_late" });
+    expect(await row(db, r)).toMatchObject({ no_show_by: null, no_show_at: null });
+    expect(await events(db, "no_show")).toEqual([]);
+    expect(await recordNoShow(db, { requestId: r, seekerId: "s1", joined: false }, lastMoment)).toEqual({ ok: true, recorded: true }); // still inside the window
+    expect(await recordNoShow(db, { requestId: r, seekerId: "s1", joined: true }, new Date(closed.getTime() + HOUR))).toEqual({ ok: true, recorded: false, withdrawn: true }); // the undo window is its own
+    // not_found and too_early keep their order before too_late
+    expect(await recordNoShow(db, { requestId: r, seekerId: "s2", joined: false }, closed)).toEqual({ ok: false, reason: "not_found" });
   });
 
   it("joined = true within 24 hours after a recorded no-show clears it (event 'no_show_withdrawn'); later it changes nothing, and a new no is possible again", async () => {

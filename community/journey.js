@@ -15,6 +15,7 @@ Object.assign(rt, {
   poll: null,
   notifications: [], // the Routes notifications the server built for this seeker (caminos/src/journey.ts notificationsView)
   notifSeen: new Set(), // their ids: a toast only for one the seeker has not been shown yet
+  joinClosed: new Set(), // request ids whose "Did <Name> join your chat?" is closed for this session only (the pool says the chat happened)
 })
 
 const journeyLocked = () => routesAvailable && !rt.community
@@ -22,11 +23,15 @@ const journeyLocked = () => routesAvailable && !rt.community
 /**
  * A pool call whose "Did <Name> join your chat?" is still open: the slot is over (status 'met'), the seeker has not answered and
  * nothing on their record shows the chat happened (the same evidence as the server: something they said in the feedback chat, a
- * finished feedback, an analysis). Demo and legacy calls have no such question.
+ * finished feedback, an analysis, the mentor's own finished feedback) and the call started less than 7 days ago. Demo and legacy calls have no such question.
  */
+const RJ_JOIN_ASK_MS = 7 * 24 * 60 * 60 * 1000 // the question is asked for 7 days from the call start (caminos/src/journey.ts JOIN_ASK_DAYS)
 const rjJoinOpen = (r) =>
   r.via === 'pool' && !!r.requestId && !r.requestId.startsWith('demo_') && !rt.auth?.account?.demo && r.status === 'met' && r.joinAnswer == null &&
-  !(r.meeting?.feedback || []).some((t) => t.role === 'seeker') && !r.meeting?.feedbackDone && !r.meeting?.analysis
+  !rt.joinClosed.has(r.requestId) && !rjJoinExpired(r) &&
+  !(r.meeting?.feedback || []).some((t) => t.role === 'seeker') && !r.meeting?.feedbackDone && !r.meeting?.analysis && !r.mentorSide?.feedbackDone
+/** More than 7 days after the call started: the question is gone. An unreadable time keeps the card here; the server's sheet drops it. */
+const rjJoinExpired = (r) => Date.now() >= Date.parse(r.scheduledFor) + RJ_JOIN_ASK_MS
 
 function rjApply(v, announce = true) {
   if (!rt.auth || !v || !Array.isArray(v.requests)) return // a late answer after sign-out changes nothing
@@ -74,6 +79,7 @@ function rjBellRefresh() {
   for (const b of document.querySelectorAll('button[data-act=updates]')) b.classList.toggle('unread', rjBellOn())
 }
 function rjApplyNotifications(list, announce) {
+  list = list.filter((n) => !(n.kind === 'joined_question' && rt.joinClosed.has(n.requestId)))
   const fresh = list.filter((n) => !n.read && !rt.notifSeen.has(n.id))
   for (const n of list) rt.notifSeen.add(n.id)
   rt.notifications = list
@@ -134,6 +140,8 @@ async function rjJoinAnswer(requestId, joined) {
   try {
     out = await rtPost('/api/no-show', { requestId, joined })
     if (!out.ok) return notify('That chat can’t be answered right now.')
+    // The pool holds feedback for it: the chat happened, but nothing was saved as a yes. Close the question for this session only.
+    if (out.reason === 'call_happened') rt.joinClosed.add(requestId)
     rjApply(out, false)
   } catch (e) {
     return notify('Could not send it: ' + e.message)
@@ -208,7 +216,7 @@ function rjResume() {
     if (r.status === 'accepted' || r.status === 'scheduled' || r.status === 'cancelled') rjShowMeeting(r.mentorId)
     else if (r.status === 'met' && !r.meeting?.analysis && r.joinAnswer === 'no') rjShowMeeting(r.mentorId) // the mentor missed it: no "how did it go"
     else if (rjJoinOpen(r)) {
-      rtSay('agent', `Did ${r.firstName} join your chat?`) // asked first; the answer decides whether we go over how it went
+      rtSay('agent', `Did ${r.firstName} join your chat? Tap Yes or No on the card below.`) // asked first; the answer decides whether we go over how it went
       rjShowMeeting(r.mentorId)
     }
     else if (r.status === 'met' && !r.meeting?.analysis) {
@@ -219,7 +227,7 @@ function rjResume() {
 }
 const rjCap = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s) // "your mentor" starts a sentence
 const rjStatusLabel = (r) =>
-  ({ sent: 'Waiting for an answer', accepted: r.via === 'pool' ? 'Pick a time' : 'Booked', scheduled: 'Booked', cancelled: 'Cancelled', met: r.meeting?.analysis ? 'Chat done · conclusions ready' : 'Chat done' })[r.status] || 'Waiting for an answer'
+  ({ sent: 'Waiting for an answer', accepted: r.via === 'pool' ? 'Pick a time' : 'Booked', scheduled: 'Booked', cancelled: 'Cancelled', met: r.meeting?.analysis ? 'Chat done · conclusions ready' : r.joinAnswer === 'no' ? 'Missed' : 'Chat done' })[r.status] || 'Waiting for an answer'
 
 // --- booking: the mentor offered times, the seeker approves one ----------------------------------------
 const rjMadrid = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Madrid', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false })
@@ -283,7 +291,7 @@ function rjItem(x) {
     const when = r.scheduledFor ? rjWhen(r.scheduledFor) + ' (Madrid time)' : r.slot || ''
     const url = /^https?:\/\//.test(r.meetingUrl || '') ? r.meetingUrl : ''
     return `<div class="rtBlock"><div class="panel rtCard">
-      <div class="row">${rtInitials(r.firstName)}<span class="identity"><strong>Chat with ${esc(r.firstName)}</strong><small>Booked: ${esc(when)} · 30 minutes</small></span><span class="badge">${met ? 'Done' : 'Booked'}</span></div>
+      <div class="row">${rtInitials(r.firstName)}<span class="identity"><strong>Chat with ${esc(r.firstName)}</strong><small>Booked: ${esc(when)} · 30 minutes</small></span><span class="badge">${met ? (r.joinAnswer === 'no' && !r.meeting?.analysis ? 'Missed' : 'Done') : 'Booked'}</span></div>
       ${url && !met ? `<a class="secondary rtLink" href="${esc(url)}" target="_blank" rel="noopener">Join the call ${icon('arrow-up-right', 17)}</a>` : ''}
       ${r.meeting?.analysis ? action('rjShow:' + r.mentorId, 'See what you learned', 'sparkles', 'secondary') : rt.fb?.mentorId === r.mentorId ? '' : met && r.joinAnswer === 'no' ? `<p class="fine">You told us ${esc(r.firstName)} did not join.</p>` : rjJoinOpen(r) ? `<p class="fine">Did ${esc(r.firstName)} join your chat?</p><div class="rtActions rtRow">${action('rjJoined:' + r.requestId, 'Yes', 'check')}${action('rjNotJoined:' + r.requestId, 'No', 'x', 'secondary')}</div>` : met ? action('rjMet:' + r.mentorId, 'Tell the agent how it went', 'message-circle-plus') : rt.auth?.account?.demo ? action('rjMet:' + r.mentorId, 'I had the chat', 'message-circle-plus') : '<p class="fine">When the call ends, I’ll ask you how it went.</p>'}
     </div></div>`

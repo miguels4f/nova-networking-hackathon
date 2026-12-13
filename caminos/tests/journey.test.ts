@@ -5,7 +5,7 @@ import {
   JourneyError, addPost, answerRequest, communityFeed, feedbackScriptTurn, joinCommunity, markMet, markSwapped, mentorSlots,
   pendingSwaps, recordFeedback, recordTranscript, seekerView, syncFromPool, templateAnalysis, autoMet,
   mentorRoomView, mentorScriptTurn, recordAnalysis, recordMentorTurns, shareWithMentor, templateMentorCard, recordMentorCard,
-  checkJoinAnswer, markNotificationsRead, notificationsView, recordJoinAnswer, saveNotificationsRead, JOIN_ASK_AFTER_MIN, CALL_MIN, type Notification,
+  callHappened, checkJoinAnswer, JOIN_ASK_DAYS, markNotificationsRead, notificationsView, recordJoinAnswer, saveNotificationsRead, JOIN_ASK_AFTER_MIN, CALL_MIN, type Notification,
 } from "../src/journey";
 import { groundAdvice } from "../src/claude";
 import { mentorToken, readMentorToken } from "../src/auth";
@@ -251,6 +251,45 @@ describe("notifications (the Routes section of the bell)", () => {
     // a finished feedback (feedbackDone) counts even when the turns are not on the file
     expect(notificationsView(meeting({ feedback: opening, feedbackDone: true }), at(2 * HOUR))).toEqual([]);
     expect(checkJoinAnswer(meeting({ feedbackDone: true }), "r_P1", at(2 * HOUR), false)).toEqual({ ok: true, answered: true });
+  });
+
+  it("a finished mentor-room feedback (mentorSide.feedbackDone) shows the call happened; an opened room or an unfinished chat does not", () => {
+    const sch = inState(file(poolReq("P1")), "P1", { status: "scheduled", scheduledFor: CALL });
+    const met = (mentorSide?: Record<string, unknown>) => inState(sch, "P1", { status: "met", meeting: { metAt: at(30 * MIN).toISOString(), feedback: [] }, ...(mentorSide ? { mentorSide } : {}) });
+    const chat = [{ role: "agent" as const, text: "How did it go?" }, { role: "seeker" as const, text: "Good." }];
+    for (const open of [undefined, { interview: [], feedback: [] }, { interview: [], interviewDone: true, feedback: chat }]) {
+      expect(kinds(notificationsView(met(open), at(2 * HOUR)))).toEqual(["joined_question"]);
+      expect(checkJoinAnswer(met(open), "r_P1", at(2 * HOUR), false)).toEqual({ ok: true, answered: false });
+    }
+    const done = met({ interview: [], feedback: chat, feedbackDone: true });
+    expect(callHappened(done.requests![0])).toBe(true);
+    expect(notificationsView(done, at(2 * HOUR))).toEqual([]);
+    expect(checkJoinAnswer(done, "r_P1", at(2 * HOUR), false)).toEqual({ ok: true, answered: true });
+    // the page gets only the flag, never what the mentor said
+    expect(seekerView(done)[0].mentorSide).toEqual({ feedbackDone: true });
+    expect(seekerView(met({ interview: [], feedback: chat }))[0].mentorSide).toEqual({ feedbackDone: false });
+    expect(JSON.stringify(seekerView(done))).not.toContain("Good.");
+  });
+
+  it("the join question lasts 7 days from the call start: notification, checkJoinAnswer and the pool agree (a recent 'no' can still be taken back)", () => {
+    expect(JOIN_ASK_DAYS).toBe(7);
+    const met = inState(file(poolReq("P1")), "P1", { status: "met", scheduledFor: CALL, meeting: { metAt: at(30 * MIN).toISOString(), feedback: [] } });
+    expect(kinds(notificationsView(met, at(7 * DAY - 1)))).toEqual(["joined_question"]);
+    expect(checkJoinAnswer(met, "r_P1", at(7 * DAY - 1), false)).toEqual({ ok: true, answered: false });
+    expect(notificationsView(met, at(7 * DAY))).toEqual([]);
+    expect(checkJoinAnswer(met, "r_P1", at(7 * DAY), false)).toEqual({ ok: false, reason: "too_late" });
+    expect(checkJoinAnswer(met, "r_P1", at(7 * DAY), true)).toEqual({ ok: false, reason: "too_late" });
+    expect(checkJoinAnswer(met, "r_P1", at(30 * DAY), false)).toEqual({ ok: false, reason: "too_late" });
+    // a "no" said just before the window closed can be taken back for 24 hours
+    const no = recordJoinAnswer(met, "r_P1", false, at(7 * DAY - HOUR));
+    expect(checkJoinAnswer(no, "r_P1", at(7 * DAY + HOUR), true)).toEqual({ ok: true, answered: false });
+  });
+
+  it("a demo call (demo_ request id) never gets the join question", () => {
+    const met = inState(file(poolReq("P1", { poolRequestId: "demo_P1" })), "P1", { status: "met", scheduledFor: CALL, meeting: { metAt: at(30 * MIN).toISOString(), feedback: [] } });
+    expect(notificationsView(met, at(2 * HOUR))).toEqual([]);
+    const real = inState(file(poolReq("P1")), "P1", { status: "met", scheduledFor: CALL, meeting: { metAt: at(30 * MIN).toISOString(), feedback: [] } });
+    expect(kinds(notificationsView(real, at(2 * HOUR)))).toEqual(["joined_question"]);
   });
 
   it("after a 'no' the sheet keeps 'Actually, they joined' for 24 hours (always read, never a new toast); the answer is kept with its value", () => {

@@ -170,7 +170,7 @@ export async function seekerUpdatesView(db: Db, seekerId: string, deps: Partial<
   return out;
 }
 
-export type NoShowReport = { ok: true; recorded: boolean; withdrawn?: boolean; reason?: "call_happened" } | { ok: false; reason: "not_found" | "too_early" };
+export type NoShowReport = { ok: true; recorded: boolean; withdrawn?: boolean; reason?: "call_happened" } | { ok: false; reason: "not_found" | "too_early" | "too_late" };
 
 /**
  * After the call time the seeker says whether the mentor joined. joined = false records the no-show in the pool (the mentor is

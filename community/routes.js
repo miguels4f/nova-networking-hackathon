@@ -458,7 +458,7 @@ function rtSignOut(note = '') {
   if (rt.auth?.account?.demo) rtStore.set('caminos.demoId', null) // a demo sign-out forgets the person: the next skip starts from scratch
   rtStore.set('caminos.auth', null)
   rjStopPolling()
-  Object.assign(rt, { auth: null, phase: 'signin', loaded: false, note, menu: false, keyboard: false, log: [], history: [], guide: [], routes: [], requests: [], asked: [], sentTo: {}, slotIx: {}, sched: {}, gone: {}, cardNote: {}, community: null, posts: [], feed: null, notifications: [], notifSeen: new Set(), fb: null, analyses: {}, complete: false, routesFailed: false, mentorSearch: new Map(), sessions: 0, intake: {}, started: false, busy: false, ending: false, text: '', sessionId: rtUuid() })
+  Object.assign(rt, { auth: null, phase: 'signin', loaded: false, note, menu: false, keyboard: false, log: [], history: [], guide: [], routes: [], requests: [], asked: [], sentTo: {}, slotIx: {}, sched: {}, gone: {}, cardNote: {}, community: null, posts: [], feed: null, notifications: [], notifSeen: new Set(), joinClosed: new Set(), fb: null, analyses: {}, complete: false, routesFailed: false, mentorSearch: new Map(), sessions: 0, intake: {}, started: false, busy: false, ending: false, text: '', sessionId: rtUuid() })
   render() // locks the app again: only the agent until the next person joins a community
 }
 async function rtEnter() {

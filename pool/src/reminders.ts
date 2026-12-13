@@ -202,13 +202,16 @@ export const NO_SHOW_DAYS = 30;
 const NO_SHOW_SLOT_MIN = 30;
 /** A "no" the seeker gave can be taken back ("Actually, they joined") for this many hours. */
 export const NO_SHOW_UNDO_HOURS = 24;
+/** The join question is closed this many days after the call started (caminos/src/journey.ts JOIN_ASK_DAYS): later answers are 'too_late'. */
+export const NO_SHOW_ASK_DAYS = 7;
 
-export type NoShowResult = { ok: true; recorded: boolean; withdrawn?: boolean; reason?: "call_happened" } | { ok: false; reason: "not_found" | "too_early" };
+export type NoShowResult = { ok: true; recorded: boolean; withdrawn?: boolean; reason?: "call_happened" } | { ok: false; reason: "not_found" | "too_early" | "too_late" };
 
 /**
  * The seeker says whether the mentor joined their call. Only the seeker's own scheduled, not cancelled call whose slot is
  * over (start + 30 minutes) counts: 'not_found' otherwise (missing, another seeker's, not accepted, never scheduled,
- * cancelled: always the same answer), 'too_early' before the slot ends. joined = false sets no_show_by = 'mentor' and
+ * cancelled: always the same answer), 'too_early' before the slot ends, 'too_late' NO_SHOW_ASK_DAYS (7) days after the call started
+ * (taking back a recent no, below, is still allowed then). joined = false sets no_show_by = 'mentor' and
  * no_show_at and logs 'no_show' { requestId, by: 'mentor' } (only the first report counts: recorded is true once); it
  * records nothing when either side already left feedback for the call (it evidently happened). joined = true records
  * nothing, except that within NO_SHOW_UNDO_HOURS after a recorded no-show it clears no_show_by and no_show_at and logs
@@ -224,14 +227,13 @@ export function recordNoShow(db: Db, a: { requestId: string; seekerId: string; j
     );
     if (!r || r.seeker_id !== a.seekerId || !r.scheduled_for || r.cancelled_at) return { ok: false, reason: "not_found" };
     if (ms(r.scheduled_for) + NO_SHOW_SLOT_MIN * 60_000 > at.getTime()) return { ok: false, reason: "too_early" };
-    if (a.joined) {
-      if (r.no_show_by && at.getTime() - ms(r.no_show_at) <= NO_SHOW_UNDO_HOURS * HOUR_MS) {
-        await run(db, "UPDATE pool_request SET no_show_by = NULL, no_show_at = NULL WHERE id = ?", a.requestId);
-        await logEvent(db, "no_show_withdrawn", { personId: r.mentor_id, data: { requestId: a.requestId, by: "seeker" } });
-        return { ok: true, recorded: false, withdrawn: true };
-      }
-      return { ok: true, recorded: false };
+    if (a.joined && r.no_show_by && at.getTime() - ms(r.no_show_at) <= NO_SHOW_UNDO_HOURS * HOUR_MS) {
+      await run(db, "UPDATE pool_request SET no_show_by = NULL, no_show_at = NULL WHERE id = ?", a.requestId);
+      await logEvent(db, "no_show_withdrawn", { personId: r.mentor_id, data: { requestId: a.requestId, by: "seeker" } });
+      return { ok: true, recorded: false, withdrawn: true };
     }
+    if (ms(r.scheduled_for) + NO_SHOW_ASK_DAYS * DAY_MS <= at.getTime()) return { ok: false, reason: "too_late" };
+    if (a.joined) return { ok: true, recorded: false };
     if (r.no_show_by) return { ok: true, recorded: false };
     const m = await get<{ mentor_feedback: string | null; seeker_feedback: string | null }>(db, "SELECT mentor_feedback, seeker_feedback FROM pool_meeting WHERE request_id = ?", a.requestId);
     if (m?.mentor_feedback || m?.seeker_feedback) return { ok: true, recorded: false, reason: "call_happened" };

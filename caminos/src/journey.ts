@@ -202,6 +202,8 @@ export function seekerView(f: SeekerFile) {
       scheduledFor: r.via === "pool" && (status === "scheduled" || status === "met") ? (r.scheduledFor ?? null) : null,
       meetingUrl: r.via === "pool" && (status === "scheduled" || status === "met") ? (r.meetingUrl ?? null) : null,
       shared: !!r.shared,
+      // only the flag of the mentor's own feedback chat (evidence that the call happened), never what they said
+      mentorSide: { feedbackDone: !!r.mentorSide?.feedbackDone },
       // the seeker's answer to "did the mentor join?": the app opens no feedback chat for a call they said was missed
       joinAnswer: (answer ? (answer.joined ? "yes" : "no") : null) as "yes" | "no" | null,
       meeting: r.meeting ? { metAt: r.meeting.metAt, feedback: r.meeting.feedback, feedbackDone: !!r.meeting.feedbackDone, hasTranscript: !!r.meeting.transcript, analysis: r.meeting.analysis } : undefined,
@@ -258,10 +260,12 @@ export const joinAnswerOf = (f: SeekerFile, requestId: string): JoinAnswer | und
 };
 /**
  * The seeker's own record shows the call happened: something THEY said in the feedback chat (a 'seeker' turn), a finished
- * feedback, or an analysis. The agent's own opening turn ("How did it go?") is not evidence: it is there whether or not the
+ * feedback, or an analysis; or the mentor finished their own feedback chat (mentorSide.feedbackDone). The agent's own opening turn ("How did it go?") is not evidence: it is there whether or not the
  * mentor came.
  */
-export const callHappened = (r: IntroRequest) => !!r.meeting && (r.meeting.feedback.some((t) => t.role === "seeker") || !!r.meeting.feedbackDone || !!r.meeting.analysis);
+export const callHappened = (r: IntroRequest) =>
+  (!!r.meeting && (r.meeting.feedback.some((t) => t.role === "seeker") || !!r.meeting.feedbackDone || !!r.meeting.analysis)) ||
+  !!r.mentorSide?.feedbackDone; // the mentor finished telling the agent how it went (an opened mentor room alone is not evidence)
 /** A "no" the seeker can still take back at `now`. */
 const undoable = (a: JoinAnswer | undefined, now: Date) => !!a && !a.joined && now.getTime() - Date.parse(a.at) <= JOIN_UNDO_HOURS * HOUR;
 const poolRequests = (f: SeekerFile) => (f.requests ?? []).filter((r) => r.via === "pool" && !!r.poolRequestId);
@@ -286,7 +290,8 @@ export function notificationsView(f: SeekerFile, now = new Date()): Notification
     }
     const answer = joinAnswerOf(f, requestId);
     // Asked only when the seeker has not answered and nothing on their record shows the call happened (feedback, conclusions).
-    if (booked && t >= start + JOIN_ASK_AFTER_MIN * 60_000 && t < start + JOIN_ASK_DAYS * DAY && !answer && !callHappened(r)) {
+    // A demo call (demo_ id) has no join question: the presenter presses "I had the chat".
+    if (booked && !requestId.startsWith("demo_") && t >= start + JOIN_ASK_AFTER_MIN * 60_000 && t < start + JOIN_ASK_DAYS * DAY && !answer && !callHappened(r)) {
       made("joined_question", `Did ${name} join your chat?`, new Date(start + JOIN_ASK_AFTER_MIN * 60_000).toISOString());
     }
     // After a "no": for a day the sheet keeps "Actually, they joined". Never news, so it is always shown as read.
@@ -330,10 +335,11 @@ export async function saveNotificationsRead(
 
 /**
  * The seeker's answer to "did the mentor join?", on their own record. 'not_found' covers a request that is not theirs,
- * not a pool request, not booked or cancelled; 'too_early' is before the call time. `answered`: they already answered
+ * not a pool request, not booked or cancelled; 'too_early' is before the end of the call slot, 'too_late' is JOIN_ASK_DAYS (7) days
+ * after the call start (the same window as the question), except for taking back a recent "no". `answered`: they already answered
  * (the first answer stands). The pool is told separately (outreach.ts reportNoShow); this only checks and records.
  */
-export type JoinCheck = { ok: true; answered: boolean } | { ok: false; reason: "not_found" | "too_early" };
+export type JoinCheck = { ok: true; answered: boolean } | { ok: false; reason: "not_found" | "too_early" | "too_late" };
 export function checkJoinAnswer(f: SeekerFile, requestId: string, now = new Date(), joined?: boolean): JoinCheck {
   const r = poolRequests(f).find((x) => x.poolRequestId === requestId);
   const status = r ? rawStatus(r) : null;
@@ -342,6 +348,7 @@ export function checkJoinAnswer(f: SeekerFile, requestId: string, now = new Date
   if (start + CALL_MIN * 60_000 > now.getTime()) return { ok: false, reason: "too_early" }; // no-show only once the slot is over
   const prior = joinAnswerOf(f, requestId);
   if (joined === true && undoable(prior, now)) return { ok: true, answered: false }; // "Actually, they joined", within a day of the "no"
+  if (start + JOIN_ASK_DAYS * DAY <= now.getTime()) return { ok: false, reason: "too_late" }; // the question is not asked any more
   return { ok: true, answered: !!prior || callHappened(r) }; // a call with feedback or conclusions evidently happened: nothing to ask or record
 }
 /** Keeps the seeker's answer with its value and time; a new answer for the same request (taking a "no" back) replaces the old one. */

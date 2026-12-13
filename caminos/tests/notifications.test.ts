@@ -96,18 +96,21 @@ describe("notifications and no-show on the server", () => {
     const a = await seeker("accepted");
     expect((await post(`${srv.url}/api/notifications/read`, { all: true }, a.token)).body.notifications.every((n: any) => n.read)).toBe(true);
     expect((await poll(a.token)).notifications.every((n: any) => n.read)).toBe(true);
+    // nothing left to add: the answer is still the stored list (a fresh read), all read
+    const again = await post(`${srv.url}/api/notifications/read`, { all: true }, a.token);
+    expect(again.body.notifications).toHaveLength(1);
+    expect(again.body.notifications.every((n: any) => n.read)).toBe(true);
     for (const bad of [{}, { ids: "x" }, { ids: [1] }, { ids: Array(101).fill("a") }, { all: "yes" }]) {
       expect((await post(`${srv.url}/api/notifications/read`, bad, a.token)).status, JSON.stringify(bad)).toBe(400);
     }
     expect((await post(`${srv.url}/api/notifications/read`, { all: true })).status).toBe(401); // needs a session
   }, 60000);
 
-  it("after the call time the question comes; answering it once makes it go away, a second answer changes nothing", async () => {
+  it("a demo call (test seekers use demo_ ids) never gets the question, but the answer endpoint still works on their file; a second answer changes nothing", async () => {
     const a = await seeker("met"); // booked two hours ago
+    expect(a.requestId.startsWith("demo_")).toBe(true);
     const v = await poll(a.token);
-    const q = v.notifications.find((n: any) => n.kind === "joined_question");
-    expect(q).toMatchObject({ id: `${a.requestId}:joined_question`, requestId: a.requestId, read: false });
-    expect(q.text).toBe(`Did ${q.mentorFirstName} join your chat?`);
+    expect(v.notifications.some((n: any) => n.kind === "joined_question")).toBe(false); // the question itself is covered in journey.test.ts
     const no = await post(`${srv.url}/api/no-show`, { requestId: a.requestId, joined: false }, a.token);
     expect(no.body).toMatchObject({ ok: true, recorded: true }); // the answer says what happened
     expect(no.body.withdrawn).toBeUndefined();
@@ -170,7 +173,7 @@ describe("notifications and no-show on the server", () => {
     expect((await post(`${srv.url}/api/no-show`, { requestId: b.requestId, joined: "no" }, b.token)).status).toBe(400);
     expect((await post(`${srv.url}/api/no-show`, { joined: false }, b.token)).status).toBe(400);
     expect((await post(`${srv.url}/api/no-show`, { requestId: b.requestId, joined: false })).status).toBe(401);
-    expect((await poll(b.token)).notifications.some((n: any) => n.kind === "joined_question")).toBe(true); // still unanswered
+    expect((await poll(b.token)).requests.find((r: any) => r.requestId === b.requestId).joinAnswer).toBeNull(); // none of the refused answers was recorded
   }, 60000);
 
   it("a booked call that is still ahead shows 'booked' (and 'coming up' within a day), with the Madrid time", async () => {
