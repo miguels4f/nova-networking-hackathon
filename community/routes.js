@@ -63,6 +63,9 @@ const rt = {
   voiceLive: false,
   voiceMode: '', // connecting | listening | speaking
   conv: null,
+  live: null, // realtime transcription of the call's microphone: the person's words while they talk (rtLiveStart)
+  liveSaid: '', // the line being said in a call: its finished pieces
+  livePart: '', // and the piece still changing
   text: '',
   listening: null,
   spoke: false,
@@ -258,15 +261,17 @@ function rtItem(x, tier = 'old') {
   if (x.kind === 'mentors') return `<div class="rtBlock">${rtMentorsBlock(x.ms)}</div>`
   return `<p class="rtLine ${x.role === 'seeker' ? 'you' : 'agent'} ${tier} ${x.typing ? 'rtTyping' : ''}">${esc(x.text)}</p>`
 }
-// The log with each text line's tier. While the browser dictates, what was heard so far is the "now" line.
+// The log with each text line's tier. While the browser dictates, or the person talks in a voice call, what was
+// heard so far is the "now" line.
 function rtLogBody() {
-  const live = rt.listening && !rt.keyboard
+  const heard = rtHeard()
+  const live = (rt.listening || heard) && !rt.keyboard
   const texts = rt.log.map((x, i) => (x.kind ? -1 : i)).filter((i) => i >= 0)
   const now = live ? -1 : texts.at(-1)
   const prev = live ? texts.at(-1) : texts.at(-2)
   return (
     rt.log.map((x, i) => rtItem(x, i === now ? 'now' : i === prev ? 'prev' : 'old')).join('') +
-    (live ? `<p class="rtLine you now rtLive">${esc(rt.text)}</p>` : '')
+    (live ? `<p class="rtLine you now rtLive">${esc(heard || rt.text)}</p>` : '')
   )
 }
 
@@ -452,6 +457,7 @@ function rtSignOut(note = '') {
   rtStopListening()
   rtSilence() // the previous person's reply must not go on over the sign-in screen
   rt.conv?.endSession() // its onDisconnect finds voiceLive off and does nothing
+  rtLiveStop()
   Object.assign(rt, { voiceLive: false, voiceMode: '', conv: null })
   if (window.google?.accounts?.id) google.accounts.id.disableAutoSelect()
   if (rt.auth?.account?.demo) rtStore.set('caminos.demoId', null) // a demo sign-out forgets the person: the next skip starts from scratch
@@ -660,6 +666,88 @@ function rtListen() {
   paintRoutes()
 }
 
+// Live words in a voice call. The call returns a line only once the person has finished it, so the same microphone
+// audio also goes to ElevenLabs' realtime transcription (one-use token from /api/voice/start) and the words show
+// while they talk. Display only: what the agent hears and what we save still come from the call. Whatever fails
+// here, the call goes on without the live words.
+const rtHeard = () => (rt.voiceLive && rt.voiceMode === 'listening' ? (rt.liveSaid + ' ' + rt.livePart).trim() : '')
+function rtLiveShow() {
+  const cap = screenEl.querySelector('.rtLive')
+  const text = rtHeard()
+  if (cap && text) {
+    cap.textContent = text
+    const log = cap.closest('.log')
+    if (log) log.scrollTop = log.scrollHeight
+  } else if (cap || text) paintRoutes() // the line appears or goes
+}
+function rtLiveStart(token, model) {
+  const input = rt.conv?.input // the call's microphone: each message is [16-bit samples, level]
+  const format = rt.conv?.connection?.inputFormat
+  const lib = window.ElevenLabsClient
+  if (!token || !model || !input?.addListener || format?.format !== 'pcm' || !lib?.Scribe) return
+  try {
+    const rate = format.sampleRate
+    // A piece ends at a short pause, so it is usually closed before the call hands over the finished line.
+    const scribe = lib.Scribe.connect({ token, modelId: model, audioFormat: 'pcm_' + rate, sampleRate: rate, commitStrategy: 'vad', vadSilenceThresholdSecs: 0.5 })
+    const live = { scribe, input, open: false, skip: false, feed: null }
+    rt.live = live
+    let parts = []
+    let size = 0
+    // The call cuts the audio about every 30 ms; the transcription wants pieces of 0.1 s or more.
+    live.feed = (e) => {
+      const pcm = e.data?.[0]
+      if (!live.open || !pcm?.buffer) return
+      parts.push(new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength))
+      size += pcm.byteLength
+      if (size < rate * 0.2) return // 16-bit samples are rate * 2 bytes a second
+      let bytes = ''
+      for (const p of parts) bytes += String.fromCharCode.apply(null, p)
+      parts = []
+      size = 0
+      try {
+        scribe.send({ audioBase64: btoa(bytes) })
+      } catch {
+        rtLiveStop()
+      }
+    }
+    const mine = (fn) => (d) => rt.live === live && fn(d) // a call that already ended says nothing
+    scribe.on(lib.RealtimeEvents.SESSION_STARTED, mine(() => (live.open = true)))
+    scribe.on(lib.RealtimeEvents.PARTIAL_TRANSCRIPT, mine((d) => {
+      if (live.skip) return
+      rt.livePart = d.text || ''
+      rtLiveShow()
+    }))
+    scribe.on(lib.RealtimeEvents.COMMITTED_TRANSCRIPT, mine((d) => {
+      if (live.skip) return void (live.skip = false) // the end of a piece the call already gave us whole
+      rt.liveSaid = (rt.liveSaid + ' ' + (d.text || '')).trim()
+      rt.livePart = ''
+      rtLiveShow()
+    }))
+    scribe.on(lib.RealtimeEvents.CLOSE, mine(rtLiveStop))
+    input.addListener(live.feed)
+  } catch {
+    rtLiveStop()
+  }
+}
+// The call handed over a finished line: the live words go. After the person's own line, a piece still open is
+// skipped to its end (the call already gave it whole); after an agent line it is kept, it is what they say next.
+function rtLiveReset(theirs) {
+  if (theirs && rt.live) rt.live.skip = !!rt.livePart
+  rt.liveSaid = rt.livePart = ''
+}
+function rtLiveStop() {
+  const live = rt.live
+  rt.live = null
+  rt.liveSaid = rt.livePart = ''
+  if (!live) return
+  try {
+    live.input.removeListener(live.feed)
+  } catch {}
+  try {
+    live.scribe.close()
+  } catch {}
+}
+
 function rtVoiceLib() {
   if (window.ElevenLabsClient) return Promise.resolve()
   return new Promise((ok, ko) => {
@@ -690,6 +778,7 @@ async function rtVoiceStart() {
         const who = role === 'agent' ? 'agent' : 'seeker'
         const text = String(message).slice(0, 2000)
         rt.history.push({ role: who, text })
+        rtLiveReset(who === 'seeker')
         rtSay(who, text)
         if (who === 'agent' && rt.history.some((t) => t.role === 'seeker')) rtVoiceSync()
       },
@@ -709,9 +798,11 @@ async function rtVoiceStart() {
       onError: (m) => notify('Voice: ' + m),
     })
     if (!rt.voiceLive) return rt.conv?.endSession()
+    rtLiveStart(s.liveToken, s.liveModel)
     rt.voiceMode = 'listening'
     paintRoutes()
   } catch (e) {
+    rtLiveStop()
     Object.assign(rt, { voiceLive: false, voiceMode: '', conv: null })
     rtSay(
       'agent',
@@ -728,6 +819,7 @@ function rtVoiceStop() {
 }
 async function rtVoiceEnd() {
   if (!rt.voiceLive) return
+  rtLiveStop()
   Object.assign(rt, { voiceLive: false, voiceMode: '', conv: null })
   paintRoutes()
   if (!rt.auth || !rt.history.some((t) => t.role === 'seeker')) return
