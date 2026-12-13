@@ -453,11 +453,11 @@ export async function selfIntro(p: Intake, destination: string, link: { why: str
 
 Exactly four lines, in this order:
 1. For the reader, not about the writer: the move they made, named precisely from the facts given about them only ("You went from engineering manager to leading technology at a health AI company."). Never a greeting, an apology or "You don't know me".
-2. This pattern, with the writer's own start and goal: "I'm trying to make the same move! From ___ to ___."
-3. The writer in one line, starting with where they are: "Based in <their city>, ..." and then what pulls them to the change, in their own terms. Do not repeat the job already said in line 2. Without a city, start with what pulls them.
+2. This pattern, all on the one line, with the writer's own start, goal and city: "I'm trying to make the same move! From ___ to ___. Based in ___." Without a city, leave the last sentence out.
+3. One line that explains the writer: what pulls them to the change, in their own terms. Do not repeat the job or the city already said in line 2.
 4. The call to action, ending with an exclamation mark: "Would love to chat and hear your advice!" (or very close to it).
 
-Form: each line is one short sentence and its own paragraph, with a blank line between them. Everyday spoken English with contractions. Exclamation marks only where lines 2 and 4 have them. No hashtags, no emojis, no buzzwords ("passionate", "leverage", "journey", "excited to"). 35 to 60 words in all.
+Form: each of the four lines is its own paragraph, with a blank line between them; lines 1, 3 and 4 are one short sentence each. Everyday spoken English with contractions. Exclamation marks only where lines 2 and 4 have them. No hashtags, no emojis, no buzzwords ("passionate", "leverage", "journey", "excited to"). 35 to 60 words in all.
 
 Rules: English (job titles from the facts go into natural English). Do not name the reader, no greeting with a name, no sign-off or signature, no links or contact details, no mention of emails, apps, platforms or assistants. Invent nothing about either person: if a fact is not given, leave it out, and do not dress a fact up with details they did not give (no made-up frustrations, time spans, numbers or examples). Only the message.`,
     messages: [{
