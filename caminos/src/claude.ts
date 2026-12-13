@@ -439,16 +439,27 @@ ${profileRules(sectors)}`;
 
 /**
  * A first version of how the person introduces themself to someone who already made their move: in the first person,
- * from their interview, for them to edit before anything goes out. The request to that person then carries the
- * person's own words, not a letter about them. Plain text, no greeting by name (the profile is anonymous to them).
+ * for them to edit before anything goes out. What carries the message is the link between the two, as in the letter
+ * we used to write about them: the reader once stood where the writer stands and made the move the writer wants.
+ * `link` is what we know connects them (our own paragraph and the reasons checked against the reader's profile).
+ * Plain text, no greeting by name (the profile is anonymous to them).
  */
-export async function selfIntro(p: Intake, destination: string): Promise<string> {
+export async function selfIntro(p: Intake, destination: string, link: { why: string; common: string[] }): Promise<string> {
   const res = await anthropic().messages.create({
     model: CHAT_MODEL,
     max_tokens: 1200,
     output_config: { effort: "low" },
-    system: `You write how a person introduces themself, in the first person, to someone who already made the career move they want. It is their message: warm, plain, specific, 60 to 90 words, in English. Say who they are and what they do today, what they want to move towards and why, and end with the one thing they would love to hear about. Use only what the profile says, in their own terms; invent nothing. No greeting with a name, no sign-off, no links, no contact details, no mention of emails, apps or assistants. Only the message.`,
-    messages: [{ role: "user", content: `They want to move towards: ${destination}\nTheir profile: ${JSON.stringify({ today: p.currentRole, studied: p.education, city: p.city, likes: p.likes, dislikes: p.dislikes, wants: p.motivation, destinationInMind: p.destinationHint, theirQuestion: p.question })}` }],
+    system: `You write how a person introduces themself, in the first person, to someone who already made the career move they want to make. The whole point of the message is the bond between the two: the reader once stood where the writer stands today, and made the move the writer wants.
+
+- Open with that bond in one or two concrete sentences: what the two have in common and the move the reader made, using only the facts given about the reader ("You started as ... and moved into ...: that is the move I am trying to make").
+- Then one or two sentences on who the writer is and why they want this change, in their own terms.
+- End with what they would love to hear: how the reader made the move, and the writer's own question if there is one, tidied into one clear sentence.
+
+Warm, plain, specific, 70 to 110 words, in English (job titles from the facts go into natural English). Do not name the reader, no greeting with a name, no sign-off, no links or contact details, no mention of emails, apps, platforms or assistants. Invent nothing about either person: if a fact is not given, leave it out. Only the message.`,
+    messages: [{
+      role: "user",
+      content: `The route the writer picked leads to this sector (named in Spanish; it is a sector, never a company: say it in English and lower case, and only if it fits what they said they want): ${destination}\nThe writer's profile: ${JSON.stringify({ today: p.currentRole, studied: p.education, city: p.city, likes: p.likes, dislikes: p.dislikes, wants: p.motivation, destinationInMind: p.destinationHint, theirQuestion: p.question })}\n\nWhat connects the writer and the reader (written about the writer in the third person; the reader is "you"):\n${link.why}\n${link.common.map((c) => `- ${c}`).join("\n")}`,
+    }],
   });
   if (res.stop_reason !== "end_turn") throw new Error(`Claude stopped with ${res.stop_reason}`);
   return res.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("").trim().slice(0, 1200);
