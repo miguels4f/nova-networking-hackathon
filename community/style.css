@@ -2624,7 +2624,3 @@ img.avatar {
   -webkit-backdrop-filter: blur(8px);
   backdrop-filter: blur(8px);
 }
-
-/* Installed Android app: Google's popup cannot return to it, so sign-in happens in Chrome (routes.js rtSignInBody). */
-.rtGoogleChrome{display:flex;align-items:center;justify-content:center;width:100%;max-width:400px;min-height:44px;margin:0 auto;padding:0 20px;border:1px solid #dadce0;border-radius:999px;background:#fff;color:#1f1f1f;font-weight:600;font-size:15px;text-decoration:none}
-.rtGoogleChrome:active{background:#f1f3f4}

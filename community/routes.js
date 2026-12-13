@@ -397,7 +397,7 @@ function rtSignInBody() {
       <h2>Find someone who already <em>made your move</em>. <span>Then make yours.</span></h2>
       <p class="rtLead">Your Routes personal assistant gets to know you, introduces you to people who started where you are, and then helps you make the same move: what to learn, who to talk to, what to do next.</p>
       ${google || demo || rt.note ? `<div class="rtEntryCard">
-        ${google && rtAndroidApp() ? `<a class="rtGoogleChrome" href="intent://${location.host}/comunidad/?signin=1#Intent;scheme=https;package=com.android.chrome;end">Continue with Google</a><p class="fine">Chrome opens to sign you in. Then come back to this app: you will be signed in here too.</p>` : google ? '<div id="routesGis"></div>' : ''}
+        ${google ? '<div id="routesGis"></div>' : ''}
         ${demo ? (google ? action('rDemo', 'Skip sign-in (demo)', '', 'link') : action('rDemo', 'Continue in demo mode', 'arrow-right')) : ''}
         ${rt.note ? `<p class="fine rtNote" role="status">${esc(rt.note)}</p>` : ''}
       </div>` : ''}
@@ -547,11 +547,11 @@ async function rtLoad() {
       google.accounts.id.initialize({
         client_id: rt.config.googleClientId,
         callback: (r) => rtSignIn('/api/auth/google', { credential: r.credential }),
-        // The installed app has no browser around it: Google's popup cannot hand the sign-in back (a blank
-        // accounts.google.com/gsi/transform page). The browser's own account sheet (FedCM) needs no popup.
-        ...(rtInstalled() ? { use_fedcm_for_prompt: true, use_fedcm_for_button: true } : {}),
+        // On Android phones (a Chrome tab or the installed app) Google's popup cannot hand the sign-in back (a blank
+        // accounts.google.com/gsi/transform tab): there the page goes to Google and comes back through the server
+        // (POST /api/auth/google/redirect stores the session and reopens /comunidad/). Computers keep the popup.
+        ...(rtAndroid() ? { ux_mode: 'redirect', login_uri: location.origin + '/api/auth/google/redirect' } : {}),
       })
-      if (rtInstalled() && !rt.auth?.token) google.accounts.id.prompt()
       paintRoutes()
     }
     s.onerror = () => {
@@ -565,7 +565,7 @@ async function rtLoad() {
 }
 // Opened from the home-screen icon (display-mode standalone), not in a browser tab.
 const rtInstalled = () => window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone === true
-const rtAndroidApp = () => rtInstalled() && /android/i.test(navigator.userAgent)
+const rtAndroid = () => /android/i.test(navigator.userAgent)
 // On Android the installed app shares Chrome's storage: a sign-in finished in Chrome ("Sign in in Chrome") is picked up
 // here as soon as it is stored, or when the person comes back to the app.
 function rtAdoptStoredAuth() {
@@ -588,8 +588,6 @@ async function rtSignIn(url, data) {
     rtStore.set('caminos.auth', JSON.stringify(rt.auth))
     if (r.account.demo) rtStore.set('caminos.demoId', r.account.seekerId)
     rt.note = ''
-    // Opened from the installed app to sign in ("Continue with Google" there): the app picks this sign-in up.
-    if (/[?&]signin=1/.test(location.search) && typeof notify === 'function') notify('Signed in. You can go back to the Routes app now.')
     rtEnter()
   } catch (e) {
     rt.note = 'Could not sign in: ' + e.message + '.'

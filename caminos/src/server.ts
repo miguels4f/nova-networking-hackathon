@@ -1705,6 +1705,23 @@ http
       if (req.method === "GET" && (req.url === "/mentor" || req.url!.startsWith("/mentor?"))) {
         return send(res, 200, fs.readFileSync(path.resolve(here, "../web/mentor.html"), "utf8"), "text/html; charset=utf-8");
       }
+      // Google's redirect sign-in, used on Android phones (the popup cannot return to the page there: a blank
+      // accounts.google.com/gsi/transform tab). Google POSTs the ID token here as a form; the answer stores the session where
+      // the page keeps it (localStorage caminos.auth) and opens the app. This URL must be an authorised redirect URI of the
+      // OAuth client. g_csrf_token is Google's double-submit check: when the cookie came back it must match the form.
+      if (req.method === "POST" && req.url === "/api/auth/google/redirect") {
+        let raw = "";
+        for await (const chunk of req) {
+          raw += chunk;
+          if (raw.length > 20_000) throw new BadRequest("body too large");
+        }
+        const form = new URLSearchParams(raw);
+        const cookie = /(?:^|;\s*)g_csrf_token=([^;]+)/.exec(req.headers.cookie || "")?.[1];
+        if (cookie && cookie !== form.get("g_csrf_token")) throw new BadRequest("sign-in check failed, try again");
+        const out = (await routes["/api/auth/google"]({ credential: form.get("credential") ?? "" })) as { token: string; account: unknown };
+        const stored = JSON.stringify(JSON.stringify({ token: out.token, account: out.account })).replace(/</g, "\\u003c");
+        return send(res, 200, `<!doctype html><meta charset="utf-8"><title>Routes</title><script>try{localStorage.setItem("caminos.auth",${stored})}catch(e){}location.replace("/comunidad/")</script>`, "text/html; charset=utf-8");
+      }
       if (req.method === "GET" && req.url === "/api/config") return send(res, 200, { googleClientId, demo: demoAllowed() });
       if (req.method === "GET" && req.url === "/api/push/key") {
         const seekerId = readSession(req.headers.authorization?.replace(/^Bearer /, ""));
