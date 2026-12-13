@@ -34,14 +34,14 @@ describe("esc and whenText", () => {
 });
 
 const PUBLIC = "https://caminos-production.up.railway.app";
-const LOGO = `${PUBLIC}/comunidad/assets/routes-mail.png`;
+const LOGO = `${PUBLIC}/comunidad/assets/routes-mail-green.png`;
 
 describe("the Routes logo in the header", () => {
   it("builds the absolute png url from PUBLIC_URL, with or without a trailing slash, and drops path tails and queries", () => {
     expect(logoUrl(PUBLIC)).toBe(LOGO);
     expect(logoUrl(`${PUBLIC}/`)).toBe(LOGO);
     expect(logoUrl(`  ${PUBLIC}///  `)).toBe(LOGO);
-    expect(logoUrl("https://routes.example.org/app/?x=1#y")).toBe("https://routes.example.org/app/comunidad/assets/routes-mail.png");
+    expect(logoUrl("https://routes.example.org/app/?x=1#y")).toBe("https://routes.example.org/app/comunidad/assets/routes-mail-green.png");
   });
   it("is null (the text wordmark) without PUBLIC_URL, with http, with localhost or a private address, or with junk", () => {
     for (const bad of [undefined, "", "   ", "not a url", "http://caminos-production.up.railway.app", "ftp://x.example.com", "https://localhost:3000", "https://127.0.0.1", "https://192.168.1.20", "https://10.0.0.5", "https://172.16.4.1", "https://mylaptop", "https://mylaptop.local"])
@@ -61,8 +61,8 @@ describe("the Routes logo in the header", () => {
     for (const m of all) {
       expect(m.html).toContain(`<img src="${LOGO}" alt="Routes"`);
       // Gmail and Outlook apps ignore color-scheme: the header pill and the white card carry bgcolor as well as the css background
-      expect(m.html).toContain('bgcolor="#ffffff" style="background:#ffffff;border:1px solid #d5deef;border-radius:30px"'); // the header
-      expect(m.html).toContain('bgcolor="#ffffff" style="width:100%;background:#ffffff;border:1px solid #d5deef;border-radius:24px'); // the card
+      expect(m.html).toContain('bgcolor="#ffffff" style="background:#ffffff;border:1px solid #d3e2da;border-radius:30px"'); // the header
+      expect(m.html).toContain('bgcolor="#ffffff" style="width:100%;background:#ffffff;border:1px solid #d3e2da;border-radius:24px'); // the card
       expect(m.html).not.toMatch(/\.svg|localhost/);
       expect(m.html.match(/>Routes<\/td>/g)).toHaveLength(1); // the name next to the image, once: not the text wordmark as well
       expect(m.html).not.toMatch(/background(-image)?:\s*url|url\(/i);
@@ -201,16 +201,22 @@ describe("introEmail", () => {
     expect(e.html.match(/<body/g)).toHaveLength(1);
     expect(e.html).not.toMatch(/<style|<script|<link|@import|@font-face|url\(/i);
     expect(e.html).toContain("Georgia");
-    expect(e.html).toContain("#003594"); // the app's blue on the filled and outlined pill
+    expect(e.html).toContain('bgcolor="#066756"'); // the primary pill's solid teal, also for Outlook (no gradients there)
+    expect(e.html).toContain("border:2px solid #005e52;color:#005e52"); // the outlined pill
     expect(e.html).toContain("border-radius:25px");
   });
 
-  it("looks like the app: light page, a white rounded card with a soft border, serif greeting under a gold marker, ink text", () => {
-    expect(e.html).toContain("background:#edf1f8"); // the page
-    expect(e.html).toMatch(/background:#ffffff;border:1px solid #d5deef;border-radius:24px/); // the card
-    expect(e.html).toMatch(/font:normal 26px\/1\.15 'New York',Georgia[^>]*color:#192a6b">Hello Lucía,<\/p>/);
-    expect(e.html).toContain("#ffb81c"); // the gold marker
-    expect(e.html).toContain("color:#192a6b");
+  it("looks like the app: light mint page, a white rounded card with a soft border, serif greeting under a mint marker, ink text", () => {
+    expect(e.html).toContain('<body bgcolor="#eef6f2" style="margin:0;padding:20px 12px;background:#eef6f2">'); // the page
+    expect(e.html).toMatch(/background:#ffffff;border:1px solid #d3e2da;border-radius:24px/); // the card
+    expect(e.html).toMatch(/font:normal 26px\/1\.15 'New York',Georgia[^>]*color:#123737">Hello Lucía,<\/p>/);
+    expect(e.html).toContain('bgcolor="#a7f3d0"'); // the mint marker
+    expect(introEmail({ ...intro, own: "In my words." }).html).toContain("border-left:3px solid #10b981"); // the quote's emerald bar
+    expect(e.html).toContain("color:#123737");
+  });
+
+  it("keeps nothing of the old blue and gold deck colours", () => {
+    for (const old of ["#003594", "#192a6b", "#ffb81c", "#53565a", "#edf1f8", "#d5deef"]) expect(e.html.toLowerCase()).not.toContain(old);
   });
 
   it("is Outlook-safe and light only: an MSO-only 560px table around the card, and color-scheme light", () => {
@@ -312,13 +318,13 @@ describe("meetingReminderEmail", () => {
   it("without a confirmUrl the join button is the primary one and there is no 'I'll be there'", () => {
     for (const r of [meetingReminderEmail(x), meetingReminderEmail({ ...x, confirmUrl: null })]) {
       expect(r.text + r.html).not.toContain("be there");
-      expect(r.html).toMatch(/<a href="https:\/\/routes\.test\/reunion\/V"[^>]*background:#003594;border:2px solid #003594;color:#ffffff">Join the chat<\/a>/);
+      expect(r.html).toMatch(/<a href="https:\/\/routes\.test\/reunion\/V"[^>]*background:#066756;background-image:linear-gradient\(135deg,#0c8971 0%,#066756 100%\);[^"]*border:2px solid #066756;color:#ffffff">Join the chat<\/a>/);
     }
   });
   it("with a confirmUrl: a primary 'I'll be there' button before the outlined join link, the cancel stays, and the text has the link", () => {
     const r = meetingReminderEmail({ ...x, confirmUrl: "https://routes.test/m/confirm?t=A&x=1" });
-    expect(r.html).toMatch(/<a href="https:\/\/routes\.test\/m\/confirm\?t=A&amp;x=1"[^>]*background:#003594;border:2px solid #003594;color:#ffffff">I&#39;ll be there<\/a>/);
-    expect(r.html).toMatch(/<a href="https:\/\/routes\.test\/reunion\/V"[^>]*background:#ffffff;border:2px solid #003594;color:#003594">Join the chat<\/a>/);
+    expect(r.html).toMatch(/<a href="https:\/\/routes\.test\/m\/confirm\?t=A&amp;x=1"[^>]*background:#066756;background-image:linear-gradient\(135deg,#0c8971 0%,#066756 100%\);[^"]*border:2px solid #066756;color:#ffffff">I&#39;ll be there<\/a>/);
+    expect(r.html).toMatch(/<a href="https:\/\/routes\.test\/reunion\/V"[^>]*background:#ffffff;border:2px solid #005e52;color:#005e52">Join the chat<\/a>/);
     expect(r.html.indexOf("I&#39;ll be there")).toBeLessThan(r.html.indexOf(">Join the chat<"));
     expect(r.html).toContain(">Cancel the chat</a>");
     expect(r.html).toContain("Can&#39;t make it? Cancel in one click");
@@ -373,5 +379,24 @@ describe("refreshEmail", () => {
     expect(r.text).toContain("AI assistant, not a person");
     expect(r.text).toContain("https://routes.test/mentor/M/optout");
     expect(r.html).toContain("stop receiving messages");
+  });
+});
+
+describe("introEmail with the seeker's own words", () => {
+  const own = "I want to make the same move you made.\n\nWhat do you wish you had known in your first year?";
+  it("shows them as a labelled quote in place of our paragraph, escaped, in both parts", () => {
+    const m = introEmail({ ...intro, own: own + " <b>x</b>" });
+    const name = intro.seeker.firstName;
+    expect(m.html).toMatch(new RegExp(`In ${name}(&#39;|')s own words`));
+    expect(m.html).toContain("What do you wish you had known in your first year?");
+    expect(m.html).toContain("&lt;b&gt;x&lt;/b&gt;");
+    expect(m.html).not.toContain("<b>x</b>");
+    expect(m.text).toContain(`In ${name}'s own words:\nI want to make the same move you made.`);
+    expect(m.text).not.toContain(intro.why.trim());
+  });
+  it("without them keeps our paragraph", () => {
+    const m = introEmail({ ...intro, own: null });
+    expect(m.text).toContain(intro.why.trim());
+    expect(m.html).not.toContain("own words");
   });
 });

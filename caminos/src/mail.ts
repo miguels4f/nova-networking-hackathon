@@ -28,6 +28,14 @@ export function allowlist(env: NodeJS.ProcessEnv = process.env): Set<string> {
   return new Set((env.EMAIL_ALLOWLIST ?? "").split(",").map((a) => a.trim().toLowerCase()).filter(Boolean));
 }
 
+/**
+ * EMAIL_REDIRECT (one address, for the demo): every mail goes there instead of its real recipients, its subject marked
+ * "[Demo]" and without a reply-to, so nobody real is ever written to. The address must also be on EMAIL_ALLOWLIST.
+ */
+export function mailRedirect(env: NodeJS.ProcessEnv = process.env): string {
+  return (env.EMAIL_REDIRECT ?? "").trim().toLowerCase();
+}
+
 /** Which transport is configured: ZeptoMail first, then the Apps Script relay, else none (dry run). */
 export function transport(env: NodeJS.ProcessEnv = process.env): "zeptomail" | "relay" | null {
   if (env.ZEPTOMAIL_TOKEN?.trim() && env.ZEPTOMAIL_FROM?.trim()) return "zeptomail";
@@ -50,6 +58,9 @@ function validate(m: Mail): string[] {
 /** Sends one email. Returns how many recipients went to the provider and how many were dropped as a dry run. */
 export async function sendMail(m: Mail, deps: Partial<MailDeps> = {}): Promise<{ sent: number; dryRun: number }> {
   const { fetch: fetchFn = globalThis.fetch, env = process.env, log = console.log } = deps;
+  const redirect = mailRedirect(env);
+  validate(m);
+  if (redirect) m = { ...m, to: [redirect], subject: `[Demo] ${m.subject}`.slice(0, 200), replyTo: undefined };
   const recipients = validate(m);
   const allowed = allowlist(env);
   const to = recipients.filter((a) => allowed.has(a));

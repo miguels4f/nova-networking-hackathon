@@ -95,6 +95,51 @@ export function checkSlot(when: string, opts: { now?: Date; weekends?: boolean; 
   return inMadrid(t).iso;
 }
 
+/** One half-hour cell of the accept page's calendar. `open`: checkSlot accepts it now; otherwise why not. */
+export type AskSlot = { iso: string; state: "open" | "past" | "too_far" | "outside_window" };
+/** One day column: `date` is the Madrid date (YYYY-MM-DD), `weekday` the short English name (Mon). */
+export type AskDay = { date: string; weekday: string; today: boolean; slots: AskSlot[] };
+
+/** How many days the accept page shows, starting today (product owner, 13 Dec): two pages of 7. */
+export const ASK_DAYS = 14;
+
+/**
+ * The accept page's calendar (pages.ts pageRequestAsk): ASK_DAYS days starting today (Madrid), rolling, split into
+ * pages of 7 calendar days; Saturday and Sunday are left out unless weekends are allowed (POOL_CALL_WEEKENDS=1 or
+ * `opts.weekends`), so a page has 5 or 7 columns. Each day has the 22 half-hour slots from 09:00 to 19:30 Madrid, and
+ * each slot says whether checkSlot accepts it at `from` (the value is the same Madrid ISO proposeSlots writes).
+ */
+export function askCalendar(from: Date = clock(), opts: { weekends?: boolean } = {}): AskDay[][] {
+  const weekends = weekendsAllowed(opts.weekends);
+  const today = inMadrid(from.getTime()).iso.slice(0, 10);
+  const [y, m, d] = today.split("-").map(Number);
+  const weeks: AskDay[][] = [];
+  for (let i = 0; i < ASK_DAYS; i++) {
+    const noon = Date.UTC(y, m - 1, d + i, 12);
+    // Madrid's offset at noon is the one from 09:00 to 20:00 (the clocks change at night).
+    const offset = (inMadrid(noon).minutes - 12 * 60) * MIN;
+    const date = inMadrid(noon).iso.slice(0, 10);
+    const weekday = inMadrid(noon).weekday;
+    if (i % 7 === 0) weeks.push([]);
+    if (!weekends && (weekday === "Sat" || weekday === "Sun")) continue;
+    const slots: AskSlot[] = [];
+    for (let s = 9 * 60; s < 20 * 60; s += 30) {
+      const t = Date.UTC(y, m - 1, d + i) + s * MIN - offset;
+      const iso = inMadrid(t).iso;
+      let state: AskSlot["state"] = "open";
+      try {
+        checkSlot(iso, { now: from, weekends });
+      } catch (err) {
+        const code = (err as Error).message;
+        state = code === "time_in_past" ? "past" : code === "too_far" ? "too_far" : "outside_window";
+      }
+      slots.push({ iso, state });
+    }
+    weeks[weeks.length - 1].push({ date, weekday, today: date === today, slots });
+  }
+  return weeks;
+}
+
 type Booking = { when: string; phone: string; channel: CallChannel; now?: Date; weekends?: boolean };
 
 /**

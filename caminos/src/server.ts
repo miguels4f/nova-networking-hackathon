@@ -26,6 +26,9 @@
 //   POST /api/schedule { requestId, when }                        -> { ok: true, scheduledFor, meetingUrl } | { ok: false, reason: ScheduleError code }
 //                      the seeker approves one offered slot; each side gets its own email with the date and the link
 //   GET  /mentor/..., /reunion/<token>                            -> mentor pages and the meeting page (pool/, need DATABASE_URL)
+//   GET  /api/push/key                                            -> { key: string | null } the VAPID public key to subscribe with; null when push is off or for a demo account
+//   POST /api/push/subscribe   { subscription }                   -> { ok: true } | { ok: false, reason: off | demo } the browser's PushSubscription (https endpoint of a push service, keys.p256dh, keys.auth); at most 5 devices per seeker
+//   POST /api/push/unsubscribe { endpoint }                       -> { ok: true } forgets this seeker's own subscription (push.ts, pushEvents.ts)
 //   POST /api/no-show  { requestId, joined: boolean }            -> { ok: true, ...journey } | { ok: false, reason: not_found | too_early | too_late }
 //                      after the call time the seeker says whether the mentor joined (only their own scheduled, not cancelled call);
 //                      joined = false records the no-show in the pool (the mentor is left out of the list for 30 days), joined = true
@@ -67,7 +70,7 @@ import { discover, kitMentors, kitProfile, matchMentors } from "./index";
 import {
   appMentors, displayName, feedbackOpen, forgetMentors, getMeeting, handleMeeting, handleMentor, meetingLinks, optOut, readFeedback,
   recordFeedback as recordMeetingFeedback, savePrep, seekerMeetings, setOnMeetingCancelled, sharedDb, warmMentors, withTimeout,
-  get as poolGet, getSecret, readToken,
+  get as poolGet, getSecret, readToken, setOnMentorConfirmed, setOnRequestAccepted,
 } from "../../pool/src/index";
 import { whenText } from "./mailText";
 import { applyEdit, buildDraft, cleanIntroMessage, draftSigParts, validateIntroRequest, type Draft, type DraftDeps } from "./draft";
@@ -80,6 +83,8 @@ import { inDemo, recording, replayStats } from "./replay";
 import { callToken, checkDraft, contactOf, demoAccount, issueSession, mentorToken, readCallToken, readMentorToken, readSession, sameContact, signDraft, verifyGoogleToken } from "./auth";
 import { approveSchedule, introDryRun, reportNoShow, requestIntro, seekerUpdatesView } from "./outreach";
 import { onMeetingCancelled, reminderGate, runReminders } from "./reminders";
+import { checkEndpoint, checkSubscription, publicKeyFor, subscribe } from "./push";
+import { onCancelledPush, onMentorConfirmedPush, onRequestAccepted, runPushPass } from "./pushEvents";
 import { groundedReasons, introText } from "./intro";
 import {
   JourneyError, MAX_TRANSCRIPT, callHappened, checkJoinAnswer, joinAnswerOf, markNotificationsRead, notificationsView, saveNotificationsRead, recordJoinAnswer, demoAccept, demoSchedule, addPost, answerRequest, communityFeed, feedbackScriptTurn, joinCommunity, markMet, markSwapped, mentorSlots,
@@ -92,7 +97,7 @@ import {
   MAX_ANSWERS, wrapUp, askForMissing, asidesText, missingFields, mergeProfile, rawStatus, settleAskedTwice, recordAside, recordRequest, recordTurn, scriptTurn, toSeeker, validId,
   type Intake, type IntroRequest, type SeekerFile, type Turn,
 } from "./interview";
-import { communityMembers, countReplays, getSeeker, putSeeker, storeKind } from "./store";
+import { communityMembers, countReplays, deletePushSub, getSeeker, putSeeker, storeKind } from "./store";
 import { years } from "./text";
 import { jobFit } from "./workstyle";
 import { checkTestKey, isStage, isTestSeeker, newTestSeekerId, reachesPool, sampleMatch, seedFile, testKey, testMeetings } from "./testmode";
@@ -105,7 +110,7 @@ if (fs.existsSync(envFile)) process.loadEnvFile(envFile);
 const communityDir = path.resolve(here, "../../community");
 // Javi's React community demo, one self-contained file built by `npm run build` in community/.
 const communityReact = path.resolve(communityDir, "dist/index.html");
-const MIME: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".jpg": "image/jpeg", ".png": "image/png" };
+const MIME: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".jpg": "image/jpeg", ".png": "image/png", ".webmanifest": "application/manifest+json; charset=utf-8" };
 
 // The seeker web (React, web-app/): `npm run web:build` writes web-app/dist. Files from there; any other
 // path without a file gets index.html, so the app's own paths (/caminos, /charla/<id>…) survive a reload.
@@ -192,7 +197,7 @@ const MENTOR_TOKEN_COMMUNITY_ROUTES = new Set([
   "/api/community/match",
 ]);
 const SEEKER_ROUTES = [
-  "/api/english", "/api/seeker", "/api/turn", "/api/voice/start", "/api/voice/turns", "/api/draft", "/api/request", "/api/updates", "/api/schedule", "/api/no-show", "/api/notifications/read", "/api/demo/accept", "/api/demo/mentor-room", ...JOURNEY_ROUTES,
+  "/api/english", "/api/seeker", "/api/turn", "/api/voice/start", "/api/voice/turns", "/api/draft", "/api/request", "/api/updates", "/api/schedule", "/api/no-show", "/api/notifications/read", "/api/push/subscribe", "/api/push/unsubscribe", "/api/demo/accept", "/api/demo/mentor-room", ...JOURNEY_ROUTES,
   "/api/community/journal", "/api/community/chat", "/api/community/sync", "/api/community/recommend", "/api/community/bootstrap", "/api/community/stage", "/api/community/mentor-interview", "/api/community/use-session", "/api/community/skill",
   ...MEETING_ROUTES,
 ];
@@ -264,6 +269,14 @@ function check(b: any, path: string) {
   if (path === "/api/no-show") {
     if (typeof b.requestId !== "string" || !b.requestId || b.requestId.length > 191) throw new BadRequest("requestId is required");
     if (typeof b.joined !== "boolean") throw new BadRequest("joined must be true or false");
+    return;
+  }
+  if (path === "/api/push/subscribe") {
+    b.subscription = checkSubscription(b.subscription);
+    return;
+  }
+  if (path === "/api/push/unsubscribe") {
+    checkEndpoint(b.endpoint);
     return;
   }
   if (path === "/api/notifications/read") {
@@ -424,9 +437,11 @@ async function poolRequest({ seekerId, mentorId, subject, intro, why, ask, seeke
   ({ subject, why, ask } = applyEdit({ subject, why, ask }, edit));
   // The person's own introduction, when they wrote or edited one: it takes the place of our paragraph about them,
   // in their words and marked as theirs. Checked here (cleanIntroMessage): the signature only covers what we wrote.
+  let own: string | undefined;
   if (message !== undefined) {
     const mine = cleanIntroMessage(message);
     if (!mine.ok) throw new BadRequest(mine.reason);
+    own = mine.text; // the email shows it as their own quote (mailText introEmail)
     why = `${seeker?.firstName ? `${seeker.firstName} introduces themself` : "In their own words"}: “${mine.text}”`;
   }
   const f = await getSeeker(seekerId);
@@ -455,7 +470,7 @@ async function poolRequest({ seekerId, mentorId, subject, intro, why, ask, seeke
   // Nothing to record in the pool (no database, or a kit mentor): a dry run, so the demo never dead-ends on the fallback.
   // A demo account is a rehearsal: its request never reaches the pool or an inbox, so it uses up no real mentor (demo mode).
   if (reachesPool(seekerId) && !introDryRun({ mentorId, hasDatabase: !!process.env.DATABASE_URL, kitIds })) {
-    const r = await requestIntro(await sharedDb(), { seekerId, mentorId, subject, intro, why, ask, seeker, cited });
+    const r = await requestIntro(await sharedDb(), { seekerId, mentorId, subject, intro, why, ask, seeker, cited, ...(own ? { own } : {}) });
     if (!r.ok) return r;
     poolRequestId = r.requestId;
   }
@@ -601,6 +616,12 @@ function replacePeerToken<T>(value: T, peerFirst: string): T {
   }
   return value;
 }
+
+// Sign-ins started in the installed app and finished in the browser (POST /api/auth/google/redirect, GET /api/auth/handoff),
+// keyed by the app's g_csrf_token (Google's random value): kept 10 minutes in memory, given out once.
+const HANDOFF_ID = /^[A-Za-z0-9_.-]{12,128}$/;
+const HANDOFF_MS = 10 * 60_000;
+const handoffs = new Map<string, { token: string; account: unknown; at: number }>();
 
 const routes: Record<string, (b: any) => Promise<unknown>> = {
   // Sign-in: Google (the ID token is checked with Google) or demo. Both return a session token.
@@ -888,6 +909,13 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
       if (save) await putSeeker(recordJoinAnswer(await getSeeker(seekerId), requestId, joined)); // re-read: the poll may have saved meanwhile
     }
     return { ok: true, ...outcome, ...journeyView(await synced(await getSeeker(seekerId))) };
+  },
+
+  // Web Push (push.ts): the seeker's phone or desktop gets the in-app notifications even when the app is closed.
+  "/api/push/subscribe": async ({ seekerId, subscription }) => subscribe(seekerId, subscription),
+  "/api/push/unsubscribe": async ({ seekerId, endpoint }) => {
+    if (process.env.DATABASE_URL) await deletePushSub(endpoint, seekerId);
+    return { ok: true };
   },
 
   "/api/notifications/read": async ({ seekerId, ids, all }) => {
@@ -1709,7 +1737,14 @@ const REMINDER_PASS_TIMEOUT_MS = 5 * 60_000; // a hung pass must release the run
 function startReminders(): void {
   setOnMeetingCancelled(async (c) => {
     await onMeetingCancelled(c, { db: await sharedDb() });
+    // The seeker's phone, when the mentor cancelled (push.ts: off without VAPID keys). Fired, not awaited: the mentor's page never waits for a push.
+    void sharedDb()
+      .then((db) => onCancelledPush(c, { db }))
+      .catch((err) => console.error(`[push] cancel_callback ${codeOf(err)}`));
   });
+  // The other seeker-side news of a mentor's page (pool/src/web.ts): "<Name> accepted. Pick a time." and "<Name> confirmed for <time>".
+  setOnRequestAccepted(async (a) => onRequestAccepted(a, { db: await sharedDb() }));
+  setOnMentorConfirmed(async (c) => onMentorConfirmedPush(c, { db: await sharedDb() }));
   const gate = reminderGate();
   if (!gate.run) {
     console.log(`[reminders] ${gate.reason}`);
@@ -1721,6 +1756,7 @@ function startReminders(): void {
     running = true;
     try {
       await withTimeout(runReminders(await sharedDb()), REMINDER_PASS_TIMEOUT_MS);
+      await withTimeout(runPushPass(await sharedDb()), REMINDER_PASS_TIMEOUT_MS); // "Coming up" and "Did <Name> join?" on the seeker's phone
     } catch (err) {
       console.warn(`[reminders] pass failed: ${codeOf(err)}`);
     } finally {
@@ -1770,7 +1806,12 @@ http
         const file = path.resolve(communityDir, rel);
         const type = MIME[path.extname(file)];
         if (!file.startsWith(communityDir + path.sep) || !type || !fs.statSync(file, { throwIfNoEntry: false })?.isFile()) return send(res, 404, { error: "not found" });
-        res.writeHead(200, { "content-type": type });
+        // The service worker must always be fresh (a stale one keeps a stale push handler); its scope is its own folder.
+        // The page and its scripts and styles are always checked again (no-cache): the installed app keeps no stale code
+        // after a deploy. Images may be cached for an hour.
+        const fresh = /\.(html|js|css|webmanifest)$/.test(rel) ? { "cache-control": "no-cache" } : { "cache-control": "public, max-age=3600" };
+        const extra: Record<string, string> = rel === "sw.js" ? { "cache-control": "no-cache", "service-worker-allowed": "/comunidad/" } : fresh;
+        res.writeHead(200, { "content-type": type, ...extra });
         return res.end(fs.readFileSync(file));
       }
       if (req.method === "GET" && req.url === "/vendor/elevenlabs-client.js") {
@@ -1789,7 +1830,50 @@ http
       if (req.method === "GET" && (req.url === "/mentor" || req.url!.startsWith("/mentor?"))) {
         return send(res, 200, fs.readFileSync(path.resolve(here, "../web/mentor.html"), "utf8"), "text/html; charset=utf-8");
       }
+      // Google's redirect sign-in, used on Android phones (the popup cannot return to the page there: a blank
+      // accounts.google.com/gsi/transform tab). Google POSTs the ID token here as a form; the answer stores the session where
+      // the page keeps it (localStorage caminos.auth) and opens the app. This URL must be an authorised redirect URI of the
+      // OAuth client. g_csrf_token is Google's double-submit check: when the cookie came back it must match the form.
+      if (req.method === "POST" && req.url === "/api/auth/google/redirect") {
+        let raw = "";
+        for await (const chunk of req) {
+          raw += chunk;
+          if (raw.length > 20_000) throw new BadRequest("body too large");
+        }
+        const form = new URLSearchParams(raw);
+        const csrf = form.get("g_csrf_token") ?? "";
+        const cookie = /(?:^|;\s*)g_csrf_token=([^;]+)/.exec(req.headers.cookie || "")?.[1];
+        const out = (await routes["/api/auth/google"]({ credential: form.get("credential") ?? "" })) as { token: string; account: unknown };
+        // Same browser storage as the page that started the sign-in (Google's double-submit cookie came back and matches):
+        // keep the session there and open the app.
+        if (cookie && cookie === csrf) {
+          const stored = JSON.stringify(JSON.stringify({ token: out.token, account: out.account })).replace(/</g, "\\u003c");
+          return send(res, 200, `<!doctype html><meta charset="utf-8"><title>Routes</title><script>try{localStorage.setItem("caminos.auth",${stored})}catch(e){}location.replace("/comunidad/")</script>`, "text/html; charset=utf-8");
+        }
+        // Started in the installed app, finished in the browser, which keeps its own storage: nothing is stored here (that
+        // would sign this browser in on a token it did not ask for). The app collects the session with its own
+        // g_csrf_token value, which only it and Google know (GET /api/auth/handoff).
+        if (!HANDOFF_ID.test(csrf)) throw new BadRequest("sign-in check failed, try again");
+        for (const [k, h] of handoffs) if (Date.now() - h.at > HANDOFF_MS) handoffs.delete(k);
+        handoffs.set(csrf, { token: out.token, account: out.account, at: Date.now() });
+        return send(res, 200, `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Routes</title>
+<body style="margin:0;font:16px/1.5 -apple-system,'Segoe UI',Roboto,sans-serif;color:#123737;background:#f3fbf7;display:flex;min-height:100vh;align-items:center;justify-content:center;text-align:center;padding:24px;box-sizing:border-box">
+<div><h1 style="font:normal 28px/1.2 Georgia,serif;margin:0 0 12px">You're signed in</h1><p style="margin:0">Close this page and go back to the Routes app: it signs you in by itself.</p></div></body></html>`, "text/html; charset=utf-8");
+      }
+      // The installed app collects a sign-in that finished in the browser, once, with its one-time code (see above).
+      if (req.method === "GET" && req.url!.startsWith("/api/auth/handoff?")) {
+        const n = new URL(req.url!, "http://local").searchParams.get("n") ?? "";
+        const h = HANDOFF_ID.test(n) ? handoffs.get(n) : undefined;
+        if (!h || Date.now() - h.at > HANDOFF_MS) return send(res, 200, { ready: false });
+        handoffs.delete(n);
+        return send(res, 200, { ready: true, token: h.token, account: h.account });
+      }
       if (req.method === "GET" && req.url === "/api/config") return send(res, 200, { googleClientId, demo: demoAllowed() });
+      if (req.method === "GET" && req.url === "/api/push/key") {
+        const seekerId = readSession(req.headers.authorization?.replace(/^Bearer /, ""));
+        if (!seekerId) throw new Unauthorized("sign in first");
+        return send(res, 200, { key: publicKeyFor(seekerId) });
+      }
       if (req.method === "GET" && !/^\/(api|mentor)(\/|\?|$)/.test(req.url!) && serveApp(req.url!, res)) return;
       const route = req.method === "POST" && routes[req.url ?? ""];
       if (!route) return send(res, 404, { error: "not found" });

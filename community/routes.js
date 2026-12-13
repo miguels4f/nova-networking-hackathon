@@ -303,15 +303,19 @@ function rtIntroLeaf(x, m, i) {
 // A plain first version when the server could not write one: only what can be said safely in the first person
 // (their job, their city, where they want to go); they add the rest themselves.
 function rtIntroFallback(d) {
+  // Without Claude's version (selfIntro in caminos/src/claude.ts), the same four lines Javi chose: the shared move, where the
+  // writer starts and is based, what pulls them, and the same call to action.
   const p = rt.intake || {}
   const s = d.seeker || {}
   const role = String(p.currentRole || '').trim()
-  const who = [s.firstName && `I’m ${s.firstName}`, role && `${s.firstName ? 'I work as' : 'I’m'} ${/^[aeiou]/i.test(role) ? 'an' : 'a'} ${role.toLowerCase()}`].filter(Boolean).join(' and ')
+  const goal = rtEn(s.destination || '')
+  const why = String(p.motivation || p.likes || '').trim().replace(/[.!?]+$/, '')
   return [
-    `Hi${who ? ', ' + who : ''}${p.city ? ' in ' + p.city : ''}.`,
-    `I’d like to move towards ${rtEn(s.destination || '').toLowerCase() || 'something new'}, and you already made a move like that.`,
-    'I’d love to hear how you did it and what you would do in my place.',
-  ].join(' ')
+    'You made the move I want to make.',
+    `I'm trying to make the same move!${role || goal ? ` From ${role || 'where I am'} to ${goal || 'something new'}.` : ''}${p.city ? ` Based in ${p.city}.` : ''}`,
+    why ? `${why.charAt(0).toUpperCase() + why.slice(1)}.` : '', // their own words from the interview
+    'Would love to chat and hear your advice!',
+  ].filter(Boolean).join('\n\n')
 }
 function rtIntro(id) {
   const block = rt.log.find((x) => x.kind === 'mentors' && x.ms.some((m) => m.id === id))
@@ -553,6 +557,10 @@ async function rtLoad() {
       google.accounts.id.initialize({
         client_id: rt.config.googleClientId,
         callback: (r) => rtSignIn('/api/auth/google', { credential: r.credential }),
+        // On Android phones (a Chrome tab or the installed app) Google's popup cannot hand the sign-in back (a blank
+        // accounts.google.com/gsi/transform tab): there the page goes to Google and comes back through the server
+        // (POST /api/auth/google/redirect stores the session and reopens /comunidad/). Computers keep the popup.
+        ...(rtAndroid() ? { ux_mode: 'redirect', login_uri: location.origin + '/api/auth/google/redirect' } : {}),
       })
       paintRoutes()
     }
@@ -565,6 +573,62 @@ async function rtLoad() {
   }
   paintRoutes()
 }
+// Opened from the home-screen icon (display-mode standalone), not in a browser tab.
+const rtInstalled = () => window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone === true
+// Android phones and the iPhone app (its web view says RoutesApp): Google's popup cannot come back there, redirect instead.
+const rtAndroid = () => /android|RoutesApp/i.test(navigator.userAgent)
+// On Android the installed app shares Chrome's storage: a sign-in finished in Chrome ("Sign in in Chrome") is picked up
+// here as soon as it is stored, or when the person comes back to the app.
+function rtAdoptStoredAuth() {
+  if (rt.auth?.token) return
+  let a = null
+  try {
+    a = JSON.parse(rtStore.get('caminos.auth'))
+  } catch {}
+  if (!a?.token || !a.account) return
+  rt.auth = a
+  rt.note = ''
+  rtEnter()
+}
+window.addEventListener('storage', (e) => e.key === 'caminos.auth' && rtAdoptStoredAuth())
+document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && (rtAdoptStoredAuth(), rtHandoffPoll()))
+// A sign-in started here can finish in the browser, which keeps its own storage (the installed app on Android). The server
+// keeps it under this page's g_csrf_token (Google's random cookie, sent through Google with the sign-in); the app collects it
+// with that value. Values seen in the last hour are remembered, as Google may set a new one when the page reloads.
+const RT_CSRF_MS = 60 * 60 * 1000
+function rtCsrfValues() {
+  let seen = []
+  try {
+    seen = JSON.parse(rtStore.get('routes.csrf')) || []
+  } catch {}
+  const now = /(?:^|;\s*)g_csrf_token=([^;]+)/.exec(document.cookie)?.[1]
+  seen = seen.filter((x) => x?.v && Date.now() - x.at < RT_CSRF_MS)
+  if (now && !seen.some((x) => x.v === now)) seen = [...seen, { v: now, at: Date.now() }].slice(-5)
+  rtStore.set('routes.csrf', seen.length ? JSON.stringify(seen) : null)
+  return seen.map((x) => x.v)
+}
+let rtHandoffBusy = false
+async function rtHandoffPoll() {
+  if (rt.auth?.token || rtHandoffBusy || document.visibilityState !== 'visible') return
+  const values = rtCsrfValues()
+  if (!values.length) return
+  rtHandoffBusy = true
+  try {
+    for (const n of values) {
+      const r = await (await fetch('/api/auth/handoff?n=' + encodeURIComponent(n))).json()
+      if (r?.ready && r.token && r.account && !rt.auth?.token) {
+        rt.auth = { token: r.token, account: r.account }
+        rtStore.set('caminos.auth', JSON.stringify(rt.auth))
+        rtStore.set('routes.csrf', null)
+        rt.note = ''
+        rtEnter()
+        break
+      }
+    }
+  } catch {}
+  rtHandoffBusy = false
+}
+setInterval(rtHandoffPoll, 3000)
 async function rtSignIn(url, data) {
   try {
     const r = await rtPost(url, data)

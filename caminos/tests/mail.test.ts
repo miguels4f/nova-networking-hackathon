@@ -189,3 +189,20 @@ describe("sendMail through ZeptoMail", () => {
     expect(f).not.toHaveBeenCalled();
   });
 });
+
+describe("sendMail with EMAIL_REDIRECT (demo)", () => {
+  it("sends only to the redirect address, marks the subject and drops the reply-to", async () => {
+    const { f, deps } = setup({ ...env(), EMAIL_REDIRECT: " Team@Example.com ", EMAIL_ALLOWLIST: "team@example.com" });
+    const out = await sendMail({ ...base, to: ["ana@example.com", "real.person@example.org"], replyTo: "seeker@example.com" }, deps);
+    expect(out).toEqual({ sent: 1, dryRun: 0 });
+    const body = JSON.parse((f.mock.calls[0] as unknown as [string, RequestInit])[1].body as string);
+    expect(body.to).toEqual(["team@example.com"]);
+    expect(body.subject).toBe("[Demo] Hello");
+    expect(body.replyTo).toBeUndefined();
+  });
+  it("is still a dry run when the redirect address is not on the allowlist", async () => {
+    const { f, deps } = setup({ ...env(), EMAIL_REDIRECT: "team@example.com", EMAIL_ALLOWLIST: "ana@example.com" });
+    expect(await sendMail(base, deps)).toEqual({ sent: 0, dryRun: 1 });
+    expect(f).not.toHaveBeenCalled();
+  });
+});

@@ -1,8 +1,8 @@
 // The two emails the agent sends (docs/IDEA.md, step 4 and "Reglas"): pure functions, English copy, no I/O.
 // Every email says it comes from an AI agent; the mentor's says how to stop receiving messages. Data and draft text are
 // escaped in the html; the plain-text part is the same content in the same order without markup.
-// The html follows the app's look (the redesigned entry screen: light page, Routes logo, serif headlines, a white rounded card,
-// blue pill buttons) with email-safe markup only: one centred table of at most 560px (inside an MSO-only fixed 560px table, so
+// The html follows the app's look (the green design system of community/style.css: light mint page, the green Routes logo,
+// serif headlines in ink, a white rounded card, teal pill buttons) with email-safe markup only: one centred table of at most 560px (inside an MSO-only fixed 560px table, so
 // Outlook on Windows, which ignores max-width, does not stretch it), inline styles, a light colour scheme, no external CSS,
 // fonts or scripts, and no CSS background images. Remote images: the seeker's Google picture and the Routes logo (a PNG on
 // PUBLIC_URL, only when that is a public https URL; otherwise the text wordmark).
@@ -27,8 +27,13 @@ export function whenText(iso: string): string {
   return `${p("weekday")} ${p("day")} ${p("month")}, ${p("hour")}:${p("minute")}`;
 }
 
-// The app's palette and type (the Routes look). Georgia stands in for 'New York' where it is missing.
-const C = { gold: "#ffb81c", ink: "#192a6b", blue: "#003594", grey: "#53565a", line: "#e6eaf1", tint: "#edf3ff", cardBg: "#f3f7ff", cardLine: "#d5e1fc", page: "#edf1f8", deckLine: "#d5deef" };
+// The app's palette and type (community/style.css :root, the green design system). Georgia stands in for 'New York' where it
+// is missing. Mail clients ignore CSS variables, so the tokens are copied here: mint = --gold, teal = --blue, cta = the solid end
+// of --cta (Outlook drops gradients, so the solid colour alone must read as the button).
+const C = {
+  mint: "#a7f3d0", emerald: "#10b981", ink: "#123737", teal: "#005e52", cta: "#066756", ctaFrom: "#0c8971", grey: "#475e5b",
+  line: "#d3e2da", tint: "#e0f0e9", cardBg: "#f1f9f5", page: "#eef6f2",
+};
 const SERIF = "'New York',Georgia,'Times New Roman',serif";
 const SANS = "-apple-system,BlinkMacSystemFont,'Segoe UI','Helvetica Neue',Arial,sans-serif";
 
@@ -36,18 +41,29 @@ const SANS = "-apple-system,BlinkMacSystemFont,'Segoe UI','Helvetica Neue',Arial
 const paragraphs = (s: string) =>
   s.split(/\n{2,}/).map((b) => b.trim()).filter(Boolean).map((b) => `<p style="margin:0 0 12px">${esc(b).replace(/\n/g, "<br>")}</p>`).join("\n");
 
-const pill = (url: string, label: string, primary: boolean) =>
-  `<a href="${esc(url)}" style="display:inline-block;margin:0 8px 8px 0;padding:12px 22px;border-radius:25px;text-decoration:none;font-weight:600;font-size:15px;` +
-  (primary ? `background:${C.blue};border:2px solid ${C.blue};color:#ffffff` : `background:#ffffff;border:2px solid ${C.blue};color:${C.blue}`) + `">${esc(label)}</a>`;
+/**
+ * A pill button: the link inside a one-cell table whose bgcolor carries the colour where a client drops the link's styles
+ * (Outlook). Primary: solid teal with the app's CTA gradient on top for clients that draw it. Secondary: teal outline.
+ */
+const pill = (url: string, label: string, primary: boolean) => {
+  const bg = primary ? C.cta : "#ffffff";
+  const a = `<a href="${esc(url)}" style="display:inline-block;padding:12px 22px;border-radius:25px;text-decoration:none;font-weight:600;font-size:15px;` +
+    (primary
+      ? `background:${C.cta};background-image:linear-gradient(135deg,${C.ctaFrom} 0%,${C.cta} 100%);box-shadow:0 8px 20px rgba(6,103,86,0.22);border:2px solid ${C.cta};color:#ffffff`
+      : `background:#ffffff;border:2px solid ${C.teal};color:${C.teal}`) + `">${esc(label)}</a>`;
+  return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="display:inline-table;margin:0 8px 8px 0;vertical-align:top"><tr>` +
+    `<td bgcolor="${bg}" style="border-radius:25px;background:${bg}">${a}</td></tr></table>`;
+};
 
 const wordmark =
   `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>` +
-  `<td width="30" height="30" align="center" valign="middle" style="width:30px;height:30px;border-radius:15px;background:${C.gold};color:${C.ink};font:normal 18px/30px ${SERIF}">R</td>` +
-  `<td style="padding-left:10px;font:normal 24px/1 ${SERIF};letter-spacing:-0.5px;color:${C.ink}">Routes</td></tr></table>`;
+  `<td width="30" height="30" align="center" valign="middle" style="width:30px;height:30px;border-radius:15px;background:${C.mint};color:${C.ink};font:normal 18px/30px ${SERIF}">R</td>` +
+  `<td style="padding-left:10px;font:normal 24px/1 ${SERIF};letter-spacing:-0.5px;color:${C.teal}">Routes</td></tr></table>`;
 
 /**
- * The absolute url of the Routes logo for mail (/comunidad/assets/routes-mail.png: the app's routes.png cropped to the artwork,
- * 166x88, 12 KB, shown at 83x44; a PNG because Gmail does not render SVG),
+ * The absolute url of the Routes logo for mail (/comunidad/assets/routes-mail-green.png: the app's green routes-green.png cropped
+ * to the artwork, 166x88, 4 KB, shown at 83x44; a PNG because Gmail does not render SVG; a new name rather than a new
+ * routes-mail.png, because mails already sent point at that one and mail proxies cache by URL),
  * built from PUBLIC_URL without doubling slashes. null unless PUBLIC_URL is a public https URL: a laptop (http, localhost,
  * a private address) must never send an image that cannot load, so the mail falls back to the text wordmark.
  */
@@ -56,7 +72,7 @@ export function logoUrl(publicUrl: string | undefined = process.env.PUBLIC_URL):
   try { u = new URL((publicUrl ?? "").trim()); } catch { return null; }
   const host = u.hostname.toLowerCase();
   if (u.protocol !== "https:" || !host.includes(".") || host.endsWith(".local") || host.endsWith(".localhost") || /^(10|127)\.|^192\.168\.|^169\.254\.|^172\.(1[6-9]|2\d|3[01])\./.test(host)) return null;
-  return `${u.origin}${u.pathname.replace(/\/+$/, "")}/comunidad/assets/routes-mail.png`;
+  return `${u.origin}${u.pathname.replace(/\/+$/, "")}/comunidad/assets/routes-mail-green.png`;
 }
 
 /**
@@ -66,18 +82,18 @@ export function logoUrl(publicUrl: string | undefined = process.env.PUBLIC_URL):
 function header(): string {
   const logo = logoUrl();
   if (!logo) return wordmark;
-  return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="background:#ffffff;border:1px solid ${C.deckLine};border-radius:30px"><tr>` +
-    `<td style="padding:5px 4px 5px 8px">` +
+  return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="background:#ffffff;border:1px solid ${C.line};border-radius:30px"><tr>` +
+    `<td style="padding:5px 2px 5px 14px">` +
     `<img src="${esc(logo)}" alt="Routes" width="83" height="44" style="display:block;width:83px;height:44px;border:0"></td>` +
-    `<td style="padding:0 18px 0 8px;font:600 15px/1 ${SANS};color:${C.ink};white-space:nowrap">Routes</td></tr></table>`;
+    `<td style="padding:0 18px 0 8px;font:700 16px/1 ${SANS};letter-spacing:-0.3px;color:${C.teal};white-space:nowrap">Routes</td></tr></table>`;
 }
 
 /** One row of the card. */
 const row = (inner: string, pad = "0 26px 14px") => `<tr><td style="padding:${pad}">${inner}</td></tr>`;
 
-/** The greeting as the card's serif heading, under a short gold marker (the app's gold underline on the title). */
+/** The greeting as the card's serif heading, under a short mint marker (the app's mint highlight on the title). */
 const greetingHtml = (greeting: string) =>
-  `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td width="44" height="4" bgcolor="${C.gold}" style="width:44px;height:4px;line-height:4px;font-size:0;border-radius:2px;background:${C.gold}">&nbsp;</td></tr></table>` +
+  `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td width="44" height="5" bgcolor="${C.mint}" style="width:44px;height:5px;line-height:5px;font-size:0;border-radius:3px;background:${C.mint}">&nbsp;</td></tr></table>` +
   `<p style="margin:12px 0 6px;font:normal 26px/1.15 ${SERIF};letter-spacing:-0.5px;color:${C.ink}">${esc(greeting)}</p>`;
 
 /**
@@ -88,12 +104,12 @@ const greetingHtml = (greeting: string) =>
 function frame(title: string, rows: string[], footerLines: string[]): string {
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><meta name="supported-color-schemes" content="light"><title>${esc(title)}</title></head>
-<body style="margin:0;padding:20px 12px;background:${C.page}">
+<body bgcolor="${C.page}" style="margin:0;padding:20px 12px;background:${C.page}">
 <!--[if mso]><table role="presentation" align="center" width="560" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
 <table role="presentation" align="center" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:560px;margin:0 auto;font:15px/1.55 ${SANS};color:${C.ink}">
 <tr><td style="padding:6px 0 16px">${header()}</td></tr>
 <tr><td style="padding:0">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="width:100%;background:#ffffff;border:1px solid ${C.deckLine};border-radius:24px;box-shadow:0 10px 24px rgba(23,41,89,0.08)">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="width:100%;background:#ffffff;border:1px solid ${C.line};border-radius:24px;box-shadow:0 10px 26px rgba(6,103,86,0.10)">
 <tr><td style="padding:0;font-size:0;line-height:12px;height:12px">&nbsp;</td></tr>
 ${rows.join("\n")}
 <tr><td style="padding:0;font-size:0;line-height:10px;height:10px">&nbsp;</td></tr>
@@ -113,18 +129,18 @@ function avatar(card: IntroCard): string {
   const name = card.firstName || "";
   if (pic) return `<img src="${esc(pic)}" width="64" height="64" alt="${esc(name || "Profile picture")}" style="display:block;width:64px;height:64px;border-radius:32px;border:0;object-fit:cover;background:${C.tint}">`;
   const initial = Array.from(name)[0]?.toUpperCase() ?? "?";
-  return `<div style="width:64px;height:64px;border-radius:32px;background:${C.gold};color:${C.ink};text-align:center;font:normal 28px/64px ${SERIF}">${esc(initial)}</div>`;
+  return `<div style="width:64px;height:64px;border-radius:32px;background:${C.mint};color:${C.ink};text-align:center;font:normal 28px/64px ${SERIF}">${esc(initial)}</div>`;
 }
 
 /** Who is asking: photo, first name, role and city, studies, where they want to get to. */
 function cardHtml(card: IntroCard): string {
   const small = (t: string) => `<div style="font-size:14px;line-height:1.4;color:${C.grey}">${esc(t)}</div>`;
-  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;background:${C.cardBg};border:1px solid ${C.cardLine};border-radius:18px"><tr>` +
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${C.cardBg}" style="width:100%;background:${C.cardBg};border:1px solid ${C.line};border-radius:18px"><tr>` +
     `<td width="64" valign="top" style="width:64px;padding:16px 0 16px 16px">${avatar(card)}</td>` +
     `<td valign="top" style="padding:16px">` +
     `<div style="font:normal 22px/1.15 ${SERIF};letter-spacing:-0.4px;color:${C.ink};margin:0 0 4px">${esc(card.firstName || "Someone")}</div>` +
     (card.line ? small(card.line) : "") + (card.studies ? small(card.studies) : "") +
-    `<div style="font-size:14px;line-height:1.4;font-weight:600;color:${C.ink};margin-top:6px">Wants to move into ${esc(card.destination)}</div>` +
+    `<div style="font-size:14px;line-height:1.4;font-weight:600;color:${C.teal};margin-top:6px">Wants to move into ${esc(card.destination)}</div>` +
     `</td></tr></table>`;
 }
 
@@ -136,6 +152,7 @@ export type IntroInput = {
   subject: string;
   intro: string; // "I'm Routes, ... <Name> would like to talk to you."
   why: string; // why you: the mentor's path against the seeker's
+  own?: string | null; // the seeker's own introduction (cleanIntroMessage): shown in their words, as a quote, in place of why
   ask: string; // the 30 minutes and the way out
   seeker: IntroCard;
   cited: { text: string }[]; // at most 3 are shown
@@ -152,12 +169,17 @@ export function introEmail(x: IntroInput): Rendered {
   const cited = x.cited.slice(0, 3).map((c) => c.text);
   const commonTitle = "What you have in common";
   const onboardingText = x.onboardingUrl ? `This is the first time we write to you. If you like, review your mentor profile (two minutes): ${x.onboardingUrl}` : "";
+  const own = x.own?.trim() || "";
+  const ownLabel = x.seeker.firstName ? `In ${x.seeker.firstName}'s own words` : "In their own words";
+  const ownHtml =
+    `<p style="margin:0 0 6px;font:600 12px/1.4 ${SANS};letter-spacing:0.5px;text-transform:uppercase;color:${C.grey}">${esc(ownLabel)}</p>` +
+    `<div style="border-left:3px solid ${C.emerald};background:${C.tint};border-radius:0 12px 12px 0;padding:12px 16px 2px">${paragraphs(own)}</div>`;
 
   const text = [
     "Routes",
     `${greeting}\n${x.intro.trim()}`,
     cardText(x.seeker),
-    x.why.trim(),
+    own ? `${ownLabel}:\n${own}` : x.why.trim(),
     cited.length ? `${commonTitle}\n${cited.map((c) => `- ${c}`).join("\n")}` : "",
     x.ask.trim(),
     `Yes, I accept: ${x.acceptUrl}\nNo, thanks: ${x.declineUrl}`,
@@ -167,7 +189,7 @@ export function introEmail(x: IntroInput): Rendered {
   const html = frame(x.subject, [
     row(`${greetingHtml(greeting)}<p style="margin:0">${esc(x.intro.trim())}</p>`),
     row(cardHtml(x.seeker)),
-    row(paragraphs(x.why), "0 26px 2px"),
+    own ? row(ownHtml, "0 26px 14px") : row(paragraphs(x.why), "0 26px 2px"),
     cited.length
       ? row(`<p style="margin:0 0 4px;font:normal 20px/1.3 ${SERIF};letter-spacing:-0.3px;color:${C.ink}">${commonTitle}</p><ul style="margin:0;padding-left:20px">${cited.map((c) => `<li style="margin:0 0 3px">${esc(c)}</li>`).join("")}</ul>`)
       : "",

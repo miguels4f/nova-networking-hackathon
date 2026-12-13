@@ -1,3 +1,4 @@
+import type { AskDay } from "./booking";
 import { AUDIENCES, CALLS_PER_MONTH, HELP_TYPES, helpLabel } from "./types";
 
 /** How long a seeker-mentor chat lasts (caminos/src/intro.ts CALL_MINUTES says the same in the emails). */
@@ -22,49 +23,66 @@ export type Ctx = {
   flash?: { kind: "ok" | "error"; text: string };
 };
 
-/** The Routes mark (main 720ada2): small gold ring (where you are), dotted route, larger ring (where you want to be). */
-const LOGO = `<svg width="32" height="32" viewBox="0 0 32 32" fill="none" stroke-linecap="round" aria-hidden="true"><circle cx="7.5" cy="24.5" r="4.4" stroke="var(--brand)" stroke-width="3.2"/><path d="M11.6 22.2C16 20.6 12.4 15 18.2 13.4" stroke="currentColor" stroke-width="2.3" stroke-dasharray="0.01 3.1"/><circle cx="23.5" cy="9.5" r="6.6" stroke="currentColor" stroke-width="3.2"/></svg>`;
+/**
+ * The Routes mark, drawn after Javi's green logo (community/assets/routes-green.png): a dark dot and the dark path
+ * that leads to a grey bar (where you are, among the grey roads you did not take), and the green roads that open
+ * after it. Inline SVG with fixed colours, so the page CSP needs no img-src.
+ */
+const LOGO = `<svg class="mark" width="44" height="23" viewBox="-1 -1 109 57" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">\
+<g stroke="#93a2ae" stroke-width="2.9"><path d="M54.9 1.5V54"/><path d="M13 26.3C18 24 20 21 22 19C26 15.5 29 15.8 32 15.5C36 15 38 12 40.5 10C43 8 46.5 7.5 53.6 7.5"/>\
+<path d="M22 27.2C27 27 30 25 33 23C37 20 41 19 53.6 19"/><path d="M13 31.5C18 33.5 20 36 22 39C25 43 28 44 32 44C36 44 38 45.5 41 48C44 50.5 47 51 53.6 51"/><path d="M38.5 36.4C42 38.5 44 40.8 53.6 40.8"/></g>\
+<circle cx="4.6" cy="29" r="3.6" fill="#11574c"/><path d="M8.6 29C14 29 17 28.6 21 30.6C26 33 30 36 36 33C40 30.5 43 28.2 53.6 28.2" stroke="#11574c" stroke-width="3.1"/>\
+<g stroke="#20a07c" stroke-width="3.1"><path d="M56 28.2C63 28.2 66 23 69 18C73 12 75 12.5 79 11C83 10 85 8 88 5C92 1.5 97 1.1 105 1.1"/><path d="M64 28.2L76 28C82 28 84 25 87 22C91 18 94 16 105 16"/>\
+<path d="M76 28.4C82 30 84 33 87 36C90 38.5 93 38.7 105 38.7"/><path d="M56 28.6C63 28.6 67 32 70 38C73 44 76 45 79 46C83 47 86 49 89 51C93 53 97 52.8 105 52.8"/></g></svg>`;
 
-// Style A "Limpio" (decision 670): the same tokens as caminos/web-app/src/styles.css; white page, thin lines
-// instead of boxes, serif titles, one blue accent, spacing 4-32. The opt-out is a quiet grey button (red is
-// only for risk) and stays visible.
+// Luminous Editorial Green (Javi's design system, community/style.css :root): ink #123737, the brand teal #005e52
+// as the accent, mint #a7f3d0 as the highlight, green-grey lines, serif titles, a light aurora behind a frosted
+// page, primary buttons in the CTA gradient and secondary ones as soft mint pills. Thin lines instead of boxes,
+// spacing 4-32. The opt-out is a quiet grey button (red is only for risk) and stays visible.
 const CSS = `
-:root{color-scheme:light;--bg:#fff;--surface:#fff;--surface-2:#f3f4f7;--ink:#141b2d;--muted:#5a6273;--line:#e8eaef;--line-strong:#cdd2db;
---accent:#003594;--on-accent:#fff;--accent-ink:#003594;--accent-soft:#eef3fc;--brand:#ffb81c;--on-brand:#141b2d;
---ok-bg:#e6f4ea;--ok-ink:#1e6b34;--risk-bg:#fdecea;--risk-ink:#a4123f;--on-risk:#fff;--call-bg:#000;
---font-body:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;--font-head:Georgia,"New York","Times New Roman",serif;
+:root{color-scheme:light;accent-color:#005e52;--bg:#f6fcf9;--surface:#fff;--surface-2:#eef5f1;--glass:rgb(255 255 255 / .88);--ink:#123737;--muted:#475e5b;--line:#d3e2da;--line-strong:#b9cfc5;
+--accent:#005e52;--on-accent:#fff;--accent-ink:#005e52;--accent-soft:#e0f0e9;--brand:#a7f3d0;--on-brand:#123737;--emerald:#10b981;
+--cta:linear-gradient(135deg,#0c8971 0%,#066756 100%);--cta-shadow:0 10px 26px rgb(6 103 86 / .24);
+--ok-bg:#dcf5ea;--ok-ink:#0b5e4f;--risk-bg:#fbeceb;--risk-ink:#a33734;--on-risk:#fff;--call-bg:#000;
+--aurora:radial-gradient(115% 65% at 14% 5%,rgb(167 243 208 / .3) 0%,transparent 58%),radial-gradient(95% 60% at 92% 22%,rgb(153 246 228 / .24) 0%,transparent 55%),radial-gradient(110% 70% at 50% 96%,rgb(254 243 199 / .3) 0%,rgb(209 250 229 / .18) 46%,transparent 76%),linear-gradient(180deg,#f8fffc 0%,#f0faf6 55%,#f7fcfa 100%);
+--font-body:-apple-system,BlinkMacSystemFont,"Helvetica Neue","Segoe UI",Roboto,Arial,sans-serif;--font-head:"New York",Georgia,"Times New Roman",serif;
 --fs-xs:12px;--fs-s:14px;--fs-m:16px;--fs-l:20px;--fs-xl:28px;--s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:24px;--s6:32px;
---r-btn:10px;--tap:44px;--focus:0 0 0 3px #00359455}
+--r-btn:13px;--r-pill:999px;--tap:44px;--focus:0 0 0 3px rgb(16 185 129 / .4)}
 *{box-sizing:border-box}
-body{margin:0;font:var(--fs-m)/1.5 var(--font-body);color:var(--ink);background:var(--bg)}
+body{margin:0;min-height:100vh;font:var(--fs-m)/1.5 var(--font-body);color:var(--ink);background:var(--aurora) fixed,var(--bg)}
 main{max-width:40rem;margin:0 auto;padding:var(--s5) var(--s4) var(--s6)}
+@media (min-width:44rem){main{margin:var(--s6) auto;padding:var(--s6) var(--s6) var(--s5);background:var(--glass);border:1px solid rgb(255 255 255 / .7);border-radius:28px;box-shadow:0 24px 60px rgb(18 55 55 / .08),0 1px 0 rgb(255 255 255 / .9) inset}}
 :focus-visible{outline:none;box-shadow:var(--focus)}
-header.brand{display:flex;align-items:center;gap:var(--s2);font:400 var(--fs-l)/1 var(--font-head);color:var(--ink);margin-bottom:var(--s5)}
-header.brand svg{display:block;flex:none;color:var(--accent)}
+header.brand{display:flex;align-items:center;gap:9px;font:700 21px/1 var(--font-body);letter-spacing:-.04em;color:var(--accent);margin-bottom:var(--s5)}
+header.brand svg{display:block;flex:none}
 h1{font:400 var(--fs-xl)/1.15 var(--font-head);letter-spacing:-.01em;margin:0 0 var(--s4)}h2{font:400 var(--fs-l)/1.2 var(--font-head);margin:var(--s5) 0 var(--s2)}
 section,fieldset{border:0;border-top:1px solid var(--line);padding:var(--s4) 0;margin:0}
 section>p:first-child,fieldset>p:first-of-type{margin-top:0}
 legend{font-weight:600;padding:var(--s4) 0 0;float:left;width:100%}legend+*{clear:both}
 label{display:block;margin:var(--s2) 0}label.inline{display:inline-block;margin-right:var(--s4)}
-input[type=text],input[type=tel],textarea{width:100%;font:inherit;min-height:var(--tap);padding:0 var(--s4);border:1px solid var(--line-strong);border-radius:var(--r-btn);background:var(--surface)}
-button,a.button{font:inherit;font-weight:600;min-height:var(--tap);padding:0 var(--s4);margin:0 var(--s2) var(--s2) 0;border-radius:var(--r-btn);border:1px solid var(--accent);background:var(--accent);color:var(--on-accent);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
-button.secondary,a.button.secondary{background:var(--surface);color:var(--accent-ink);border-color:var(--line-strong)}
-button:hover,a.button:hover{filter:brightness(1.1)}button.secondary:hover,a.button.secondary:hover{filter:none;background:var(--accent-soft)}
-button.stop{background:transparent;border:0;padding:0;min-height:var(--tap);color:var(--muted);font-weight:400;text-decoration:underline}
+input[type=text],input[type=tel],textarea{width:100%;font:inherit;color:inherit;min-height:var(--tap);padding:0 var(--s4);border:1px solid var(--line-strong);border-radius:var(--r-btn);background:var(--surface)}
+input[type=text]:focus-visible,input[type=tel]:focus-visible,textarea:focus-visible{border-color:var(--emerald)}
+button,a.button{font:inherit;font-weight:600;min-height:var(--tap);padding:0 var(--s5);margin:0 var(--s2) var(--s2) 0;border-radius:var(--r-pill);border:1px solid transparent;background:var(--cta);box-shadow:var(--cta-shadow);color:var(--on-accent);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
+button.secondary,a.button.secondary{background:var(--accent-soft);box-shadow:none;color:var(--accent-ink);border-color:transparent}
+button:hover,a.button:hover{filter:brightness(1.08)}button.secondary:hover,a.button.secondary:hover{filter:none;background:#d3eadf}
+button:focus-visible,a.button:focus-visible{box-shadow:var(--focus)}
+button.stop{background:transparent;box-shadow:none;border:0;padding:0;min-height:var(--tap);color:var(--muted);font-weight:400;text-decoration:underline}
 button.stop:hover{filter:none;color:var(--ink)}
 a{color:var(--accent-ink)}
 .flash{padding:var(--s3) var(--s4);border-radius:var(--r-btn);margin:0 0 var(--s4)}.flash.ok{background:var(--ok-bg);color:var(--ok-ink)}.flash.error{background:var(--risk-bg);color:var(--risk-ink)}
 .hint{color:var(--muted);font-size:var(--fs-s)}ul.plain{padding-left:var(--s5);margin:var(--s1) 0}
 .rate{display:flex;gap:var(--s2);margin:var(--s2) 0}.rate label{flex:1;position:relative;margin:0}
 .rate input{position:absolute;opacity:0;pointer-events:none}
-.rate span{display:flex;align-items:center;justify-content:center;min-height:var(--tap);border:1px solid var(--line-strong);border-radius:var(--r-btn);font-weight:600;cursor:pointer}
-.rate input:checked+span{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}.rate input:focus-visible+span{box-shadow:var(--focus)}
+.rate span{display:flex;align-items:center;justify-content:center;min-height:var(--tap);border:1px solid var(--line-strong);border-radius:var(--r-btn);background:var(--surface);font-weight:600;cursor:pointer}
+.rate span:hover{background:var(--accent-soft)}
+.rate input:checked+span{background:var(--cta);border-color:transparent;color:var(--on-accent);box-shadow:var(--cta-shadow)}.rate input:focus-visible+span{box-shadow:var(--focus)}
 #log p{margin:var(--s2) 0;padding:var(--s2) var(--s3);border-radius:var(--r-btn)}#log p.agent{background:var(--accent-soft)}#log p.mentor{background:var(--surface-2)}
 footer{margin-top:var(--s6);border-top:1px solid var(--line);padding-top:var(--s4);font-size:var(--fs-s);color:var(--muted)}
 [hidden]{display:none!important}
 `;
 
-function layout(ctx: Ctx, title: string, body: string, opts: { script?: boolean; footer?: boolean } = {}): string {
+/** `css` and `js`: a page's own style and script, appended with the same nonce (the CSP allows nothing else). */
+function layout(ctx: Ctx, title: string, body: string, opts: { script?: boolean; footer?: boolean; css?: string; js?: string } = {}): string {
   const footer =
     opts.footer === false
       ? ""
@@ -76,12 +94,12 @@ function layout(ctx: Ctx, title: string, body: string, opts: { script?: boolean;
 </footer>`;
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex"><title>${esc(title)}</title><style nonce="${esc(ctx.nonce)}">${CSS}</style></head>
+<meta name="robots" content="noindex"><title>${esc(title)}</title><style nonce="${esc(ctx.nonce)}">${CSS}${opts.css ?? ""}</style></head>
 <body><main><header class="brand">${LOGO}Routes</header>
 ${ctx.flash ? `<div class="flash ${ctx.flash.kind}" role="status">${esc(ctx.flash.text)}</div>` : ""}
 ${body}
 ${footer}
-</main>${opts.script ? `<script nonce="${esc(ctx.nonce)}">${CALL_SCRIPT}</script>` : ""}</body></html>`;
+</main>${opts.script ? `<script nonce="${esc(ctx.nonce)}">${CALL_SCRIPT}</script>` : ""}${opts.js ? `<script nonce="${esc(ctx.nonce)}">${opts.js}</script>` : ""}</body></html>`;
 }
 
 const hello = (ctx: Ctx) => `<h1>${ctx.firstName ? `Hello ${esc(ctx.firstName)}` : "Hello"}</h1>`;
@@ -328,9 +346,9 @@ export function pageLiveCall(ctx: Ctx, room: string, when: string, back: string)
   if (!/^[\w-]+$/.test(room)) throw new Error("bad room");
   const css = `${CSS}
 html,body{height:100%}body{background:var(--call-bg)}
-.bar{position:fixed;top:0;left:0;right:0;height:56px;display:flex;align-items:center;gap:var(--s3);padding:0 var(--s4);background:var(--bg);border-bottom:1px solid var(--line);z-index:3}
+.bar{position:fixed;top:0;left:0;right:0;height:56px;display:flex;align-items:center;gap:var(--s3);padding:0 var(--s4);background:var(--aurora),var(--bg);border-bottom:1px solid var(--line);z-index:3}
 .bar header.brand{margin:0}.bar .who{flex:1;min-width:0;font-size:var(--fs-s);color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.bar a.leave{margin:0;background:var(--risk-ink);border-color:var(--risk-ink);color:var(--on-risk)}
+.bar a.leave{margin:0;background:var(--risk-ink);box-shadow:none;color:var(--on-risk)}
 #call{position:fixed;top:56px;left:0;right:0;bottom:0}
 .cover{position:fixed;top:56px;left:0;width:140px;height:72px;background:#040404;z-index:2}
 #failed{position:fixed;top:56px;left:0;right:0;bottom:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--s3);color:#fff;z-index:1}`;
@@ -367,22 +385,228 @@ export function pageFeedback(ctx: Ctx, back: string, given: boolean): string {
   return layout(ctx, "Routes: after the chat", `${body}<p><a class="button secondary" href="${esc(back)}">Back to the chat</a></p>`);
 }
 
+// The accept page's week calendar (pageRequestAsk). Columns are days, rows the half hours from 09:00 to 19:30
+// Madrid. Every pickable cell is a label around a visually hidden checkbox, so the form works without JavaScript
+// (CSS :checked paints the block); ASK_SCRIPT only adds week paging, drag to paint, the counter and the chips.
+const ASK_CSS = `
+main:has(#ask){max-width:52rem}
+.cal-legend{margin-bottom:0}
+.wk{margin:var(--s3) 0 var(--s4)}
+.wk-head{display:flex;align-items:center;gap:var(--s2);flex-wrap:wrap;margin-bottom:var(--s2)}
+.wk-head h2{flex:1;margin:0;white-space:nowrap;font-size:var(--fs-m);font-weight:600;font-family:var(--font-body)}
+.wk-nav button{min-height:36px;margin:0 0 0 var(--s1);padding:0 var(--s3);font-size:var(--fs-s)}
+.wk-nav .long{margin-left:.25em}
+.wk-nav button:disabled{opacity:.4;cursor:default;filter:none;background:var(--accent-soft)}
+.cal-scroll{overflow-x:auto}
+.cal{--cell:28px;--gut:3rem;display:grid;grid-auto-flow:column;grid-template-rows:auto repeat(22,var(--cell));min-width:18rem;border-bottom:1px solid var(--line);font-size:var(--fs-xs);user-select:none;-webkit-user-select:none}
+${[1, 2, 3, 4, 5, 6, 7].map((n) => `.cal.d${n}{grid-template-columns:var(--gut) repeat(${n},minmax(0,1fr))}`).join("")}
+@media (pointer:coarse){.cal{--cell:36px}}
+.cal .g{color:var(--muted);text-align:right;padding-right:var(--s2);line-height:1;transform:translateY(-.45em)}
+.cal .dh{text-align:center;padding:0 0 var(--s1);border-left:1px solid var(--line);color:var(--muted);line-height:1.2}
+.cal .dh .wd{display:block;font-size:var(--fs-xs);text-transform:uppercase;letter-spacing:.04em}
+.cal .dh .dn{display:inline-block;min-width:1.9em;padding:2px 0;font-size:var(--fs-m);font-weight:600;color:var(--ink);border-radius:999px}
+.cal .dh.t .wd{color:var(--accent-ink)}.cal .dh.t .dn{background:var(--accent);color:var(--on-accent)}
+.cal .c{position:relative;display:block;margin:0;border-left:1px solid var(--line);border-top:1px solid var(--line)}
+.cal .c{background:var(--surface)}
+.cal .c.hh{border-top-style:dashed;border-top-color:#e6efea}
+.cal .c.t{background:#effbf5}
+.cal .c.off{background:repeating-linear-gradient(135deg,transparent 0 5px,#c9dad2 5px 6px) var(--surface-2)}
+.cal .ev{position:absolute;inset:1px 2px;display:flex;align-items:center;justify-content:flex-start;gap:2px;padding-left:4px;border-radius:4px;overflow:hidden;white-space:nowrap;line-height:1.1;font-weight:600}
+.cal .ev i{display:none;font-style:normal;font-weight:400}
+@media (min-width:52rem){.cal .ev i{display:inline}}
+.cal label.slot{cursor:pointer}
+.cal label.slot input{position:absolute;opacity:0;width:1px;height:1px;margin:0;pointer-events:none}
+.cal label.slot .ev{color:transparent}
+.cal label.slot:hover .ev{background:var(--accent-soft);color:var(--accent-ink)}
+.cal label.slot input:checked+.ev{background:#066756;color:var(--on-accent);border-left:3px solid var(--brand);box-shadow:0 3px 8px rgb(6 103 86 / .22)}
+.cal label.slot input:focus-visible+.ev{box-shadow:var(--focus);color:var(--accent-ink)}
+.cal label.slot input:checked:focus-visible+.ev{color:var(--on-accent)}
+.cal .busy .ev{justify-content:center;padding:0 2px;background:#dde8e3;color:var(--muted);white-space:normal;text-align:center;font-weight:600}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.chips{display:flex;flex-wrap:wrap;gap:var(--s2);margin:var(--s3) 0}
+.chips button{min-height:32px;margin:0;padding:0 var(--s3);border-radius:var(--r-pill);font-size:var(--fs-s);background:var(--accent-soft);box-shadow:none;color:var(--accent-ink);border-color:var(--brand)}
+.chips button span{margin-left:var(--s2);font-weight:400}
+.pickbar{display:flex;align-items:center;gap:var(--s3);flex-wrap:wrap;padding:var(--s3) 0}
+.pickbar button{margin:0}.pickbar button:disabled{opacity:.45;cursor:default;filter:none}
+.pickbar .count{margin:0;font-weight:600}.pickbar .hint{margin:0;flex-basis:100%}
+@media (max-width:40rem){
+.pickbar{position:sticky;bottom:0;z-index:2;background:var(--glass);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);border-top:1px solid var(--line);margin:0 calc(-1 * var(--s4));padding:var(--s3) var(--s4)}
+.pickbar .count{flex:1}
+}
+@media (max-width:30rem){
+.cal{--gut:2.1rem;font-size:11px}.cal .g{padding-right:var(--s1)}
+.cal .busy .ev{font-size:10px}.cal .ev{padding-left:2px}.wk-nav .long{display:none}
+.cal .dh .dn{font-size:var(--fs-s)}
+}
+`;
+
+const ASK_SCRIPT = String.raw`(function () {
+  var form = document.getElementById("ask");
+  if (!form) return;
+  var max = Number(form.getAttribute("data-max")) || 5;
+  var weeks = [].slice.call(form.querySelectorAll(".wk"));
+  var boxes = [].slice.call(form.querySelectorAll(".cal input"));
+  var count = document.getElementById("count"), limit = document.getElementById("limit"), chips = document.getElementById("chips");
+  var accept = form.querySelector('button[name="a"]');
+  var timer = 0, mode = null, swallow = false;
+
+  function picked() { return boxes.filter(function (b) { return b.checked; }); }
+  function show(i) { weeks.forEach(function (w, j) { w.hidden = j !== i; }); }
+  function hint(on) {
+    clearTimeout(timer);
+    limit.hidden = !on;
+    if (on) timer = setTimeout(function () { if (picked().length <= max) limit.hidden = true; }, 4000);
+  }
+  function update() {
+    var p = picked();
+    count.textContent = p.length + " of " + max + " times picked";
+    accept.disabled = p.length === 0 || p.length > max;
+    if (p.length > max) hint(true);
+    else if (p.length < max) hint(false);
+    chips.textContent = "";
+    p.forEach(function (b) {
+      var c = document.createElement("button");
+      c.type = "button";
+      c.textContent = b.getAttribute("data-short");
+      var x = document.createElement("span");
+      x.textContent = "x";
+      x.setAttribute("aria-hidden", "true");
+      c.appendChild(x);
+      c.setAttribute("aria-label", "Remove " + b.getAttribute("aria-label"));
+      c.addEventListener("click", function () { b.checked = false; update(); });
+      chips.appendChild(c);
+    });
+    chips.hidden = !p.length;
+  }
+  // Turns one cell on or off; refuses a sixth (or whatever max is) with the hint.
+  function set(b, on) {
+    if (b.checked === on) return false;
+    if (on && picked().length >= max) { hint(true); return false; }
+    b.checked = on;
+    return true;
+  }
+  function boxOf(el) {
+    var l = el && el.closest ? el.closest("label.slot") : null;
+    return l ? l.querySelector("input") : null;
+  }
+
+  // Keyboard and touch: the native toggle, checked against the cap.
+  form.addEventListener("change", function (e) {
+    var b = e.target;
+    if (b.name !== "slot") return;
+    if (b.checked && picked().length > max) { b.checked = false; hint(true); }
+    update();
+  });
+  // Mouse only: press and drag paints (or clears) every cell it passes. Touch keeps tap to toggle and scrolling.
+  form.addEventListener("pointerdown", function (e) {
+    if (e.pointerType !== "mouse" || e.button !== 0) return;
+    var b = boxOf(e.target);
+    if (!b) return;
+    e.preventDefault();
+    mode = !b.checked;
+    swallow = true;
+    if (set(b, mode)) update();
+  });
+  form.addEventListener("pointerover", function (e) {
+    if (mode === null) return;
+    var b = boxOf(e.target);
+    if (b && set(b, mode)) update();
+  });
+  document.addEventListener("pointerup", function () {
+    mode = null;
+    setTimeout(function () { swallow = false; }, 0);
+  });
+  // The click that follows a press was already handled: stop the label toggling the box back.
+  form.addEventListener("click", function (e) {
+    if (swallow && boxOf(e.target)) e.preventDefault();
+    swallow = false;
+  });
+  form.addEventListener("submit", function (e) {
+    var n = picked().length;
+    if (n === 0 || n > max) { e.preventDefault(); hint(n > max); }
+  });
+
+  [].slice.call(form.querySelectorAll(".wk-nav")).forEach(function (n) { n.hidden = false; });
+  [].slice.call(form.querySelectorAll("button[data-go]")).forEach(function (b) {
+    b.addEventListener("click", function () { show(Number(b.getAttribute("data-go"))); });
+  });
+  var first = picked()[0];
+  var start = first ? weeks.indexOf(first.closest(".wk")) : 0;
+  show(start < 0 ? 0 : start);
+  count.hidden = false;
+  update();
+})();`;
+
+/** For tests: the accept page's script, to check that it parses. */
+export const askScriptSource = ASK_SCRIPT;
+
+const MONTH = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", month: "long" });
+const monthOf = (date: string) => MONTH.format(new Date(`${date}T12:00:00Z`));
+const dayOf = (date: string) => Number(date.slice(8, 10));
+
+/** "13 - 19 December", or "28 December - 3 January" across a month. */
+function weekTitle(days: AskDay[]): string {
+  const a = days[0].date, b = days[days.length - 1].date;
+  if (a === b) return `${dayOf(a)} ${monthOf(a)}`;
+  return monthOf(a) === monthOf(b) ? `${dayOf(a)} - ${dayOf(b)} ${monthOf(b)}` : `${dayOf(a)} ${monthOf(a)} - ${dayOf(b)} ${monthOf(b)}`;
+}
+
+/** "14:30" for the Madrid wall time of a slot start plus `plus` minutes. */
+const hhmm = (iso: string, plus = 0): string => {
+  const m = Number(iso.slice(11, 13)) * 60 + Number(iso.slice(14, 16)) + plus;
+  return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+};
+
+function weekGrid(days: AskDay[], w: number, total: number, busy: Set<number>, picked: Set<number>): string {
+  const title = weekTitle(days);
+  const rows = days[0].slots.map((s) => s.iso);
+  const gutter = `<div aria-hidden="true"></div>${rows.map((iso) => `<div class="g">${iso.slice(14, 16) === "00" ? hhmm(iso) : ""}</div>`).join("")}`;
+  const cols = days
+    .map((d) => {
+      const t = d.today ? " t" : "";
+      const head = `<div class="dh${t}"><span class="wd">${esc(d.weekday)}</span> <span class="dn">${dayOf(d.date)}</span></div>`;
+      const cells = d.slots
+        .map((s) => {
+          const cls = `c${s.iso.slice(14, 16) === "30" ? " hh" : ""}${t}`;
+          const at = Date.parse(s.iso);
+          if (busy.has(at)) return `<div class="${cls} busy"><span class="ev">Routes chat<span class="sr">, ${esc(whenLabel(s.iso))}, already booked</span></span></div>`;
+          if (s.state !== "open") return `<div class="${cls} off" aria-hidden="true"></div>`;
+          return `<label class="${cls} slot"><input type="checkbox" name="slot" value="${esc(s.iso)}" aria-label="${esc(whenLabel(s.iso))}" data-short="${esc(`${d.weekday} ${dayOf(d.date)}, ${hhmm(s.iso)}`)}"${picked.has(at) ? " checked" : ""}><span class="ev"><b>${hhmm(s.iso)}</b><i> - ${hhmm(s.iso, CALL_MINUTES)}</i></span></label>`;
+        })
+        .join("");
+      return head + cells;
+    })
+    .join("");
+  const nav = `<span class="wk-nav" hidden><button type="button" class="secondary" data-go="${w - 1}" aria-label="Previous week"${w === 0 ? " disabled" : ""}>Previous<span class="long">week</span></button><button type="button" class="secondary" data-go="${w + 1}" aria-label="Next week"${w === total - 1 ? " disabled" : ""}>Next<span class="long">week</span></button></span>`;
+  return `<div class="wk" id="wk-${w}"><div class="wk-head"><h2 id="wk-${w}-t">${esc(title)}</h2>${nav}</div>
+<div class="cal-scroll"><div class="cal d${days.length}" role="group" aria-labelledby="wk-${w}-t">${gutter}${cols}</div></div></div>`;
+}
+
 /**
  * The page a request link opens: it asks, and the buttons post the answer (a link that answered on GET could be "clicked" by a mail scanner).
- * Two forms: accepting also offers the slots the mentor can talk (checkboxes), declining is one button.
+ * Two forms: accepting also offers the times the mentor can talk, picked on a week calendar (booking.ts askCalendar: two
+ * weeks from today, one page each); declining is one button. `busy`: the mentor's Routes chats already booked (times only,
+ * never with whom), shown as grey blocks. `picked`: times to show already picked (a re-ask). `max`: the server's cap (MAX_SLOTS).
  */
-export function pageRequestAsk(ctx: Ctx, suggested: "accept" | "decline", slots: string[]): string {
+export function pageRequestAsk(ctx: Ctx, suggested: "accept" | "decline", weeks: AskDay[][], opts: { busy?: string[]; picked?: string[]; max?: number } = {}): string {
   const button = (value: "accept" | "decline", label: string) => `<button type="submit" name="a" value="${value}"${suggested === value ? "" : ' class="secondary"'}>${label}</button>`;
+  const max = opts.max ?? 5;
+  const busy = new Set((opts.busy ?? []).map((s) => Date.parse(s)));
+  const picked = new Set((opts.picked ?? []).map((s) => Date.parse(s)));
+  const shown = weeks.filter((w) => w.length);
   return layout(
     ctx,
     "Routes: would you like to talk to this person?",
     `<h1>Someone would like to talk to you</h1><section><p>Someone who is thinking about making the move you made has asked for a chat with you. It is completely fine to say no, and no reason is needed.</p>
-<form method="post" action="${esc(ctx.base)}/answer"><p>If you accept, we will share your name and your email with this person and send you both an email with the time and the link to the chat.</p>
-<fieldset><legend>When suits you? Tick one or more times (Madrid time). The chat lasts ${CALL_MINUTES} minutes.</legend>
-${slots.map((s) => `<label><input type="checkbox" name="slot" value="${esc(s)}"> ${esc(whenLabel(s))}</label>`).join("")}
+<form method="post" action="${esc(ctx.base)}/answer" id="ask" data-max="${max}"><p>If you accept, we will share your name and your email with this person and send you both an email with the time and the link to the chat.</p>
+<fieldset><legend class="cal-legend">When suits you? Pick one or more times (Madrid time). Each chat lasts ${CALL_MINUTES} minutes.</legend>
+<p class="hint">Up to ${max} times.${busy.size ? " Grey blocks are Routes chats you already have." : ""}</p>
+${shown.map((w, i) => weekGrid(w, i, shown.length, busy, picked)).join("\n")}
 </fieldset>
-<p>${button("accept", "Yes, I accept")}</p></form>
+<div id="chips" class="chips" aria-label="Times picked" hidden></div>
+<div class="pickbar"><p class="count" id="count" aria-live="polite" hidden></p>${button("accept", "Yes, I accept")}<p class="hint" id="limit" role="status" hidden>You can pick up to ${max} times. Remove one to pick another.</p></div></form>
 <form method="post" action="${esc(ctx.base)}/answer"><p>${button("decline", "No, thanks")}</p></form></section>`,
+    { css: ASK_CSS, js: ASK_SCRIPT },
   );
 }
 

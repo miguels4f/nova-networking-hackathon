@@ -314,7 +314,8 @@ dbDescribe("the cancel page", () => {
     expect(get1.body).toContain("Cancel your chat on Tuesday 15 December, 09:00?");
     expect(get1.body).toContain(`<form method="post" action="${path}">`);
     expect(get1.body.match(/<button/g)).toHaveLength(1);
-    expect(get1.body).not.toMatch(/@|mailto:|tel:|person a/i);
+    // The page CSS has an @media rule: the check for contact details reads the page without its style.
+    expect(get1.body.replace(/<style[\s\S]*?<\/style>/, "")).not.toMatch(/@|mailto:|tel:|person a/i);
     expect(get1.headers["cache-control"]).toBe("no-store");
     await hit(db, "GET", path);
     expect((await row(db, r))?.cancelled_at).toBeNull();
@@ -323,7 +324,7 @@ dbDescribe("the cancel page", () => {
     const post = await hit(db, "POST", path);
     expect(post.status).toBe(200);
     expect(post.body).toContain("Done. We&#39;ve let the other person know.");
-    expect(post.body).not.toMatch(/@|mailto:|tel:/);
+    expect(post.body.replace(/<style[\s\S]*?<\/style>/, "")).not.toMatch(/@|mailto:|tel:/);
     expect(cb).toHaveBeenCalledOnce();
     expect(cb).toHaveBeenCalledWith({ requestId: r, mentorId: a, seekerId: "s1", scheduledFor: CALL, by: "seeker" });
     expect(await row(db, r)).toMatchObject({ cancelled_by: "seeker" });
@@ -521,7 +522,8 @@ dbDescribe("the attendance page", () => {
     expect(get1.body).toContain(`<form method="post" action="${path}">`);
     expect(get1.body.match(/<button/g)).toHaveLength(1);
     expect(get1.body).toContain("I'll be there</button>");
-    expect(get1.body).not.toMatch(/@|mailto:|tel:|person a/i);
+    // The page CSS has an @media rule: the check for contact details reads the page without its style.
+    expect(get1.body.replace(/<style[\s\S]*?<\/style>/, "")).not.toMatch(/@|mailto:|tel:|person a/i);
     expect(get1.headers["cache-control"]).toBe("no-store");
     await hit(db, "GET", path);
     expect(await row(db, r)).toMatchObject({ mentor_confirmed_at: null, seeker_confirmed_at: null });
@@ -530,7 +532,7 @@ dbDescribe("the attendance page", () => {
     const post = await hit(db, "POST", path);
     expect(post.status).toBe(200);
     expect(post.body).toContain("You&#39;re confirmed for Tuesday 15 December, 09:00");
-    expect(post.body).not.toMatch(/@|mailto:|tel:/);
+    expect(post.body.replace(/<style[\s\S]*?<\/style>/, "")).not.toMatch(/@|mailto:|tel:/);
     expect(await row(db, r)).toMatchObject({ mentor_confirmed_at: null, seeker_confirmed_at: AT.toISOString() }); // only the seeker's side
     // a second POST and a GET after it say the same thing, without a second event and without the button
     for (const method of ["POST", "GET"]) {
