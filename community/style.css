@@ -887,8 +887,12 @@ textarea {
   margin-top: 13px;
 }
 
-/* Professional circles have no university affiliation. */
-.career {
+/* Professional circles have no university affiliation.
+   The classic app (/comunidad/, app.js) puts .deck on #app: there the professional circle carries the Routes
+   branding, the deck blue and gold of :root and the Routes logo (brand() in app.js). The green theme below is only
+   for a .career root without .deck (the React demo at /comunidad/stage). :where() keeps the specificity of the
+   plain .career selector. */
+.career:not(:where(.deck)) {
   --ink: #103e3f;
   --blue: #066756;
   --gold: #abebcf;
@@ -897,19 +901,37 @@ textarea {
   --grey: #526660;
   --wine: #a33734;
 }
-.career .campus {
+.career:not(:where(.deck)) .campus {
   background: linear-gradient(white 22%, #e0f6ee 65%);
 }
-.career .campus:before,
-.career .feature:before {
+.career:not(:where(.deck)) .campus:before,
+.career:not(:where(.deck)) .feature:before {
   filter: hue-rotate(-59deg) saturate(0.78);
 }
-.career .feature,
-.career .grouped,
-.career .timeline,
-.career .options label:has(:checked) {
+.career:not(:where(.deck)) .feature,
+.career:not(:where(.deck)) .grouped,
+.career:not(:where(.deck)) .timeline,
+.career:not(:where(.deck)) .options label:has(:checked) {
   background: linear-gradient(130deg, #f0faf6, #def3ed);
   border-color: #c8e7dd;
+}
+.career:not(:where(.deck)) nav [aria-current] svg {
+  fill: var(--tint);
+}
+.career:not(:where(.deck)) .letter {
+  background: linear-gradient(120deg, #fffbf6, #ffe7d4);
+  border-color: #f6d5bd;
+}
+.career:not(:where(.deck)) .letter .row svg {
+  border-color: var(--wine);
+}
+.career:not(:where(.deck)) .badge {
+  background: #ffead6;
+  color: #7a3a13;
+}
+.career:not(:where(.deck)) .memberRole {
+  background: #e2f5ef;
+  color: #115c4f;
 }
 .career .memberlink,
 .career .feature .round,
@@ -919,20 +941,6 @@ textarea {
 .career .switcher,
 .career .panel {
   border-color: var(--line);
-}
-.career nav [aria-current] svg {
-  fill: var(--tint);
-}
-.career .letter {
-  background: linear-gradient(120deg, #fffbf6, #ffe7d4);
-  border-color: #f6d5bd;
-}
-.career .letter .row svg {
-  border-color: var(--wine);
-}
-.career .badge {
-  background: #ffead6;
-  color: #7a3a13;
 }
 .career .menuLink,
 .career .primary {
@@ -1378,6 +1386,13 @@ select {
 .rtCard .primary {
   margin-top: 12px;
   min-height: 44px;
+}
+/* A full-width button with a long label ("Join the Talent acquisition manager community") wraps to two lines at
+   390 px: keep the text off the button's edges and centred. Not for the side-by-side buttons of .rtActions. */
+.rtCard > .secondary,
+.rtCard > .primary {
+  padding: 6px 16px;
+  text-align: center;
 }
 .rtPick {
   display: flex;
@@ -1857,7 +1872,6 @@ img.avatar {
   white-space: normal;
   overflow-wrap: normal;
 }
-.career .memberRole { background: #e2f5ef; color: #115c4f; }
 .career .myRole { position: relative; margin: 8px 0 0; background: #ffffffed; }
 
 /* Classic app (/comunidad/index.html): the UC3M circle still uses these. */
