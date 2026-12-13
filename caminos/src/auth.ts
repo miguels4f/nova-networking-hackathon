@@ -51,7 +51,9 @@ export async function verifyGoogleToken(credential: string, clientId: string, fe
 
 /** Demo account: a random id the browser keeps, so a returning demo user finds their sessions. */
 export function demoAccount(demoId: unknown): Account {
-  const seekerId = typeof demoId === "string" && /^demo-[a-z0-9-]{8,40}$/.test(demoId) ? demoId : `demo-${crypto.randomUUID()}`;
+  // A test seeker's id (test mode, testmode.ts) is never reused here: only the test key signs in as one.
+  const ok = typeof demoId === "string" && /^demo-[a-z0-9-]{8,40}$/.test(demoId) && !demoId.startsWith("demo-test-");
+  const seekerId = ok ? demoId : `demo-${crypto.randomUUID()}`;
   return { seekerId, name: "Guest", email: "", demo: true };
 }
 

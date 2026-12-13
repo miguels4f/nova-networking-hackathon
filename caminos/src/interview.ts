@@ -86,6 +86,21 @@ export type IntroRequest = {
   scheduledFor?: string; // pool: the approved slot (ISO)
   meetingUrl?: string; // pool: the meeting page (/reunion/<token>)
   cancelledBy?: "mentor" | "seeker"; // pool: who cancelled the booked call (status "cancelled")
+  mentorSide?: MentorSide; // the mentor's own conversations with the agent (mentor room: /mentor-room/<token>)
+  shared?: boolean; // the seeker chose to show the mentor how it went (next steps and advice), after the analysis
+};
+/** The mentor's side of one request: an interview about their path (any time after accepting) and their feedback after the call. */
+export type MentorSide = { interview: Turn[]; interviewDone?: boolean; feedback: Turn[]; feedbackDone?: boolean; card?: MentorCard };
+/** What the agent concludes from the mentor's two conversations: their profile card for this chat. */
+export type MentorCard = {
+  path: string; // their move, in one sentence
+  turningPoints: string[]; // what made the move work (max 4)
+  helpsWith: string[]; // what they can help people with (max 4)
+  adviceStyle: string; // how they like to help, one sentence
+  aboutTheChat: string; // how the chat went for them; "" before their feedback
+  seekerReady: string; // what they think the person needs next; "" before their feedback
+  meetAgain: "yes" | "maybe" | "no" | "";
+  by: "claude" | "template";
 };
 export type RequestStatus = "sent" | "accepted" | "scheduled" | "declined" | "optout" | "met" | "cancelled";
 /** What the seeker may see of a request's status: never a decline or an opt-out. A cancelled call is shown (the seeker must learn of it). */
@@ -319,8 +334,14 @@ export function scriptTurn(
   return { reply: (answers.length === 0 && returning ? "Hi again. I am missing a couple of things. " : "") + ask, done: false, intake };
 }
 
-/** A current role that only says the person is a student ("estudiante", "student", "Student of X", "estudiante de X"). */
-const STUDENT = /^(an?\s+)?(estudiante|student)(\s+(de|of)\b.*)?$/i;
+/** A current role that only says the person is a student ("estudiante", "student", "Student of X", "estudiante de X",
+ *  "alumna de X", "estudiante universitario", "estudiante en ICAI"). */
+const STUDENT = /^(an?\s+)?(estudiante|student|alumn[oa])(\s+universitari[oa])?(\s+(de|of|en|in)\b.*)?$/i;
+/** ...or ends with the word ("Final-year iMAT student", "PhD student"), or starts with a year of study ("4º de iMAT",
+ *  "cuarto de iMAT", "final year of iMAT"). "Student counsellor" and "Profesora de estudiantes" stay jobs. */
+const STUDENT_LAST = /\b(estudiante|student)$/i;
+const YEAR_OF_STUDY = /^(\d+\s*(º|ª|o|th|st|nd|rd)?|primer|segundo|tercer|cuarto|quinto|sexto|último|ultimo|first|second|third|fourth|fifth|final|last)([\s-]+(curso|año|ano|year))?\s+(de|of|in)\s/i;
+const isStudent = (role: string) => STUDENT.test(role) || STUDENT_LAST.test(role) || YEAR_OF_STUDY.test(role);
 
 /** The kit's name for the iMAT degree: a seeker who writes "iMAT" means it. */
 export const IMAT_DEGREE = "Grado en Ingeniería Matemática e Inteligencia Artificial (iMAT)";
@@ -335,7 +356,7 @@ export function toSeeker(partial: Partial<Intake>): Seeker {
   // ("Ingeniero en telecomunicaciones").
   const jobOnly = role.replace(/\s+(?:at|@)\s+.+$/i, "").replace(/^@\s*/, "").trim() || role;
   // A student has no job to start from: the origin is their studies alone (no title, no area).
-  const student = STUDENT.test(jobOnly);
+  const student = isStudent(jobOnly);
   const education = expandEducation(intake.education.trim());
   return {
     origin: {

@@ -1,0 +1,51 @@
+.sharedQuestion {
+  margin: 10px 0 22px;
+  padding: clamp(16px,5vw,22px);
+  border-radius: 22px;
+  border: 1px solid var(--line);
+  background: linear-gradient(140deg, var(--tint), white 110%);
+  box-shadow: 0 6px 18px #16254a08;
+}
+.questionAudience, .answerThanks {
+  display:flex;
+  align-items:center;
+  gap:9px;
+  font-size:14px;
+  font-weight:600;
+  color:var(--blue);
+}
+.sharedQuestion h2 { font: 500 clamp(23px,6.6vw,29px)/1.13 var(--serif); margin:16px 0 0; }
+.questionActions { display:grid; margin-top:20px; }
+.questionActions .primary { margin:0; background:var(--blue); color:white; min-height:48px; }
+.questionActions .primary[aria-pressed=true] { background:white; color:var(--blue); border:1px solid var(--line); }
+.questionActions .link { justify-self:center; margin:4px 0 -9px; }
+.sharedAnswer { border-top:1px solid var(--line); padding-top:14px; margin-top:16px; }
+.sharedAnswer p { color:var(--ink); margin:10px 0 0; white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.43; }
+.sharedAnswer .link { margin:0; }
+.sharedAnswer > .link { margin-bottom:-8px; }
+.answerThanks { margin-top:12px; color:#096455; }
+#app nav button { font-size:12px; }
+#app nav [aria-current] { color:var(--blue); }
+#app .postCall .memberlink { margin-top:4px; }
+#app .postCall h1 { font-size:clamp(29px,8vw,36px); }
+#app .postCall .bar { justify-content:space-between; }
+#app .compactQuestions h2 { font-size:19px; }
+#app .compactQuestions .question { padding:14px 0; }
+#app .compactQuestions .question:last-child { border-bottom:0; }
+#app .compactQuestions .question .row { margin-top:6px; }
+#app .compactQuestions .question strong { font-weight:550; }
+#app .compactQuestions .question .row { color:var(--grey); }
+
+.questionCarousel {margin:16px 0;touch-action:pan-y pinch-zoom}
+#app .questionCarousel .sharedQuestion {margin:0;padding-bottom:48px}
+.slideControls {display:flex;align-items:center;justify-content:center;position:relative;margin-top:-44px}
+.slideControls button {display:grid;place-items:center;width:42px;height:44px;color:var(--blue)}
+.slideControls button:last-child {position:absolute;right:5px}
+.slideControls .slideDot {width:23px}
+.slideDot span {width:6px;height:6px;border-radius:6px;background:var(--blue);opacity:.25}
+.slideDot[aria-current] span {width:17px;opacity:1}
+@media (prefers-reduced-motion:no-preference) {
+  .questionSlide {animation:questionIn .3s ease-out}
+  .slideDot span {transition:width .2s}
+}
+@keyframes questionIn {from {opacity:.55;transform:translateX(5px)} to {opacity:1;transform:none}}

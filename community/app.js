@@ -250,7 +250,7 @@ function render() {
   if (journeyLocked()) page = 'Routes' // journey.js: only the agent until the seeker joins a community
   root.classList.toggle('locked', journeyLocked())
   root.classList.toggle('chatting', page === 'Chat')
-  if (page !== 'Routes' && typeof rt !== 'undefined' && rt.voiceLive) rtVoiceStop() // leaving the tab ends the voice call
+  if (page !== 'Routes' && typeof rt !== 'undefined') (rt.voiceLive ? rtVoiceStop() : rtSilence()) // leaving the tab ends the voice call and any spoken reply
   // Routes tab: the Routes agent's chat, native (routes.js); the bottom bar stays.
   root.classList.toggle('routing', routesAvailable && page === 'Routes')
   if (page === 'Routes' && routesAvailable) {

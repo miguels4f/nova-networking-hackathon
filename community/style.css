@@ -1066,7 +1066,7 @@ nav button {
 .panel.row {
   display: flex;
 }
-#app.chatting nav {
+#app.chatting:not(.joined) nav {
   display: none;
 }
 .chatting main {
@@ -1182,7 +1182,7 @@ nav button {
 .topicChip {
   overflow-wrap: anywhere;
 }
-.person small {
+.person small:not(:has(.memberRole)) {
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -1209,19 +1209,6 @@ nav button {
   color: var(--blue);
   font-weight: 650;
   font-size: calc(var(--size) * 0.36);
-}
-.schoolMark {
-  font-size: 25px;
-  letter-spacing: -0.05em;
-  font-weight: 750;
-  margin-right: auto;
-}
-.uc3m .campus:before {
-  background: repeating-radial-gradient(ellipse at 115% 80%, transparent 0 8px, #3372ae38 9px 10px);
-  mask-image: linear-gradient(90deg, transparent 38%, black);
-}
-.uc3m .campus h1 {
-  font-size: 36px;
 }
 .alumniProof {
   margin-top: 16px;
@@ -1266,21 +1253,113 @@ select {
   width: 40px;
   height: 40px;
 }
+/* Sign-in screen, version A "Hill" (Mario, 13 Dec): the deck's first slide (nova-pitch-v5 slide 1). */
 .rtEntry {
+  --deck-bg: #edf1f8;
+  --deck-line: #d5deef;
+  --deck-muted: #33427a;
+  position: relative;
   flex: 1;
+  display: flex;
+  flex-direction: column;
   overflow: auto;
-  padding: 34px var(--pad) 24px;
-  background: linear-gradient(180deg, var(--tint), #fff 220px);
+  background: var(--deck-bg);
+}
+/* No top bar on the sign-in screen: its name sits in the pill on the hill. CSS only, so the chat code is not touched. */
+.rtTop:has(+ .rtEntry) {
+  display: none;
+}
+/* The drawing takes the free height, so on tall phones the hill still sits just above the title. */
+.rtEntryArt {
+  flex: 1 0 248px;
+  background: url(assets/hill.jpg) center bottom/100% auto no-repeat;
+  mix-blend-mode: multiply; /* the drawing's white sky takes the page colour */
+  -webkit-mask-image: linear-gradient(#000 65%, transparent);
+  mask-image: linear-gradient(#000 65%, transparent);
+  pointer-events: none;
+}
+.rtKicker {
+  position: absolute;
+  top: calc(16px + env(safe-area-inset-top, 0px));
+  left: 16px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 16px 4px 4px;
+  border: 1px solid var(--deck-line);
+  border-radius: 999px;
+  background: #fff;
+  font-weight: 650;
+  font-size: 15px;
+}
+/* Javi's logo (react/routes-logo.css): the artwork framed inside its white margins. */
+.routesLogo {
+  display: block;
+  position: relative;
+  flex: none;
+  width: 48px;
+  aspect-ratio: 1068 / 560;
+  overflow: hidden;
+  border-radius: 999px;
+}
+.routesLogo img {
+  position: absolute;
+  width: 143.82%;
+  max-width: none;
+  height: auto;
+  left: -21.9%;
+  top: -41.25%;
+}
+.rtEntryBody {
+  position: relative;
+  margin-top: -48px;
+  padding: 0 16px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 .rtEntry h2 {
-  font: 30px/1.12 var(--serif);
-  margin: 18px 0 12px;
+  font: 36px/1.04 var(--serif);
+  letter-spacing: -0.03em;
+  margin: 0;
+}
+.rtEntry h2 em {
+  font-style: normal;
+  background: linear-gradient(transparent 62%, var(--gold) 62%, var(--gold) 90%, transparent 90%);
+}
+.rtLead {
+  margin: 0;
+  line-height: 1.4;
+  color: var(--deck-muted);
+}
+.rtEntryCard {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+  border-radius: 24px;
+  background: #fff;
+  box-shadow: 0 10px 24px #17295914, 0 0 0 1px #192a6b15;
 }
 .rtEntry #routesGis {
   display: flex;
   justify-content: center;
-  margin-top: 22px;
   min-height: 44px;
+}
+.rtEntryCard > * {
+  margin: 0;
+}
+.rtEntryCard .link {
+  justify-content: center;
+  border-radius: 999px;
+  font-size: 15px;
+}
+.rtEntryCard .link:hover {
+  background: #e2e9f6;
+}
+.rtEntryCard .rtNote {
+  text-align: center;
 }
 .rtNote {
   color: var(--wine);
@@ -1694,3 +1773,318 @@ img.avatar {
 .demoTabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .demoTabs button { text-align: center; }
 @media (max-width: 1000px) { .demoPanel { display: none; } }
+/* Keep the next action in view on small phones and in the paired presentation. */
+#app .postCall h1 {
+  font-size: clamp(26px, 7.6vw, 34px);
+  line-height: 1.06;
+  margin: 14px 0 2px;
+  max-width: 88%;
+}
+.postCall {
+  padding-bottom: 8px;
+}
+.postCall:before {
+  background-size: cover;
+  opacity: .58;
+}
+.postCall .memberlink {
+  position: relative;
+}
+@media (max-height: 650px) {
+  #app .postCall h1 { margin-top: 6px; font-size: 24px; }
+  .postCall + section > .heading:first-child { margin: 4px 0 8px; }
+}
+
+#app.onPath nav { display: none; }
+.pathHeader {
+  padding-bottom: 22px;
+  background: linear-gradient(160deg, var(--tint), white 85%);
+}
+.pathHeader .bar { justify-content: space-between; margin-right: 0; }
+.pathHeader strong, .pathContext {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+}
+.pathHeader h1 {
+  font-size: clamp(32px, 9.2vw, 42px);
+  line-height: 1.04;
+  margin: 24px 0 12px;
+}
+.pathContext { font-size: 14px; color: var(--grey); }
+.privatePath { padding-bottom: var(--safe); }
+.privatePath > .link { margin: 6px auto; }
+.practicePrompt { margin-top: 21px; padding-top: 20px; border-top: 1px solid var(--line); }
+.practicePrompt h2 { font-size: 19px; }
+.practicePrompt p { margin: 8px 0; color: var(--grey); }
+.practicePrompt .link { display: inline-flex; margin-right: 18px; }
+.practicePrompt .link:last-child { color: var(--grey); }
+
+.afterCall{padding:calc(14px + env(safe-area-inset-top,0px)) var(--pad) calc(12px + var(--safe));background:linear-gradient(160deg,var(--tint),white 31%)}
+.afterCall .bar{justify-content:space-between;margin:0}
+.afterCall .bar strong,.callDone,.invitePrivacy{display:flex;align-items:center;gap:8px}
+.afterCall .bar strong{font-size:23px;letter-spacing:-.05em}
+.callDone{margin:28px 0 11px;color:#176957;font-size:14px;font-weight:600}
+.afterCall h1{font-size:clamp(34px,9vw,40px);line-height:1.04;margin:0 0 22px;max-width:315px;text-wrap:balance}
+.afterCall h1.mentorInviteTitle{max-width:none;font-size:clamp(26px,7.6vw,34px);line-height:1.1}
+.invitationCard{border:1px solid var(--line);border-radius:24px;overflow:hidden;background:white;box-shadow:0 8px 26px #16254a09}
+.inviteArt{position:relative;background:var(--tint) url(assets/campus.jpg) right center/100% 100% no-repeat;height:clamp(112px,35vw,158px)}
+.career .inviteArt{background-image:url(assets/research.jpg)}
+.inviteArt span{position:absolute;top:15px;left:15px;border-radius:20px;padding:6px 10px;background:#ffffffec;font-size:12px;font-weight:600}
+.inviteText{padding:18px}
+.inviteText h2{font-size:24px}
+.inviteText .row{margin:12px 0;gap:9px}
+.inviteText small{font-size:13px}
+.inviteText p{margin:0;color:var(--ink);font-size:16px;line-height:1.4}
+.invitePrivacy{align-items:flex-start;font-size:13px;margin:18px 4px;line-height:1.45}
+.invitePrivacy svg{margin-top:2px}
+.afterCall .primary{margin:0;background:var(--gold);color:var(--ink);min-height:51px}
+.afterCall>.link{margin:4px auto 0}
+@media(max-height:760px){.callDone{margin-top:14px}.afterCall h1{font-size:32px;margin-bottom:14px}.inviteArt{height:94px}.inviteText{padding:13px 16px}.invitePrivacy{margin:12px 3px}}
+.inviteArt span img{display:block;width:100px;height:auto;margin:2px 3px}.inviteArt span:has(img){border-radius:12px}
+.memberRole {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  margin-top: 5px;
+  padding: 4px 9px;
+  border-radius: 12px;
+  background: var(--tint);
+  color: var(--blue);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: normal;
+  overflow-wrap: normal;
+}
+.career .memberRole { background: #e2f5ef; color: #115c4f; }
+.career .myRole { position: relative; margin: 8px 0 0; background: #ffffffed; }
+
+/* Classic app (/comunidad/index.html): the UC3M circle still uses these. */
+.schoolMark {
+  font-size: 25px;
+  letter-spacing: -0.05em;
+  font-weight: 750;
+  margin-right: auto;
+}
+.uc3m .campus:before {
+  background: repeating-radial-gradient(ellipse at 115% 80%, transparent 0 8px, #3372ae38 9px 10px);
+  mask-image: linear-gradient(90deg, transparent 38%, black);
+}
+.uc3m .campus h1 {
+  font-size: 36px;
+}
+
+/* Your profile (Routes agent): what the agent learned, as a list of labels and answers. */
+.rtProfile { margin: 10px 0 4px; }
+.rtProfile dt { font-size: 13px; color: var(--grey); margin-top: 10px; }
+.rtProfile dd { margin: 2px 0 0; }
+
+/* Voice-first Routes chat (routes.js routesBody, Mario's pick "v2 Only the words", 13 Dec): no header,
+   no bubbles, no text box. Tap anywhere to talk. The line being said is large, the line before small,
+   older lines faded. Light rises from the bottom: blue while the agent talks, gold while you talk. */
+.rtVoz {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  isolation: isolate;
+  overflow: hidden;
+  background: white;
+  cursor: pointer;
+}
+.rtVoz.typing {
+  cursor: auto;
+}
+.rtVozMark {
+  position: absolute;
+  z-index: 3;
+  top: calc(12px + env(safe-area-inset-top, 0px));
+  left: 12px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  color: var(--blue);
+  background: rgb(255 255 255 / 0.8);
+  cursor: pointer;
+}
+.rtMenu {
+  position: absolute;
+  z-index: 4;
+  top: calc(60px + env(safe-area-inset-top, 0px));
+  left: 12px;
+  display: grid;
+  min-width: 200px;
+  padding: 6px;
+  border-radius: 16px;
+  background: white;
+  box-shadow: 0 0 0 1px var(--line), 0 12px 32px rgb(25 42 107 / 0.18);
+  cursor: auto;
+}
+.rtMenu button {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 12px;
+  border-radius: 10px;
+  background: none;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.rtMenu button:hover,
+.rtMenu button:focus-visible {
+  background: var(--tint);
+}
+.rtVoz .log {
+  position: relative;
+  z-index: 1;
+  padding: calc(68px + env(safe-area-inset-top, 0px)) 26px 24px;
+  background: none;
+  -webkit-mask-image: linear-gradient(180deg, transparent 40px, #000 140px);
+  mask-image: linear-gradient(180deg, transparent 40px, #000 140px);
+}
+.rtLine {
+  margin: 0 0 16px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.rtLine.old {
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--grey);
+  opacity: 0.55;
+}
+.rtLine.prev {
+  font-size: 15px;
+  line-height: 1.4;
+  color: var(--grey);
+  opacity: 0.85;
+}
+.rtLine.now {
+  margin: 4px 0 22px;
+}
+.rtLine.now.agent {
+  font: 23px/1.3 var(--serif);
+  letter-spacing: -0.015em;
+  color: var(--ink);
+}
+.rtLine.now.you {
+  font-size: 21px;
+  line-height: 1.35;
+  color: #6b7591;
+}
+.rtLine.rtLive:empty::before {
+  content: 'Listening…';
+  opacity: 0.5;
+}
+.rtVoz .rtBlock {
+  cursor: auto;
+}
+.rtHint {
+  position: relative;
+  z-index: 2;
+  margin: 0;
+  min-height: 52px;
+  padding: 12px 20px calc(18px + var(--safe));
+  text-align: center;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.rtVoz .rtActions {
+  position: relative;
+  z-index: 2;
+  border-top: none;
+}
+.rtVoz #routesSend {
+  position: relative;
+  z-index: 2;
+  border-top: 1px solid var(--line);
+  background: white;
+}
+/* The light: three soft clouds that drift along the bottom edge. */
+.rtAurora {
+  position: absolute;
+  z-index: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: var(--h, 14%);
+  pointer-events: none;
+  opacity: var(--o, 0.5);
+  filter: blur(28px);
+  transition: height 0.7s ease, opacity 0.7s ease;
+  -webkit-mask-image: linear-gradient(0deg, #000 35%, transparent);
+  mask-image: linear-gradient(0deg, #000 35%, transparent);
+  --c1: #4d86ff;
+  --c2: #7fa6ff;
+  --c3: var(--blue);
+}
+.rtAurora i {
+  position: absolute;
+  bottom: -30%;
+  width: 70%;
+  height: 120%;
+  border-radius: 50%;
+  animation: rtDrift var(--t, 9s) ease-in-out infinite alternate;
+}
+.rtAurora i:nth-child(1) {
+  left: -20%;
+  background: var(--c1);
+}
+.rtAurora i:nth-child(2) {
+  left: 15%;
+  background: var(--c2);
+  animation-duration: calc(var(--t, 9s) * 1.3);
+  animation-direction: alternate-reverse;
+}
+.rtAurora i:nth-child(3) {
+  left: 50%;
+  background: var(--c3);
+  animation-duration: calc(var(--t, 9s) * 0.8);
+}
+@keyframes rtDrift {
+  0% {
+    transform: translateX(-12%) scaleY(0.85);
+  }
+  100% {
+    transform: translateX(14%) scaleY(1.15);
+  }
+}
+.rtVoz.agent .rtAurora {
+  --h: 42%;
+  --t: 2.4s;
+  --o: 1;
+}
+.rtVoz.you .rtAurora {
+  --h: 38%;
+  --t: 1.8s;
+  --o: 1;
+  --c1: #ffb81c;
+  --c2: #ffd56b;
+  --c3: #ff9e3d;
+}
+.rtVoz.wait .rtAurora {
+  --h: 22%;
+  --o: 0.35;
+}
+.rtVoz.typing .rtAurora {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .rtAurora i {
+    animation: none;
+  }
+}
+.rtHint span {
+  display: inline-block;
+  padding: 7px 16px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.78);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}

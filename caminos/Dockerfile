@@ -10,7 +10,11 @@ COPY caminos caminos
 COPY pool/package.json pool/package-lock.json pool/
 RUN cd pool && npm ci
 COPY pool pool
+# Javi's React community demo (community/react) -> community/dist/index.html, served at /comunidad/.
+COPY community/package.json community/package-lock.json community/
+RUN cd community && npm ci
 COPY community community
+RUN cd community && npm run build
 # The seeker web (React, caminos/web-app) -> web-app/dist, served by src/server.ts at /.
 RUN cd caminos && npm run web:build
 COPY resources/kit_hackathon_networking.zip /tmp/kit.zip

@@ -21,6 +21,7 @@ function rjApply(v, announce = true) {
   if (!rt.auth || !v || !Array.isArray(v.requests)) return // a late answer after sign-out changes nothing
   // Store the new state first, then speak: the cards read it when they paint.
   for (const r of v.requests) if (r.meeting?.analysis) rt.analyses[r.mentorId] = r.meeting.analysis
+  const before = new Map(rt.requests.map((r) => [r.mentorId, r.status]))
   rt.requests = v.requests.filter((r) => r.status !== 'sent') // nothing waiting is shown, legacy requests included
   rt.asked = v.asked || rt.asked
   rt.posts = v.posts || []
@@ -37,6 +38,15 @@ function rjApply(v, announce = true) {
   if (announce)
     for (const r of v.requests)
       if (r.status === 'cancelled' && rjShowMeeting(r.mentorId)) notify(r.cancelledBy === 'mentor' ? rjCap(r.firstName) + ' can’t make it to your chat' : 'You cancelled this chat')
+  // The real app knows when the call is over (the server marks it done 30 minutes after the booked time):
+  // the agent opens the conversation about it by itself. Demo accounts press "I had the chat" instead.
+  if (announce && !rt.busy && !rt.fb && rt.phase !== 'interview') {
+    const ended = v.requests.find((r) => r.status === 'met' && !r.meeting?.analysis && before.get(r.mentorId) === 'scheduled')
+    if (ended) {
+      notify('Your chat with ' + ended.firstName + ' has ended')
+      rjStartFeedback(ended.mentorId, true)
+    }
+  }
   if (joinedNow) render()
   else if (page === 'Routes') paintRoutes()
   rjPolling()
@@ -50,23 +60,38 @@ function rjShowMeeting(mentorId) {
 }
 
 // Ask the server again for the whole session: a waiting request is invisible to the seeker, so there is no
-// "waiting" state to stop on. Only while the tab is visible.
+// "waiting" state to stop on. Only while the tab is visible. Every 15 s, but every 5 s for 10 minutes after a
+// request (rt.askedAt, routes.js rtConfirm), so a mentor's yes shows on screen within seconds; and at once when
+// the tab becomes visible again (the mentor's page opened in another tab, then back).
+async function rjPollOnce() {
+  if (!rt.auth) return rjStopPolling()
+  if (document.hidden || rt.polling) return
+  const who = rt.auth.token
+  rt.polling = true
+  try {
+    const v = await rtPost('/api/seeker', {})
+    const seen = JSON.stringify([v.requests, v.community, v.posts])
+    if (seen === rt.lastPoll) return // nothing changed: do not repaint the screen
+    rt.lastPoll = seen
+    if (rt.auth?.token === who) rjApply(v) // the same person is still signed in
+  } catch {
+  } finally {
+    rt.polling = false
+  }
+}
 function rjPolling() {
   if (!rt.auth) return rjStopPolling()
   if (rt.poll) return
-  rt.poll = setInterval(async () => {
-    if (!rt.auth) return rjStopPolling()
-    if (document.hidden) return
-    const who = rt.auth.token
-    try {
-      const v = await rtPost('/api/seeker', {})
-      const seen = JSON.stringify([v.requests, v.community, v.posts])
-      if (seen === rt.lastPoll) return // nothing changed: do not repaint the screen
-      rt.lastPoll = seen
-      if (rt.auth?.token === who) rjApply(v) // the same person is still signed in
-    } catch {}
-  }, 15000)
+  let tick = 0
+  rt.poll = setInterval(() => {
+    tick++
+    if (tick % 3 && !(Date.now() - (rt.askedAt || 0) < 600000)) return // 15 s, or 5 s just after a request
+    rjPollOnce()
+  }, 5000)
 }
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && rt.poll) rjPollOnce()
+})
 function rjStopPolling() {
   clearInterval(rt.poll)
   rt.poll = null
@@ -148,7 +173,7 @@ function rjItem(x) {
     return `<div class="rtBlock"><div class="panel rtCard">
       <div class="row">${rtInitials(r.firstName)}<span class="identity"><strong>Chat with ${esc(r.firstName)}</strong><small>Booked: ${esc(when)} · 30 minutes</small></span><span class="badge">${met ? 'Done' : 'Booked'}</span></div>
       ${url && !met ? `<a class="secondary rtLink" href="${esc(url)}" target="_blank" rel="noopener">Join the call ${icon('arrow-up-right', 17)}</a>` : ''}
-      ${r.meeting?.analysis ? action('rjShow:' + r.mentorId, 'See what you learned', 'sparkles', 'secondary') : rt.fb?.mentorId === r.mentorId ? '' : action('rjMet:' + r.mentorId, met ? 'Tell the agent how it went' : 'I had the chat', 'message-circle-plus')}
+      ${r.meeting?.analysis ? action('rjShow:' + r.mentorId, 'See what you learned', 'sparkles', 'secondary') : rt.fb?.mentorId === r.mentorId ? '' : met ? action('rjMet:' + r.mentorId, 'Tell the agent how it went', 'message-circle-plus') : rt.auth?.account?.demo ? action('rjMet:' + r.mentorId, 'I had the chat', 'message-circle-plus') : '<p class="fine">When the call ends, I’ll ask you how it went.</p>'}
     </div></div>`
   }
   if (x.kind === 'analysis') return rjAnalysisCard(x.mentorId)
@@ -202,8 +227,47 @@ function rjAnalysisCard(mentorId) {
     ${a.advice.length ? `<h3>Advice you got</h3><ul class="rtReasons">${a.advice.map((x) => `<li>${esc(x.text)}<small class="rtSrc">${x.quote && x.quote !== x.text ? `“${esc(x.quote)}” · ` : ''}${x.from === 'transcript' ? 'from the transcript' : 'from what you told me'}</small></li>`).join('')}</ul>` : ''}
     ${a.nextSteps.length ? `<h3>Your next steps</h3><ul class="rtReasons">${a.nextSteps.map((s) => `<li>${esc(s)}</li>`).join('')}</ul>` : ''}
     ${a.secondChat ? `<div class="hint">${icon('calendar-days')} <span>A reason for a second chat: ${esc(a.secondChat)}</span></div>` : ''}
+    ${rjShareBlock(r)}
     ${rt.community ? action('page:Home', 'Go to your community', 'users', 'secondary') : action('rjJoin:' + mentorId, `Join the ${esc(a.targetRole)} community`, 'users')}
   </div></div>`
+}
+// The mentor's reward is knowing it helped: the seeker chooses to show them the next steps and the advice they took
+// (never their own notes, rating or transcript). It can be undone.
+function rjShareBlock(r) {
+  const name = esc(r.firstName)
+  return r.shared
+    ? `<div class="hint">${icon('circle-check')} <span>${rjCap(name)} can see what you took from the chat and your next steps.</span></div>${action('rjUnshare:' + r.mentorId, 'Stop sharing', 'x', 'link')}`
+    : `<p class="fine">Mentors help for free; knowing it was useful is what brings them back. Your notes and rating stay private.</p>${action('rjShare:' + r.mentorId, 'Tell ' + name + ' how it went', 'mail', 'secondary')}`
+}
+
+// --- your profile: everything the agent knows about you, in one place ---------------------------------------------
+const RJ_FIELDS = [
+  ['currentRole', 'Today'], ['education', 'Studies'], ['city', 'Based in'], ['sector', 'Sector'],
+  ['motivation', 'Why you want to change'], ['likes', 'What you enjoy'], ['dislikes', 'What drains you'],
+  ['worries', 'What holds you back'], ['constraints', 'Your limits'], ['destinationHint', 'Where you lean'], ['question', 'Your question for a mentor'],
+]
+function rjProfileView() {
+  const p = rt.intake || {}
+  const fields = RJ_FIELDS.filter(([k]) => typeof p[k] === 'string' && p[k].trim() && p[k] !== '(no answer)')
+  const chats = rt.requests.filter((r) => r.status === 'scheduled' || r.status === 'met')
+  const chat = (r) => {
+    const a = rt.analyses[r.mentorId]
+    const when = r.scheduledFor ? rjWhen(r.scheduledFor) : r.slot || ''
+    return `<div class="panel rtCard"><div class="row">${rtInitials(r.firstName)}<span class="identity"><strong>Chat with ${esc(r.firstName)}</strong><small>${esc(when)} · ${r.status === 'met' ? 'held' : 'booked'}${r.meeting?.hasTranscript ? ' · transcript added' : ''}</small></span></div>
+      ${a ? `<p class="fine">Heading to ${esc(a.targetRole)} · match ${a.match.score}/5</p>
+        ${a.advice.length ? `<ul class="rtReasons">${a.advice.map((x) => `<li>${esc(x.text)}</li>`).join('')}</ul>` : ''}
+        ${a.nextSteps.length ? `<p class="fine">Next: ${a.nextSteps.map(esc).join(' · ')}</p>` : ''}
+        <p class="fine">${r.shared ? 'Shared with your mentor' : 'Not shared with your mentor'}</p>` : r.status === 'met' ? '<p class="fine">Tell the agent how it went to add what you learned.</p>' : ''}
+    </div>`
+  }
+  return [
+    'Your profile',
+    `<p class="fine">What the agent learned from your conversation and your chats. Only you and the agent see it.</p>
+    ${fields.length ? `<dl class="rtProfile">${fields.map(([k, label]) => `<dt>${label}</dt><dd>${esc(p[k])}</dd>`).join('')}</dl>` : '<p>Talk to the agent first: your profile fills in as you answer.</p>'}
+    ${Array.isArray(p.insights) && p.insights.length ? `<h3>What the agent noticed</h3><ul class="rtReasons">${p.insights.map((x) => `<li>${esc(typeof x === 'string' ? x : x.text || '')}</li>`).join('')}</ul>` : ''}
+    ${chats.length ? `<h3>Your chats</h3>${chats.map(chat).join('')}` : ''}
+    ${rt.community ? `<h3>Your community</h3><p>${esc(rt.community.name)} · ${rt.posts.length} post${rt.posts.length === 1 ? '' : 's'}</p>` : ''}`,
+  ]
 }
 
 function rjButtons() {
@@ -212,7 +276,7 @@ function rjButtons() {
 }
 
 // --- after the chat: feedback, then conclusions ---------------------------------------------------
-async function rjStartFeedback(mentorId) {
+async function rjStartFeedback(mentorId, auto = false) {
   try {
     rjApply(await rtPost('/api/meeting/met', { mentorId }), false)
   } catch (e) {
@@ -232,7 +296,8 @@ async function rjStartFeedback(mentorId) {
     rtSay('agent', saved.at(-1).text)
     return
   }
-  rtSay('seeker', 'I had the chat.')
+  if (auto) rtSay('agent', `Your chat with ${rjReq(mentorId)?.firstName || 'your mentor'} has ended. Let’s go over how it went.`)
+  else rtSay('seeker', 'I had the chat.')
   rjFeedbackTurn(saved.filter((t) => t.role === 'seeker').length >= 3) // three answers already saved: close now
 }
 async function rjFeedbackTurn(end) {
@@ -285,6 +350,7 @@ async function rjAnalyze(mentorId) {
 
 // --- sheets: transcript, join, post ------------------------------------------------------------
 function rjView(type, id) {
+  if (type === 'rjProfile') return rjProfileView()
   if (type === 'rjTranscript') {
     const r = rjReq(id)
     return [
@@ -378,6 +444,19 @@ function rjAction(act, id) {
       return true
     case 'rjOther':
       rjOtherTime(id)
+      return true
+    case 'rjShare':
+    case 'rjUnshare':
+      rtPost('/api/meeting/share', { mentorId: id, share: act === 'rjShare' })
+        .then((v) => {
+          rjApply(v, false)
+          if (page === 'Routes') paintRoutes()
+          if (act === 'rjShare') notify('Shared with ' + (rjReq(id)?.firstName || 'your mentor'))
+        })
+        .catch((e) => notify('Could not share it: ' + e.message))
+      return true
+    case 'rjProfile':
+      openSheet('rjProfile:me')
       return true
     case 'rjShow':
       rtSay('agent', '', { kind: 'analysis', mentorId: id })

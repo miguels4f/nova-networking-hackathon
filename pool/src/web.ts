@@ -435,6 +435,7 @@ async function requestRoute(req: Req, res: Res, db: Db, url: URL, secret: string
     return html(res, 200, pages.pageBooked(ctx, {
       when: m.scheduledFor, joinUrl: `${base}/llamada`, calendar: meetingLinks(m).calendar,
       feedbackUrl: `${base}/feedback`, feedbackOpen: feedbackOpen(m), feedbackGiven: !!m.mentorFeedback, profileLink: profile,
+      roomUrl: `/mentor-room/${segs[1]}`, // the same request token opens the mentor room in caminos
     }), nonce);
   };
 

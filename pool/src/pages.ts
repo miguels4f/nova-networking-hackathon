@@ -282,6 +282,8 @@ export type BookedView = {
   feedbackGiven: boolean;
   /** The mentor's own profile page; null on the shared /reunion/ page. */
   profileLink: string | null;
+  /** The mentor room in caminos (/mentor-room/<token>): the agent's interview about their path, their feedback, and the seeker's results if shared. Mentor's page only. */
+  roomUrl?: string | null;
 };
 
 /**
@@ -298,7 +300,7 @@ export function pageBooked(ctx: Ctx, v: BookedView): string {
         ? `<p><a class="button secondary" href="${esc(v.feedbackUrl)}">We have talked</a></p>`
         : `<p class="hint">After the chat, come back to this link to tell us how it went. Three questions.</p>`;
   const body = `<h1>Your chat is booked</h1><section><p><strong>${esc(whenLabel(v.when))}</strong> (Madrid time, 30 minutes)</p>
-<p><a class="button" href="${esc(v.joinUrl)}">Join the call</a><a class="button secondary" href="${esc(v.calendar)}" target="_blank" rel="noopener">Add to Google Calendar</a></p>${after}</section>`;
+<p><a class="button" href="${esc(v.joinUrl)}">Join the call</a><a class="button secondary" href="${esc(v.calendar)}" target="_blank" rel="noopener">Add to Google Calendar</a></p>${after}${v.roomUrl ? `<p><a href="${esc(v.roomUrl)}">Talk to the Routes agent: your path before the chat, how it went after, and what the person did with your advice</a></p>` : ""}</section>`;
   return layout(ctx, "Routes: your chat", `${body}${v.profileLink ? `<p><a href="${esc(v.profileLink)}">Review or complete your mentor profile</a></p>` : ""}`, { footer: !!v.profileLink });
 }
 

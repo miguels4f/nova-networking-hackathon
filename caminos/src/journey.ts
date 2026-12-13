@@ -4,7 +4,7 @@
 // and the seeker joins the community of what they want to become. Pure functions over the seeker's record; server.ts saves.
 // A decline never reaches the seeker and the agent never swaps in another mentor (docs/DECISIONS.md, 12 Dec).
 import crypto from "node:crypto";
-import { rawStatus, statusOf, type IntroRequest, type MeetingAnalysis, type Post, type SeekerFile, type Turn } from "./interview";
+import { rawStatus, statusOf, type IntroRequest, type MentorCard, type MentorSide, type MeetingAnalysis, type Post, type SeekerFile, type Turn } from "./interview";
 import { whenText } from "./mailText";
 
 export class JourneyError extends Error {}
@@ -54,6 +54,25 @@ export function markMet(f: SeekerFile, mentorId: string, now = new Date()): Seek
   if (s === "met") return f;
   if (!(s === "scheduled" || (s === "accepted" && r.via !== "pool"))) throw new JourneyError("this chat is not booked");
   return update(f, mentorId, (x) => ({ ...x, status: "met", meeting: { metAt: now.toISOString(), feedback: [] } }));
+}
+
+/** A booked call lasts this long; once it is over the app treats it as held (the real app has no "I had the chat"). */
+export const CALL_MIN = 30;
+
+/**
+ * The real app knows the chat took place: a scheduled call whose 30 minutes are over is marked met, so the agent can ask
+ * how it went without the seeker confirming it. A cancelled call never gets here (it is not "scheduled").
+ */
+export function autoMet(f: SeekerFile, now = new Date()): SeekerFile {
+  let changed = false;
+  const requests = (f.requests ?? []).map((r) => {
+    if (rawStatus(r) !== "scheduled" || !r.scheduledFor) return r;
+    const end = Date.parse(r.scheduledFor) + CALL_MIN * 60_000;
+    if (!Number.isFinite(end) || end > now.getTime()) return r;
+    changed = true;
+    return { ...r, status: "met" as const, meeting: { metAt: new Date(end).toISOString(), feedback: [] } };
+  });
+  return changed ? { ...f, requests } : f;
 }
 
 function met(f: SeekerFile, mentorId: string) {
@@ -169,6 +188,7 @@ export function seekerView(f: SeekerFile) {
       slots: r.via === "pool" && status === "accepted" ? (r.slots ?? []) : [],
       scheduledFor: r.via === "pool" && (status === "scheduled" || status === "met") ? (r.scheduledFor ?? null) : null,
       meetingUrl: r.via === "pool" && (status === "scheduled" || status === "met") ? (r.meetingUrl ?? null) : null,
+      shared: !!r.shared,
       meeting: r.meeting ? { metAt: r.meeting.metAt, feedback: r.meeting.feedback, feedbackDone: !!r.meeting.feedbackDone, hasTranscript: !!r.meeting.transcript, analysis: r.meeting.analysis } : undefined,
     };
   });
@@ -233,6 +253,102 @@ export function templateAnalysis(r: IntroRequest, goal: string, mentorPath: stri
     nextSteps: next ? [next] : [],
     secondChat: "",
     post: useful ? `I just had my first chat with someone who made the move I'm trying to make. The most useful thing I heard: ${useful}` : how ? `First chat with someone who made the move: ${how}` : "",
+    by: "template",
+  };
+}
+
+// ---- The mentor room (/mentor-room/<token>): the mentor's own conversations with the agent ----------------------------
+// Before the call the mentor tells the agent about their path (the same kind of interview the seeker had); after it, how
+// it went. The seeker's results reach the mentor only if the seeker shares them (shareWithMentor): the mentor's reward.
+
+const MENTOR_ROOM_STATUSES = ["accepted", "scheduled", "met"];
+const mentorReq = (f: SeekerFile, mentorId: string) => {
+  const r = find(f, mentorId);
+  if (!MENTOR_ROOM_STATUSES.includes(rawStatus(r))) throw new JourneyError("this chat is not booked");
+  return r;
+};
+const known = (s: string | undefined) => (s && s !== "(no answer)" ? s : ""); // a field the agent asked twice without an answer
+const sideOf = (r: IntroRequest): MentorSide => r.mentorSide ?? { interview: [], feedback: [] };
+
+/** Saves the mentor's interview or feedback conversation. The feedback opens only once the chat took place. */
+export function recordMentorTurns(f: SeekerFile, mentorId: string, kind: "interview" | "feedback", turns: Turn[], done: boolean): SeekerFile {
+  const r = mentorReq(f, mentorId);
+  if (kind === "feedback" && rawStatus(r) !== "met") throw new JourneyError("the feedback opens after the call");
+  const side = sideOf(r);
+  const next: MentorSide = kind === "interview"
+    ? { ...side, interview: turns.slice(-40), interviewDone: side.interviewDone || done }
+    : { ...side, feedback: turns.slice(-40), feedbackDone: side.feedbackDone || done };
+  return update(f, mentorId, (x) => ({ ...x, mentorSide: next }));
+}
+
+export function recordMentorCard(f: SeekerFile, mentorId: string, card: MentorCard): SeekerFile {
+  const r = mentorReq(f, mentorId);
+  return update(f, mentorId, (x) => ({ ...x, mentorSide: { ...sideOf(r), card } }));
+}
+
+/** The seeker shows the mentor how it went (next steps and advice from the analysis). Their own notes and feedback stay private. */
+export function shareWithMentor(f: SeekerFile, mentorId: string, share = true): SeekerFile {
+  const r = met(f, mentorId);
+  if (!r.meeting?.analysis) throw new JourneyError("finish telling the agent how it went first");
+  return update(f, mentorId, (x) => ({ ...x, shared: share }));
+}
+
+/** What the mentor room shows. Never the seeker's feedback chat, transcript or contact: only what they chose to share. */
+export function mentorRoomView(f: SeekerFile, mentorId: string) {
+  const r = mentorReq(f, mentorId);
+  const side = sideOf(r);
+  const a = r.meeting?.analysis;
+  return {
+    status: rawStatus(r) as "accepted" | "scheduled" | "met",
+    seeker: { startsAs: known(f.profile.currentRole), goal: known(f.profile.destinationHint) || r.destination, question: known(r.question) },
+    scheduledFor: r.scheduledFor ?? null,
+    interview: side.interview,
+    interviewDone: !!side.interviewDone,
+    feedback: side.feedback,
+    feedbackDone: !!side.feedbackDone,
+    card: side.card ?? null,
+    outcome: r.shared && a
+      ? { targetRole: a.targetRole, nextSteps: a.nextSteps, advice: a.advice.map((x) => x.text), secondChat: a.secondChat, joined: f.community?.name ?? null }
+      : null,
+  };
+}
+
+export const MENTOR_INTERVIEW_SCRIPT = [
+  "Hi, I'm the Routes agent. Thanks for saying yes. Before your chat, tell me about your own move: where did you start, and where are you now?",
+  "What made the move work? A decision, a person, a skill you picked up?",
+  "What was the hardest part, the one you'd warn someone about?",
+  "Last one: what kind of person can you help most, and how do you like to help?",
+  "Thank you. That helps me send you the right people. Enjoy the chat.",
+];
+export const MENTOR_FEEDBACK_SCRIPT = [
+  "Hi again. How did the chat go, from your side?",
+  "What did you think of the person: what do they need next to make the move?",
+  "Was it worth your time? Would you meet them, or someone like them, again?",
+  "Thank you. When they tell me what they did with your advice, you'll see it here.",
+];
+
+/** Fixed questions for the mentor room when Claude is not available. */
+export function mentorScriptTurn(kind: "interview" | "feedback", history: Turn[], end = false): { reply: string; done: boolean } {
+  const script = kind === "interview" ? MENTOR_INTERVIEW_SCRIPT : MENTOR_FEEDBACK_SCRIPT;
+  const answered = history.filter((t) => t.role === "seeker").length;
+  const last = script.length - 1;
+  if (end || answered >= last) return { reply: script[last], done: true };
+  return { reply: script[answered], done: false };
+}
+
+/** A card without Claude: the mentor's own words, cut short. */
+export function templateMentorCard(side: MentorSide, mentorPath: string[]): MentorCard {
+  const said = (turns: Turn[]) => turns.filter((t) => t.role === "seeker").map((t) => words(t.text, 30));
+  const i = said(side.interview);
+  const fb = said(side.feedback);
+  return {
+    path: mentorPath.length ? mentorPath.join(" → ") : i[0] || "",
+    turningPoints: i.slice(1, 3),
+    helpsWith: i.slice(3, 4),
+    adviceStyle: "",
+    aboutTheChat: fb[0] || "",
+    seekerReady: fb[1] || "",
+    meetAgain: "",
     by: "template",
   };
 }

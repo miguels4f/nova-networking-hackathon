@@ -1,107 +1,107 @@
 # Road to 10: what lifts the jury score from here
 
-Proposal, Sat 12 Dec, about 15:45. Not a decision: if the team adopts it, add a row to
-`docs/DECISIONS.md`. The product stays as `docs/IDEA.md` describes it. This file is only about how
-to win with it. Jury criteria: `docs/BRIEF.md` (MVP 50%, business 25%, pitch 25%).
+Proposal for the team. First written Sat 12 Dec 15:45, updated Sat 22:08 (the 15:45 version is in
+git history). Not a decision: if the team adopts it, add a row to `docs/DECISIONS.md`. The product
+stays as `docs/IDEA.md` describes it. This file is only about how to win with it. Jury criteria:
+`docs/BRIEF.md` (MVP 50%, business 25%, pitch 25%).
 
-## Where we stand (snapshot, Sat 15:35)
+## Status, Sat 22:08
 
-Our estimate against the jury criteria: about 7 of 10, up from 6.5 for IDEA.md on paper at noon.
-This is judgement, not a measurement. The build moved fast. The risk now is four pieces built in
-parallel and no end-to-end path yet.
+Our estimate against the jury criteria: **about 7.5 of 10** (MVP 8, business 6.5, pitch 7), up
+from 7 at 15:35. This is judgement, not a measurement.
 
-| IDEA.md part | State | Where |
-|---|---|---|
-| 1. Entry and interview | Built: voice (ElevenLabs + Claude), memory across sessions, work personality, Google sign-in with demo mode. Live at https://caminos-production.up.railway.app | `main` |
-| 2. Paths and mentor match | Built on kit data. Destinations are sectors, and "FDE" needs the Nova pool's job titles (`caminos/README.md`), so the iMAT-to-FDE hero does not run on `main` yet | `main` |
-| 3. Connections | Partly built: requests with caps and opt-out, booking, onboarding, signed mentor pages. No email provider chosen yet | `data/communities-mentor-onboarding` |
-| 4. Community | Built as a separate app (circles, paired-iPhone demo) | `feat/comunidad` |
-| 5. Metrics | Not started | |
+**Done since 15:35: the demo loop works end to end on the live app.**
+- The full flow runs: interview, routes from 1,000 Nova profiles plus the kit, mentors with
+  reasons, a real intro email (ZeptoMail, `EMAIL_ALLOWLIST` only), the mentor accepts and offers
+  times, the seeker approves one, the call inside Routes, then feedback, conclusions and the
+  community.
+- The seeker never sees a decline. That is our hook, and it is built.
+- At 22:08, `/`, `/comunidad/`, `/comunidad/index.html?demo=1`, `/entrevista` and `/api/config`
+  all answered in about 0.3 s.
+- `docs/DEMO.md` has the exact lines tested on the live app, with timings.
+- `docs/kickoff/ORGANISERS_TALK_2026-12-12.md` maps the 19:53 talk point by point. Of its 10
+  points, 5 were already handled, 4 shipped the same evening, and 1 is a line for the market
+  slide. That table is a slide as it stands.
 
-The IDEA.md change "the seeker writes nothing, the agent drafts the email" is on
-`data/communities-mentor-onboarding`, not on `main`. Until it is merged, anyone building from `main`
-builds the older version.
+## Rule from now: no new features
 
-## The demo loop: one owner, running by Sat 20:00
+Only fixes on the demo path until the Sun 12:00 freeze. Features were still landing at 21:44 (voice
+glow, reminders, the React community). `feat/jaas` (Jitsi as a Service) stays unmerged: the demo
+skips the call ("fast-forward to after the chat").
 
-The seeker signs in and does the interview, sees FDE paths from Nova data and picks a mentor. The
-request goes out, the mentor opens the link on a second phone and accepts, and the seeker's screen
-shows the accept. All of it on Railway by **Sat 20:00**. Until then, no new features.
+## What keeps us from 9, and the fix for each
 
-## The moves, ranked by how much they lift the score
+Ranked by how much each lifts the score.
 
-More features will not get us to 10. Proof that it works with real people and real data will, plus
-one moment on stage the jury remembers.
-
-### 1. Real traction from the building
-Lifts: business, pitch, "works live".
-- Ramon asked for exactly this at the kickoff: test with other teams, and traction by Sunday scores
-  better (`docs/BRIEF.md`).
-- Once the loop runs on Railway, one of us works the venue with a QR code until 22:00, and again on
-  Sunday 09:00-14:00. Participants who changed careers sign up as mentors; students do the
-  interview and send requests.
-- In the pitch we report it as k of N, for example "since Sat 20:00: 23 seekers, 14 mentors,
-  9 requests, 6 accepted". Small honest numbers beat no numbers.
-
-### 2. A real accept on stage from someone outside the team
+### 1. The key moment is simulated
 Lifts: live demo, story.
-- Sunday morning, onboard a Nova staff member or an event mentor as a mentor, with their consent.
-  On stage the request reaches their phone and they tap accept in front of the jury.
-- A teammate on the second phone is the fallback.
-- Not a juror: memorable, but it can look like gaming the jury.
+- Today's demo runs in demo mode: the presenter panel clicks "Simulate the mentor's yes".
+- The real path exists: a real email reaches an allowlisted mentor, who accepts on their phone. The
+  jury wants it live. **Use the real yes for the climax**, from someone outside the team if
+  possible (a Nova staff member or an event mentor, with their consent; not a juror, which can look
+  like gaming the jury), otherwise a teammate. Keep the simulated yes as the fallback.
+- The `docs/DEMO.md` checklist applies: rehearse with a different mentor, and never send the stage
+  mentor a rehearsal request.
 
-### 3. Open with Nova's own data
-Lifts: real use of data. Two Nova people sit on the jury and know their data.
-- The hook: "74 Comillas alumni work as FDE or AI/ML engineer in Spain today, at least 2 from
-  iMAT (Nova Recruiter MCP search #3639). No first-year student knows."
-- For that, the hero has to run on saved Nova results through the pool. That is the dependency
-  `caminos/README.md` names.
+### 2. The hero and the payer do not match
+Lifts: business (problem and user, who pays).
+- The hero is an aeronautical engineer at Indra moving to FDE. The payer is universities. Someone on
+  the jury will ask "why does a university pay for him?"
+- Fix it in one line: universities pay for students **and alumni**, and he is an alumnus. Or demo a
+  Comillas student, which Javi's React demo already is.
 
-### 4. Numbers for what Claude does
+### 3. Three front doors
+Lifts: live demo, and jurors trying it themselves.
+- `/` redirects to Javi's React demo (Founders/Comillas) at `/comunidad/`.
+- The Routes agent flow is at `/comunidad/index.html` (`?demo=1` adds the presenter panel).
+- The React seeker web is at `/entrevista`.
+- **Pick one** for the pitch, the repo link and the QR code for jurors, and point `/` at it.
+
+### 4. No traction yet
+Lifts: business, pitch. Ramon asked for it at the kickoff: traction by Sunday scores better
+(`docs/BRIEF.md`).
+- Saturday's window closed at 22:00. Sunday 09:00-13:00 is what is left.
+- Other teams run the real interview on the live app. Report it as k of N in the pitch, for example
+  "since Sun 09:00: N seekers, M routes shown, K requests". Small honest numbers beat no numbers.
+- [pending] Check whether a mentor can sign up without first receiving a request. If not, only
+  seekers count.
+
+### 5. No numbers for what Claude does
 Lifts: technical depth, good use of Claude.
-- Run the check IDEA.md already specifies ("Cómo elegimos al mentor"): the team ranks the mentors for
-  20 seekers by hand and we compare with the agent, reported as "top 3 agree in k of 20".
-- Add "N of N reasons cite a profile field; uncited reasons dropped: M".
-- One person, about 2 hours on Sunday morning. Results and method go in `docs/EVAL.md`. Without
-  these numbers, our use of Claude looks like every other team's.
+- `docs/EVAL.md` is still an empty template.
+- `docs/DEMO.md` already has one measurement: the demo mentor came first in 45 of 45 wordings on
+  the team database (12 Dec). Move it to `docs/EVAL.md` with its method.
+- If there is time: "N of N reasons cite a profile field", and the ranking check from IDEA.md
+  ("Cómo elegimos al mentor"): the team ranks the mentors for 20 seekers by hand, reported as "top 3
+  agree in k of 20".
 
-### 5. A buyer signal
-Lifts: "who pays", our weakest 25% (universities, no price, no evidence yet).
-- Today: anyone on the team who knows someone at a university careers or alumni office (Comillas is
-  the obvious one) sends one line with a price: "X EUR per student a year, a pilot with one degree.
-  Would you try it?" Any reply by Sunday is a quote for the slide.
-- Next to it, evidence that the category sells: PeopleGrove reports 500+ institutions (Dec 2025
-  release; 600+ on its homepage), checked Fri 11 Dec. Category: `docs/research/prior-art.md`.
-- [pending] Find a public price anchor before setting X.
+### 6. Business is still the weakest part
+Lifts: who pays.
+- No price, no buyer signal and no slides yet.
+- A buyer signal: anyone on the team who knows someone at a university careers or alumni office
+  (Comillas is the obvious one) sends one line with a price: "X EUR per student a year, a pilot
+  with one degree. Would you try it?" Any reply by Sunday is a quote for the slide.
+- Evidence that the category sells: PeopleGrove reports 500+ institutions (Dec 2025 release; 600+
+  on its homepage), checked Fri 11 Dec. Category: `docs/research/prior-art.md`.
+- [pending] A public price anchor before setting X.
 
-### 6. Jurors try it during Q&A
-Lifts: "works live" beyond the script.
-- A QR code on the last slide. A juror types their own jump and sees real paths on their phone.
-- Text input by default: voice in a noisy room is a risk.
-- Only if the Railway deploy is stable at the Sun 12:00 freeze.
-
-### 7. One person, one loop, no feature tour
-- Five beats: the hook number (74), a 20-second interview, paths with cited reasons, the request,
-  the live accept, then traction and who pays.
+### 7. The pitch
+- Open with Nova's own data: "74 Comillas alumni work as FDE or AI/ML engineer in Spain today, at
+  least 2 from iMAT (Nova Recruiter MCP search #3639). No first-year student knows." It also ties
+  the opener to the university payer.
+- Use the organisers' talk table as the "we listened" slide.
 - Have the answer to "isn't this Boardy?" ready: Boardy connects people inside its own network who
   signed up. We find who made your exact path from real Nova trajectories and your university's
   alumni, even before they are on the platform, and the university pays.
-- Rehearse twice with a timer. Record the required 1-minute backup video Sun 12:00-13:00.
+- A QR code on the last slide so a juror can try it during Q&A, once item 3 is settled. Text input
+  by default: voice in a noisy room is a risk.
+- Slides (up to 5), the 1-minute backup video and two timed run-throughs: see the timeline.
 
-## Not now (next-steps slide)
-- The level C AI call to mentors.
-- The chat-only UI rework (`claude/project-thread-8fag76`).
-- Integrating the community app into caminos. In the pitch it gets 30 seconds as a second-device
-  prototype.
-- A metrics dashboard.
-
-## Timeline
+## Timeline, Sunday 13 Dec
 
 | When | What |
 |---|---|
-| Sat now to 20:00 | The loop end to end on Railway (one owner); the buyer message goes out |
-| Sat 20:00-22:00 | Traction in the venue (closes 22:00) |
-| Sun 09:00-12:00 | Traction, the ranking check, onboard the stage mentor, fixes |
-| Sun 12:00 | Feature freeze |
-| Sun 12:00-14:00 | Backup video, slides, two timed rehearsals |
-| Sun 15:30 | Submission and demos |
+| 09:00-12:00 | Traction in the venue; the EVAL.md line; rehearse the real yes with the stage mentor's flow (not their address); fixes on the demo path only |
+| 12:00 | Feature freeze |
+| 12:00-14:00 | Slides, the backup video, two timed run-throughs under 5 minutes |
+| 15:30 | Submission and demos |

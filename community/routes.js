@@ -66,6 +66,11 @@ const rt = {
   text: '',
   listening: null,
   spoke: false,
+  tts: false, // the server can read replies in the interview voice (/api/tts)
+  actx: null, // one shared AudioContext, created in the tap that starts dictation
+  src: null, // the audio source playing now
+  speakId: 0, // bumped on every rtSpeak and rtSilence: a late audio answer for an older id is dropped
+  speaking: false, // the agent's voice is playing
 }
 
 async function rtPost(url, data) {
@@ -99,12 +104,99 @@ function rtUpdate(item, text) {
   delete item.typing
   if (page === 'Routes') paintRoutes()
 }
-function rtSpeak(text) {
-  if (!rt.spoke || !window.speechSynthesis) return
-  speechSynthesis.cancel()
+// Spoken replies after the interview: the interview agent's ElevenLabs voice through /api/tts, played with Web Audio;
+// the browser's own voice when that is not available, so the agent never goes silent.
+const rtAudio = () => {
+  try {
+    rt.actx ||= new (window.AudioContext || window.webkitAudioContext)()
+    if (rt.actx.state === 'suspended') rt.actx.resume()
+  } catch {
+    rt.actx = null
+  }
+  return rt.actx
+}
+// What is read aloud: the reply without markdown marks, at most 800 characters (the server's limit), cut at a sentence end.
+function rtSpeech(text) {
+  const t = String(text)
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/^\s*(#+|>|[-*+]|\d+[.)])\s+/gm, '')
+    .replace(/[*_`~]+/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  if (t.length <= 800) return t
+  const cut = t.slice(0, 800)
+  const end = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('! '), cut.lastIndexOf('? '))
+  return end > 200 ? cut.slice(0, end + 1) : cut.slice(0, cut.lastIndexOf(' '))
+}
+// Stops whatever is being said (and any answer still on its way).
+function rtSilence() {
+  rt.speakId++
+  if (rt.src) {
+    const s = rt.src
+    rt.src = null
+    s.onended = null
+    try {
+      s.stop()
+    } catch {}
+  }
+  if (window.speechSynthesis) speechSynthesis.cancel()
+  if (rt.speaking) {
+    rt.speaking = false
+    if (page === 'Routes') paintRoutes()
+  }
+}
+function rtBrowserSpeak(text) {
+  if (!window.speechSynthesis) return
   const u = new SpeechSynthesisUtterance(text)
   u.lang = 'en-US'
   speechSynthesis.speak(u)
+}
+async function rtFetchSpeech(text) {
+  const r = await fetch('/api/tts', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: 'Bearer ' + rt.auth.token },
+    body: JSON.stringify({ text }),
+    signal: AbortSignal.timeout ? AbortSignal.timeout(8000) : undefined,
+  })
+  if (!r.ok) throw new Error('tts ' + r.status)
+  return r.arrayBuffer()
+}
+function rtSpeak(text) {
+  if (!rt.spoke) return
+  rtSilence()
+  const id = rt.speakId
+  const say = rtSpeech(text)
+  if (!say) return
+  if (!rt.tts || !rt.auth?.token || !rtAudio()) return rtBrowserSpeak(say)
+  rtFetchSpeech(say)
+    .then((bytes) => rt.actx.decodeAudioData(bytes))
+    .then(async (audio) => {
+      if (id !== rt.speakId) return // a newer reply or a stop came first
+      // A context that is not running plays nothing and throws nothing: give it a moment to resume, else fall back.
+      if (rt.actx.state !== 'running') {
+        await Promise.race([Promise.resolve(rt.actx.resume()).catch(() => {}), new Promise((r) => setTimeout(r, 300))])
+        if (id !== rt.speakId) return
+        if (rt.actx.state !== 'running') throw new Error('audio context not running')
+      }
+      const src = rt.actx.createBufferSource()
+      src.buffer = audio
+      src.connect(rt.actx.destination)
+      const done = () => {
+        if (rt.src !== src) return
+        rt.src = null
+        rt.speaking = false
+        if (page === 'Routes') paintRoutes()
+      }
+      src.onended = done
+      rt.src = src
+      rt.speaking = true
+      src.start()
+      setTimeout(done, audio.duration * 1000 + 1000) // backstop in case onended never fires
+      if (page === 'Routes') paintRoutes()
+    })
+    .catch(() => {
+      if (id === rt.speakId) rtBrowserSpeak(say)
+    })
 }
 
 // The Routes mark: where you are (small ring) and where you want to be (the larger ring), joined by
@@ -157,93 +249,136 @@ function rtMentorsBlock(ms) {
     )
     .join('')
 }
-function rtItem(x) {
+// Voice-first chat (Mario's v2, 13 Dec): no bubbles. Each line is loose text; the line being said is
+// large ("now"), the one before is small ("prev"), older lines are smaller and faded ("old").
+function rtItem(x, tier = 'old') {
   const j = rjItem(x) // the journey's cards: meeting, analysis (journey.js)
   if (j != null) return j
   if (x.kind === 'routes') return `<div class="rtBlock">${rtRoutesBlock(x.its)}</div>`
   if (x.kind === 'mentors') return `<div class="rtBlock">${rtMentorsBlock(x.ms)}</div>`
-  return `<div class="bubble ${x.role === 'seeker' ? 'mine' : ''} ${x.typing ? 'rtTyping' : ''}">${esc(x.text)}</div>`
+  return `<p class="rtLine ${x.role === 'seeker' ? 'you' : 'agent'} ${tier} ${x.typing ? 'rtTyping' : ''}">${esc(x.text)}</p>`
+}
+// The log with each text line's tier. While the browser dictates, what was heard so far is the "now" line.
+function rtLogBody() {
+  const live = rt.listening && !rt.keyboard
+  const texts = rt.log.map((x, i) => (x.kind ? -1 : i)).filter((i) => i >= 0)
+  const now = live ? -1 : texts.at(-1)
+  const prev = live ? texts.at(-1) : texts.at(-2)
+  return (
+    rt.log.map((x, i) => rtItem(x, i === now ? 'now' : i === prev ? 'prev' : 'old')).join('') +
+    (live ? `<p class="rtLine you now rtLive">${esc(rt.text)}</p>` : '')
+  )
 }
 
 // --- the page -----------------------------------------------------------------------------------
 function rtSignInBody() {
   const google = rt.config?.googleClientId && !rt.gisFailed
+  // Version A "Hill" (Mario, 13 Dec): the deck's first slide. Hill drawing, Javi's logo in a pill, gold marker on
+  // the goal, the sign-in buttons in one white card. Mock-ups: caminos/web-app/mockups/entrada/ (not committed).
+  const demo = rt.config?.demo
   return `<div class="rtEntry">
-    <span class="rtMark">${rtLogo(40)}</span>
-    <h2>Find someone who already made your move</h2>
-    <p>Your Routes agent gets to know you, shows you the real routes of people who started where you are, and asks them for a chat on your behalf. You only hear back when someone says yes.</p>
-    ${google ? '<div id="routesGis"></div>' : ''}
-    ${rt.config?.demo ? (google ? action('rDemo', 'Skip sign-in (demo)', '', 'link') : action('rDemo', 'Continue in demo mode', 'arrow-right')) : ''}
-    ${rt.note ? `<p class="fine rtNote" role="status">${esc(rt.note)}</p>` : ''}
-    <p class="fine">Signing in keeps your conversations so you can come back. After your first chat with a mentor, you can join the community of the job you want, with mentors and people on the same way.</p>
-  </div>`
-}
-// No buttons around the conversation: the person answers with the mic or by typing. Only the
-// feedback chat after a meeting has its own (add the transcript, done).
-function rtButtons() {
-  return rt.phase === 'feedback' ? rjButtons() : ''
-}
-// While the mic is on, the composer becomes the voice dock: a glow rising from the bottom, one
-// big mic in the middle, and the agent's sound and the way out on the right. The talk stays above.
-function rtVoiceDock() {
-  const live = rt.voiceLive
-  const mode = live ? rt.voiceMode || 'listening' : 'listening'
-  const status = !live
-    ? 'Listening… tap the mic to send'
-    : mode === 'connecting'
-    ? 'Connecting… allow the microphone'
-    : rt.voiceMuted
-    ? 'Your mic is off. Tap it to talk again'
-    : mode === 'speaking'
-    ? 'The agent is speaking… you can interrupt'
-    : 'Listening…'
-  const center = live
-    ? `<button type="button" class="rtVoiceMic" data-act="rMute" aria-label="${rt.voiceMuted ? 'Turn your mic back on' : 'Turn your mic off'}" aria-pressed="${!!rt.voiceMuted}" ${mode === 'connecting' ? 'disabled' : ''}>${icon(rt.voiceMuted ? 'mic-off' : 'mic', 30)}</button>`
-    : `<button type="button" class="rtVoiceMic" data-act="rMic" aria-label="Send what I said">${icon('mic', 30)}</button>`
-  return `<div class="rtVoice ${mode} ${live && rt.voiceMuted ? 'muted' : ''}" role="group" aria-label="Talking with the Routes agent">
-    <p class="rtVoiceStatus" role="status">${status}</p>
-    ${live ? '' : `<p class="rtVoiceCaption">${esc(rt.text)}</p>`}
-    ${center}
-    <div class="rtVoiceBar">
-      ${live ? `<button type="button" class="rtVoiceQuiet ${rt.voiceQuiet ? 'on' : ''}" data-act="rQuiet" aria-label="${rt.voiceQuiet ? 'Hear the agent again' : 'Silence the agent'}" aria-pressed="${!!rt.voiceQuiet}" ${mode === 'connecting' ? 'disabled' : ''}>${icon(rt.voiceQuiet ? 'volume-off' : 'volume-2', 22)}</button>` : ''}
-      <button type="button" class="rtVoiceEnd" data-act="rVoiceClose" aria-label="${live ? 'End the voice conversation' : 'Stop the mic and keep the text'}">${icon('x', 24)}</button>
+    <div class="rtEntryArt" role="img" aria-label="Drawing of a path up a hill to a flag"></div>
+    <span class="rtKicker"><span class="routesLogo" aria-hidden="true"><img src="assets/routes.png" alt=""></span>Routes agent</span>
+    <div class="rtEntryBody">
+      <h2>Find someone who already <em>made your move</em></h2>
+      <p class="rtLead">Your Routes agent gets to know you, shows you the real routes of people who started where you are, and asks them for a chat on your behalf. You only hear back when someone says yes.</p>
+      ${google || demo || rt.note ? `<div class="rtEntryCard">
+        ${google ? '<div id="routesGis"></div>' : ''}
+        ${demo ? (google ? action('rDemo', 'Skip sign-in (demo)', '', 'link') : action('rDemo', 'Continue in demo mode', 'arrow-right')) : ''}
+        ${rt.note ? `<p class="fine rtNote" role="status">${esc(rt.note)}</p>` : ''}
+      </div>` : ''}
+      <p class="fine">Signing in keeps your conversations so you can come back. After your first chat with a mentor, you can join the community of the job you want, with mentors and people on the same way.</p>
     </div>
   </div>`
 }
+// No buttons around the conversation: the person talks (tap anywhere) or types (menu > Type instead).
+// Only the feedback chat after a meeting has its own (add the transcript, done).
+function rtButtons() {
+  return rt.phase === 'feedback' ? rjButtons() : ''
+}
+// Who is talking, for the light at the bottom: agent (blue), you (gold), idle (faint), wait (dim).
+function rtVoiceState() {
+  if (rt.voiceLive) {
+    if (rt.voiceMode === 'connecting' || rt.voiceMuted) return 'wait'
+    return rt.voiceMode === 'speaking' ? 'agent' : 'you'
+  }
+  if (rt.speaking) return 'agent'
+  if (rt.listening) return 'you'
+  if (rt.busy) return 'agent'
+  return 'idle'
+}
+// What a tap anywhere does now, said at the bottom of the screen.
+function rtHint() {
+  if (rt.voiceLive)
+    return rt.voiceMode === 'connecting'
+      ? 'Connecting… allow the microphone'
+      : rt.voiceMode === 'speaking'
+      ? 'The agent is speaking… talk to interrupt, tap to end'
+      : 'Listening… tap to end'
+  if (rt.listening) return 'Listening… tap when you are done'
+  if (rt.busy) return 'Thinking…'
+  if (rt.phase === 'feedback' && rt.fb?.done) return ''
+  if (!rtCanTalk()) return 'Voice is not available here. Open the menu and choose Type instead'
+  return rt.phase === 'explore' ? 'Tap anywhere to ask me something' : rt.phase === 'feedback' ? 'Tap anywhere and tell me how it went' : 'Tap anywhere to talk'
+}
+const rtCanTalk = () => (rt.voice && rt.phase === 'interview') || !!SR
+// Tap anywhere on the talk (not on a card, a button or the menu): talk, send, or end the voice call.
+function rtTap() {
+  if (rt.menu) return rtMenu(false)
+  if (rt.keyboard) return
+  if (rt.voiceLive) return rtVoiceStop()
+  if (rt.busy || (rt.phase === 'feedback' && rt.fb?.done)) return
+  if (!rtCanTalk()) return rtKeyboard(true)
+  rtMic()
+}
+function rtMenu(open) {
+  rt.menu = open
+  paintRoutes()
+}
+function rtKeyboard(on) {
+  rt.menu = false
+  rt.keyboard = on
+  if (on) {
+    rtStopListening()
+    rtVoiceStop()
+  }
+  paintRoutes()
+  if (on) screenEl.querySelector('#routesSend textarea')?.focus()
+}
+// The keyboard fallback: one text field and the send button, in place of the light.
 function rtComposer() {
-  if (rt.voiceLive || rt.listening) return rtButtons() + rtVoiceDock()
   const done = rt.phase === 'feedback' && rt.fb?.done
-  const off = rt.busy || rt.voiceLive || done
-  const natural = rt.voice && rt.phase === 'interview' // the interview by voice runs on ElevenLabs
-  const on = rt.voiceLive || !!rt.listening
-  const hint = rt.voiceLive
-    ? { connecting: 'Connecting… allow the microphone', speaking: 'The agent is speaking… you can interrupt' }[rt.voiceMode] || 'Listening… tap the mic when you’re done'
-    : rt.listening
-    ? 'Listening… tap the mic to send'
-    : rt.phase === 'explore'
-    ? 'Ask me anything: what a job is, how to get there…'
-    : rt.phase === 'feedback'
-    ? 'How did it go?'
-    : 'Tap the mic and talk, or type here'
+  const off = rt.busy || done
+  const hint = rt.phase === 'explore' ? 'Ask me anything: what a job is, how to get there…' : rt.phase === 'feedback' ? 'How did it go?' : 'Type here'
   return `${rtButtons()}<form id="routesSend">
     <div class="composer">
-      ${natural || SR ? `<button type="button" class="rtMic ${on ? 'on' : ''} ${rt.voiceLive ? 'live' : ''}" data-act="rMic" aria-label="${on ? 'Stop the microphone' : 'Talk to the agent'}" aria-pressed="${on}" ${!rt.voiceLive && (rt.busy || done) ? 'disabled' : ''}>${icon('mic', 20)}</button>` : ''}
       <textarea aria-label="Message the Routes agent" maxlength="500" rows="1" name="routesText" placeholder="${hint}" ${off ? 'disabled' : ''}>${esc(rt.text)}</textarea>
       <button aria-label="Send" ${off || !rt.text.trim() ? 'disabled' : ''}>${icon('send', 20)}</button>
     </div></form>`
 }
+function rtMenuBody() {
+  return `<div class="rtMenu" role="menu">
+    <button role="menuitem" data-act="rjProfile">${icon('user', 18)}My profile</button>
+    <button role="menuitem" data-act="rType">${icon(rt.keyboard ? 'mic' : 'keyboard', 18)}${rt.keyboard ? 'Talk instead' : 'Type instead'}</button>
+    <button role="menuitem" data-act="rSignOut">${icon('log-out', 18)}Sign out</button>
+  </div>`
+}
 function routesBody() {
-  const who = rt.auth?.account
-  return `<div class="chatTop row rtTop">
-    <span class="rtMark small">${rtLogo(28)}</span>
-    <span class="identity"><strong>Routes agent</strong><small>${who ? (who.demo ? 'Demo mode' : esc((who.name || '').split(' ')[0] + ' · ' + who.email)) : 'Sign in to start'}</small></span>
-    ${who ? '<button class="link" data-act="rSignOut">Sign out</button>' : ''}
-  </div>
-  ${
-    rt.phase === 'signin'
-      ? rtSignInBody()
-      : `<div class="log" role="log" aria-label="Conversation with the Routes agent">${rt.log.map(rtItem).join('')}</div>${rtComposer()}`
-  }`
+  if (rt.phase === 'signin') {
+    // Sign-in keeps its header row (another change hides it with .rtTop:has(+ .rtEntry)).
+    return `<div class="chatTop row rtTop">
+      <span class="rtMark small">${rtLogo(28)}</span>
+      <span class="identity"><strong>Routes agent</strong><small>Sign in to start</small></span>
+    </div>${rtSignInBody()}`
+  }
+  const state = rtVoiceState()
+  return `<div class="rtVoz ${state} ${rt.keyboard ? 'typing' : ''}">
+    <button type="button" class="rtVozMark" data-act="rMenu" aria-label="Menu: My profile, ${rt.keyboard ? 'Talk' : 'Type'} instead, Sign out" aria-expanded="${!!rt.menu}">${rtLogo(30)}</button>
+    ${rt.menu ? rtMenuBody() : ''}
+    <div class="log" role="log" aria-label="Conversation with the Routes agent">${rtLogBody()}</div>
+    <div class="rtAurora" aria-hidden="true"><i></i><i></i><i></i></div>
+    ${rt.keyboard ? rtComposer() : `${rtButtons()}<p class="rtHint" role="status">${rtHint() ? `<span>${rtHint()}</span>` : ""}</p>`}
+  </div>`
 }
 function paintRoutes() {
   if (page !== 'Routes') return
@@ -264,7 +399,7 @@ function paintRoutes() {
   }
   const gis = screenEl.querySelector('#routesGis')
   if (gis && window.google?.accounts?.id)
-    google.accounts.id.renderButton(gis, { type: 'standard', theme: 'outline', size: 'large', text: 'continue_with', shape: 'pill', locale: 'en', width: 300 })
+    google.accounts.id.renderButton(gis, { type: 'standard', theme: 'outline', size: 'large', text: 'continue_with', shape: 'pill', locale: 'en', width: Math.max(200, Math.min(400, gis.clientWidth || 300)) })
 }
 function rtFit(box) {
   box.style.height = 'auto'
@@ -315,13 +450,14 @@ async function rtSignIn(url, data) {
 }
 function rtSignOut(note = '') {
   rtStopListening()
+  rtSilence() // the previous person's reply must not go on over the sign-in screen
   rt.conv?.endSession() // its onDisconnect finds voiceLive off and does nothing
   Object.assign(rt, { voiceLive: false, voiceMode: '', conv: null })
   if (window.google?.accounts?.id) google.accounts.id.disableAutoSelect()
   if (rt.auth?.account?.demo) rtStore.set('caminos.demoId', null) // a demo sign-out forgets the person: the next skip starts from scratch
   rtStore.set('caminos.auth', null)
   rjStopPolling()
-  Object.assign(rt, { auth: null, phase: 'signin', loaded: false, note, log: [], history: [], guide: [], routes: [], requests: [], asked: [], sentTo: {}, slotIx: {}, sched: {}, gone: {}, cardNote: {}, community: null, posts: [], feed: null, fb: null, analyses: {}, complete: false, routesFailed: false, mentorSearch: new Map(), sessions: 0, intake: {}, started: false, busy: false, ending: false, text: '', sessionId: rtUuid() })
+  Object.assign(rt, { auth: null, phase: 'signin', loaded: false, note, menu: false, keyboard: false, log: [], history: [], guide: [], routes: [], requests: [], asked: [], sentTo: {}, slotIx: {}, sched: {}, gone: {}, cardNote: {}, community: null, posts: [], feed: null, fb: null, analyses: {}, complete: false, routesFailed: false, mentorSearch: new Map(), sessions: 0, intake: {}, started: false, busy: false, ending: false, text: '', sessionId: rtUuid() })
   render() // locks the app again: only the agent until the next person joins a community
 }
 async function rtEnter() {
@@ -332,6 +468,7 @@ async function rtEnter() {
     rt.sessions = f.sessions.filter((s) => s.turns > 1).length
     rt.complete = !!f.complete
     rt.voice = !!f.voice
+    rt.tts = !!f.tts
     if (rt.sessions) rt.intake = f.profile
     rjApply(f, false)
     const fresh = !rt.log.length
@@ -410,12 +547,16 @@ async function rtShowMentors(it) {
   rt.busy = true
   const wait = rtSay('agent', 'Looking for who can tell you best…', { typing: true })
   let ms
+  // Full-screen search animation (shuffle.js) until the answer, success or error.
+  const stopShuffle = typeof rtShuffle === 'function' ? rtShuffle([it, ...rt.routes.filter((r) => r !== it)], { lang: 'en' }) : () => {}
   try {
     ms = await rtMentorsFor(it)
   } catch (e) {
+    stopShuffle()
     rt.busy = false
     return rtUpdate(wait, 'I couldn’t look for mentors right now (' + e.message + '). Tap the route again.')
   }
+  stopShuffle()
   rt.busy = false
   for (const m of ms) rt.mentors[m.id] = { m, dest: it }
   rtUpdate(wait, ms.length ? `To get to ${it.destination}, these people took a route like the one you’re after:` : `Nobody is available to talk about ${it.destination} right now.`)
@@ -471,6 +612,8 @@ function rtStopListening() {
   }
 }
 function rtListen() {
+  rtSilence() // the person talks: the agent stops
+  rtAudio() // created and resumed here, inside the tap, so the browser lets the replies play
   if (!SR) return notify('Voice input is not available in this browser. Type instead.')
   const rec = new SR()
   rec.lang = 'en-US'
@@ -479,7 +622,7 @@ function rtListen() {
   const before = rt.text ? rt.text.trim() + ' ' : ''
   rec.onresult = (e) => {
     rt.text = before + [...e.results].map((x) => x[0].transcript).join(' ')
-    const cap = screenEl.querySelector('.rtVoiceCaption')
+    const cap = screenEl.querySelector('.rtLive')
     if (cap) cap.textContent = rt.text
     const box = screenEl.querySelector('#routesSend textarea')
     if (box) {
@@ -530,6 +673,7 @@ function rtVoiceLib() {
 async function rtVoiceStart() {
   if (rt.busy || rt.voiceLive) return
   rtStopListening()
+  rtSilence()
   Object.assign(rt, { voiceLive: true, voiceMode: 'connecting', voiceEnd: false, voiceMuted: false, voiceQuiet: false })
   paintRoutes()
   try {
@@ -720,6 +864,7 @@ async function rtConfirm(id) {
     // Same words either way: nothing says whether this person already answered.
     if (r.ok) rjApply(r, false)
     rt.sentTo[id] = true
+    rt.askedAt = Date.now() // journey.js polls every 5 s for a while: the mentor's yes shows within seconds
     sheet.close()
     rtSay('agent', (r.ok && r.message) || RT_SENT)
     if (r.ok && rt.auth?.account?.demo) rtSay('agent', '', { kind: 'demoYes', mentorId: id }) // demo mode: stand in for the mentor
@@ -742,6 +887,12 @@ function routesRequestRows() {
 }
 
 function routesAction(act, id) {
+  if (act === 'rMenu') return rtMenu(!rt.menu), true
+  if (act === 'rType') return rtKeyboard(!rt.keyboard), true
+  if (rt.menu) {
+    rt.menu = false // any other tap closes the menu (My profile opens its sheet over the chat)
+    if (page === 'Routes') paintRoutes()
+  }
   if (rjAction(act, id)) return true
   switch (act) {
     case 'rRoute':
@@ -790,6 +941,12 @@ function routesAction(act, id) {
   }
 }
 function bindRoutes() {
+  // Tap anywhere on the talk to talk: not on a card, a link, a button, the menu or the text field.
+  screenEl.addEventListener('click', (e) => {
+    if (page !== 'Routes' || !e.target.closest('.rtVoz')) return
+    if (e.target.closest('button, a, input, textarea, select, label, form, .rtBlock, .rtCard, .rtMenu, .rtActions')) return
+    rtTap()
+  })
   screenEl.addEventListener('input', (e) => {
     if (e.target.name !== 'routesText') return
     rt.text = e.target.value

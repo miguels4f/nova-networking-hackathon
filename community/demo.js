@@ -48,10 +48,43 @@ function demoSteps() {
     { label: 'Ask the mentor for a chat', on: signedIn && !!demoMentor() && !rt.sentTo?.[demoMentor()], run: demoAsk },
     { label: 'Mentor says yes (simulated)', on: signedIn && !!id && !!rt.sentTo?.[id] && !r, run: demoYes },
     { label: 'Approve the time', on: signedIn && !!r && r.status === 'accepted' && !rt.sched?.[r.mentorId], run: () => rjApprove(r.mentorId) },
-    { label: 'The chat took place', on: signedIn && !!r && r.status === 'scheduled' && !rt.busy, run: () => rjStartFeedback(r.mentorId) },
+    // After the call the demo continues in Javi's after-call guide (/comunidad/stage?solo), same tab; Back returns here.
+    { label: 'The chat took place ↗ after the call', on: signedIn && !!r && r.status === 'scheduled' && !rt.busy, run: () => { location.href = '/comunidad/stage?solo' } },
+    { label: 'Add a sample transcript', on: signedIn && !!r && r.status === 'met' && !r.meeting?.hasTranscript && !rt.analyses?.[r.mentorId] && !rt.busy, run: () => demoTranscript(r.mentorId) },
     { label: rt.fb && !rt.fb.history.some((t) => t.role === 'seeker') ? 'Give feedback' : 'Finish the feedback', on: signedIn && !!rt.fb && !rt.fb.done && !rt.busy, run: demoFeedback },
+    { label: 'Share how it went with the mentor', on: signedIn && !!r && !!rt.analyses?.[r.mentorId] && !r.shared, run: () => rjAction('rjShare', r.mentorId) },
     { label: 'Join the community', on: signedIn && !!r && !!rt.analyses?.[r.mentorId] && !rt.community, run: () => openSheet('rjJoin:' + r.mentorId) },
+    { label: 'Open the mentor’s room ↗', on: signedIn && !!r && ['accepted', 'scheduled', 'met'].includes(r.status), run: () => demoMentorRoom(r.mentorId) },
+    { label: 'Open my profile', on: signedIn && rt.phase !== 'signin', run: () => openSheet('rjProfile:me') },
   ]
+}
+
+// A fictional transcript for the demo: the call itself is skipped on stage. Matches the feedback line above.
+const DEMO_TRANSCRIPT = `Mentor: So you're at Indra after Airbus and motorsport. What pulls you towards AI?
+Me: I miss people. I want to be close to clients, solving their problem with them.
+Mentor: That's the forward deployed job. I came from structural engineering too. Start with Python and the LLM APIs; that took me two months of evenings.
+Me: Should I do a course?
+Mentor: Build instead. Two small AI workflows for real problems at work, and write down what they saved. That's your portfolio.
+Me: And my aerospace background, is it a problem?
+Mentor: It's your selling point. Clients in industry trust someone who has shipped hardware. Lead with that.
+Me: Would you look at my first workflow?
+Mentor: Yes, send it to me in a month and we'll talk again.`
+
+async function demoTranscript(mentorId) {
+  try {
+    rjApply(await rtPost('/api/meeting/transcript', { mentorId, transcript: DEMO_TRANSCRIPT }), false)
+    notify('Sample transcript added')
+  } catch (e) {
+    notify('Could not add it: ' + e.message)
+  }
+}
+
+// Opens the mentor's room in a new tab (demo accounts: the server signs the link). The tab opens first, so the browser allows it.
+function demoMentorRoom(mentorId) {
+  const tab = window.open('about:blank', '_blank')
+  rtPost('/api/demo/mentor-room', { mentorId })
+    .then(({ url }) => { if (tab) tab.location = url; else location.assign(url) })
+    .catch((e) => { tab?.close(); notify('Could not open it: ' + e.message) })
 }
 
 async function demoStart() {
