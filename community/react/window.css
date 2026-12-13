@@ -336,6 +336,7 @@ body:has(#app.career) { background: radial-gradient(ellipse at 0% 0%, #ffffff 0%
   background: none;
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
+  box-shadow: none; /* a shadow around a see-through row still draws the row: that was the strip */
 }
 
 /* The booked call (intro.tsx): the reminders line and the button that opens the call inside the app. */

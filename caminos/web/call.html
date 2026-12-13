@@ -449,6 +449,10 @@
     gate(wasLive ? 'Call ended' : 'Call cancelled', wasLive && S.wantNotes ? 'Routes is saving the notes from your call…' : '', '', null)
     let held = false
     try { held = !!(await api('end')).held } catch {}
+    // The call took place: inside the phone app, its reminders (24 h, 12 h, 1 h before) are no longer wanted.
+    if (held && side === 'seeker' && S.info?.requestId) {
+      try { window.ReactNativeWebView?.postMessage(JSON.stringify({ routes: 'callReminders', id: S.info.requestId, cancel: true })) } catch {}
+    }
     if (side === 'seeker') {
       await sleep(held ? 900 : 250)
       return location.replace(HOME)

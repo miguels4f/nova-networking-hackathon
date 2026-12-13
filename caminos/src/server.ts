@@ -561,8 +561,8 @@ function introStage(f: SeekerFile): IntroStage {
   return { ...base, stage: "met" };
 }
 
-type CallRoomOf = { key: string; side: CallSide; sid: string; seekerId: string; mentorId: string; names: Record<CallSide, string>; when: string };
-const callNames = new Map<string, { names: Record<CallSide, string>; when: string }>();
+type CallRoomOf = { key: string; side: CallSide; sid: string; seekerId: string; mentorId: string; names: Record<CallSide, string>; when: string; requestId: string | null };
+const callNames = new Map<string, { names: Record<CallSide, string>; when: string; requestId: string | null }>();
 /** Who is calling and in which room, from the signed link in the body. `full` reads the names from the record (once per call). */
 async function callRoom(b: any, full = false): Promise<CallRoomOf> {
   const target = readCallToken(b?.t);
@@ -577,7 +577,7 @@ async function callRoom(b: any, full = false): Promise<CallRoomOf> {
     if (!v || (v.status !== "scheduled" && v.status !== "met")) throw new Forbidden("this call is not booked");
     const first = (v.firstName || "").trim();
     const mentor = first ? first.charAt(0).toUpperCase() + first.slice(1) : "Mentor";
-    known = { names: { mentor, seeker: resolveSeekerName(f, mentor) }, when: v.scheduledFor ? whenText(v.scheduledFor) : "" };
+    known = { names: { mentor, seeker: resolveSeekerName(f, mentor) }, when: v.scheduledFor ? whenText(v.scheduledFor) : "", requestId: v.requestId ?? null };
     callNames.set(key, known);
   }
   return { key, side: b.side, sid: b.sid, ...target, ...known };
@@ -1184,6 +1184,7 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
       me: c.side,
       peerName: c.names[c.side === "seeker" ? "mentor" : "seeker"],
       when: c.when,
+      requestId: c.requestId, // the name the phone app keeps this call's reminders under
       notes: liveTextReady(),
       // A demo account has nobody to email the link to: the page offers it, to open the mentor's side on another device.
       invite: isDemo(c.seekerId) && c.side === "seeker" ? `/call/${encodeURIComponent(b.t)}?me=mentor` : undefined,

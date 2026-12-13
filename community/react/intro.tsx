@@ -51,6 +51,12 @@ function askReminders(intro: IntroStage, justBooked = false) {
     app.postMessage(JSON.stringify({ routes: 'callReminders', id: intro.requestId, at: intro.scheduledFor, name: cap(intro.firstName) || 'your mentor', preview: justBooked && !!intro.demo }))
   } catch { /* the reminders are an extra: the booking stands without them */ }
 }
+/** The call took place: the app drops the reminders it still held for it. */
+function forgetReminders(intro: IntroStage) {
+  try {
+    if (intro.requestId) appBridge()?.postMessage(JSON.stringify({ routes: 'callReminders', id: intro.requestId, cancel: true }))
+  } catch { /* nothing to take back */ }
+}
 
 /** Asks the server where the introduction stands while there is something to wait for, and brings the news in. */
 export function StageWatch({ p }: { p: Phone }) {
@@ -127,6 +133,7 @@ export function IntroThread({ p, back }: { p: Phone; back: () => void }) {
     setBusy(true)
     try {
       await post(p, '/api/meeting/met', { mentorId: intro.mentorId }, 12000)
+      forgetReminders(intro)
       location.reload() // the community is rebuilt with the call in it
     } catch { setBusy(false); setNote('I could not save that. Try again.') }
   }
