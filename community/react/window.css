@@ -329,3 +329,11 @@ body:has(#app.career) { background: radial-gradient(ellipse at 0% 0%, #ffffff 0%
   font-size: 12px;
   font-weight: 500;
 }
+
+/* A chat's top row (back, who it is) sits on the page itself: no white strip across the screen under the status bar. */
+#app .waChatHeader {
+  border-bottom: 0;
+  background: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
