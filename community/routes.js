@@ -571,7 +571,8 @@ async function rtLoad() {
 }
 // Opened from the home-screen icon (display-mode standalone), not in a browser tab.
 const rtInstalled = () => window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone === true
-const rtAndroid = () => /android/i.test(navigator.userAgent)
+// Android phones and the iPhone app (its web view says RoutesApp): Google's popup cannot come back there, redirect instead.
+const rtAndroid = () => /android|RoutesApp/i.test(navigator.userAgent)
 // On Android the installed app shares Chrome's storage: a sign-in finished in Chrome ("Sign in in Chrome") is picked up
 // here as soon as it is stored, or when the person comes back to the app.
 function rtAdoptStoredAuth() {
