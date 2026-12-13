@@ -2140,24 +2140,6 @@ img.avatar {
     stroke-dashoffset: 0;
   }
 }
-.rtTreeMore {
-  margin-top: 10px;
-  padding: 14px 16px 16px;
-  border: 1px solid rgb(255 255 255 / 0.94);
-  border-radius: 18px;
-  background: var(--glass);
-  -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: blur(10px);
-  box-shadow: 0 8px 22px rgb(6 103 86 / 0.08);
-}
-.rtTreeMore p {
-  margin: 0;
-  font-size: 15px;
-  line-height: 1.4;
-}
-.rtTreeMore .primary {
-  margin-top: 12px;
-}
 /* Talking: [type] (hint) [you]. Typing: [talk] [field] [send] [you]. The same two round buttons either way. */
 .rtDock {
   position: relative;

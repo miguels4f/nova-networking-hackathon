@@ -42,7 +42,7 @@ function rtShuffle(routes, opts = {}) {
   const kicker = el('span', 'ssh-kicker')
   const logo = el('span', 'ssh-logo')
   const img = el('img')
-  img.src = assets + 'routes.png'
+  img.src = assets + 'routes-green.png' // the design system's one logo, transparent
   img.alt = ''
   logo.append(img)
   kicker.append(logo, 'Routes')

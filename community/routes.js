@@ -238,8 +238,8 @@ async function rtEnglish(texts) {
 }
 
 // The routes as a tree, not a pile of cards: the person's node on top, a trunk, and one branch per place people like
-// them ended up. Tapping a node is the choice; only then a short strip says who went that way and offers the next
-// step. Geometry in a 340-wide box (the svg stretches to the column): nodes alternate left and right of the trunk.
+// them ended up. Tapping a node is the choice: its branch lights up and the search for people on it starts, with
+// nothing to confirm. Geometry in a 340-wide box (the svg stretches to the column): nodes alternate left and right of the trunk.
 const RT_ROW = 62
 function rtTreeBlock(x) {
   const its = x.its.slice(0, 8)
@@ -268,15 +268,6 @@ function rtTreeBlock(x) {
       </button>`,
       )
       .join('')}
-  </div>
-  ${picked ? rtTreeMore(picked) : ''}`
-}
-// The chosen branch in two lines: who went that way, and the next step.
-function rtTreeMore(it) {
-  const names = (it.paths || []).map((p) => p.firstName).filter(Boolean).slice(0, 3)
-  return `<div class="rtTreeMore">
-    <p><b>${it.count} of ${it.base}</b> people who started where you are got to <b>${esc(rtEn(it.destination))}</b>${names.length ? `: ${esc(names.join(', '))}${it.count > names.length ? '…' : ''}` : ''}.${it.fit?.why?.length ? ` <span class="rtFit">${icon('sparkles', 15)} ${esc(it.fit.why[0])}</span>` : ''}</p>
-    ${action('rRoute:' + rt.routes.indexOf(it), 'Who can I talk to?', 'users')}
   </div>`
 }
 function rtMentorsBlock(ms) {
@@ -1075,12 +1066,13 @@ function routesAction(act, id) {
   if (act === 'rMenu') return rtMenu(!rt.menu), true
   if (act === 'rType') return rtKeyboard(!rt.keyboard), true
   if (act === 'rTree') {
-    // A node of the routes tree: the choice lights its branch and shows who went that way.
-    const tree = rt.log.find((x) => x.kind === 'routes' && x.its.includes(rt.routes[+id]))
-    if (tree) tree.pick = tree.pick === +id ? null : +id
+    // A node of the routes tree: the choice lights its branch and goes straight to who to talk to there.
+    const it = rt.routes[+id]
+    if (!it || rt.busy) return true
+    const tree = rt.log.find((x) => x.kind === 'routes' && x.its.includes(it))
+    if (tree) tree.pick = +id
     rt.menu = false
-    rt.stick = true
-    paintRoutes()
+    rtShowMentors(it)
     return true
   }
   if (rt.menu) {
