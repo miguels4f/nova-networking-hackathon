@@ -5,6 +5,7 @@ import {
   JourneyError, addPost, answerRequest, communityFeed, feedbackScriptTurn, joinCommunity, markMet, markSwapped, mentorSlots,
   pendingSwaps, recordFeedback, recordTranscript, seekerView, syncFromPool, templateAnalysis, autoMet,
   mentorRoomView, mentorScriptTurn, recordAnalysis, recordMentorTurns, shareWithMentor, templateMentorCard, recordMentorCard,
+  checkJoinAnswer, markNotificationsRead, notificationsView, recordJoinAnswer, type Notification,
 } from "../src/journey";
 import { groundAdvice } from "../src/claude";
 import { mentorToken, readMentorToken } from "../src/auth";
@@ -137,6 +138,138 @@ describe("pool requests on the seeker's record", () => {
     for (let i = 0; i < 8; i++) f = recordRequest(f, { ...req(`P${i}`), via: "pool" });
     expect(f.requests).toHaveLength(8);
     expect(() => recordRequest(f, req("L1"))).not.toThrow(); // legacy cap counts legacy requests only
+  });
+});
+
+// ---- notifications: built from the seeker's own record, never from what the seeker may not know -------------------------
+
+describe("notifications (the Routes section of the bell)", () => {
+  const CALL = "2026-12-15T09:00:00+01:00"; // 08:00 UTC
+  const START = Date.parse(CALL);
+  const at = (ms: number) => new Date(START + ms);
+  const MIN = 60_000;
+  const HOUR = 60 * MIN;
+  const DAY = 24 * HOUR;
+  const file = (...requests: Parameters<typeof recordRequest>[1][]): SeekerFile => requests.reduce((f, r) => recordRequest(f, r), { id: "g-12345678", profile: emptyIntake(), sessions: [] } as SeekerFile);
+  const poolReq = (mentorId: string, over: Record<string, unknown> = {}) => ({ ...req(mentorId), firstName: "Lucía", via: "pool" as const, poolRequestId: `r_${mentorId}`, ...over });
+  /** A pool request in the given state, as syncFromPool leaves it. */
+  const inState = (f: SeekerFile, mentorId: string, patch: Record<string, unknown>): SeekerFile => ({ ...f, requests: f.requests!.map((r) => (r.mentorId === mentorId ? { ...r, ...patch } : r)) });
+  const kinds = (ns: Notification[]) => ns.map((n) => n.kind);
+
+  it("accepted: the mentor said yes, pick a time (stable id, the mentor's first name, newest data from the pool)", () => {
+    const f = inState(file(poolReq("P1")), "P1", { status: "accepted", slots: ["2026-12-15T08:00:00.000Z"], answeredAt: "2026-12-12" });
+    expect(notificationsView(f, at(-3 * DAY))).toEqual([
+      { id: "r_P1:accepted", kind: "accepted", text: "Lucía accepted to talk with you. Pick a time.", at: "2026-12-12T00:00:00.000Z", read: false, requestId: "r_P1", mentorFirstName: "Lucía" },
+    ]);
+  });
+
+  it("scheduled, then upcoming within 24 h, then the confirmation of the mentor; times in Madrid", () => {
+    const f = inState(file(poolReq("P1")), "P1", { status: "scheduled", scheduledFor: CALL, scheduledAt: "2026-12-12T10:00:00.000Z", mentorConfirmedAt: "2026-12-14T09:00:00.000Z" });
+    const early = notificationsView(inState(f, "P1", { mentorConfirmedAt: undefined }), at(-3 * DAY));
+    expect(kinds(early)).toEqual(["scheduled"]);
+    expect(early[0].text).toBe("Your chat with Lucía is booked for Tuesday 15 December, 09:00 (Madrid time).");
+    const soon = notificationsView(f, at(-20 * HOUR));
+    expect(kinds(soon).sort()).toEqual(["confirmed", "scheduled", "upcoming"]);
+    const byKind = Object.fromEntries(soon.map((n) => [n.kind, n]));
+    expect(byKind.upcoming.text).toBe("Coming up: your chat with Lucía at Tuesday 15 December, 09:00 (Madrid time).");
+    expect(byKind.upcoming.at).toBe(new Date(START - DAY).toISOString());
+    expect(byKind.confirmed.text).toBe("Lucía confirmed for Tuesday 15 December, 09:00 (Madrid time).");
+    expect(notificationsView(f, at(-25 * HOUR)).some((n) => n.kind === "upcoming")).toBe(false); // more than 24 h away
+  });
+
+  it("no confirmation item until the mentor confirmed", () => {
+    const f = inState(file(poolReq("P1")), "P1", { status: "scheduled", scheduledFor: CALL, scheduledAt: "2026-12-12T10:00:00.000Z" });
+    expect(kinds(notificationsView(f, at(-2 * HOUR)))).toEqual(expect.not.arrayContaining(["confirmed"]));
+    expect(kinds(notificationsView(f, at(-2 * HOUR))).sort()).toEqual(["scheduled", "upcoming"]);
+  });
+
+  it("newest first", () => {
+    const f = inState(file(poolReq("P1")), "P1", { status: "scheduled", scheduledFor: CALL, scheduledAt: "2026-12-12T10:00:00.000Z", mentorConfirmedAt: "2026-12-14T09:00:00.000Z" });
+    const list = notificationsView(f, at(-HOUR));
+    expect(list.map((n) => n.at)).toEqual([...list.map((n) => n.at)].sort().reverse());
+    expect(list[0].kind).toBe("confirmed"); // 14 Dec 09:00 is the newest of: booked 12 Dec, coming up 14 Dec 08:00, confirmed 14 Dec 09:00
+  });
+
+  it("cancelled by the mentor says so kindly for 14 days; one the seeker cancelled themselves says nothing", () => {
+    const byMentor = inState(file(poolReq("P1")), "P1", { status: "cancelled", cancelledBy: "mentor", cancelledAt: "2026-12-13T10:00:00.000Z" });
+    const [n] = notificationsView(byMentor, new Date("2026-12-14T00:00:00Z"));
+    expect(n).toMatchObject({ kind: "cancelled", text: "Lucía can't make it to your chat. You can talk to someone else on your route.", requestId: "r_P1" });
+    expect(notificationsView(byMentor, new Date("2027-01-01T00:00:00Z"))).toEqual([]);
+    const bySeeker = inState(file(poolReq("P1")), "P1", { status: "cancelled", cancelledBy: "seeker", cancelledAt: "2026-12-13T10:00:00.000Z" });
+    expect(notificationsView(bySeeker, new Date("2026-12-14T00:00:00Z"))).toEqual([]);
+  });
+
+  it("'Did <Name> join your chat?' comes 10 minutes after the call time, until answered, and for 7 days (a met call too)", () => {
+    const sch = inState(file(poolReq("P1")), "P1", { status: "scheduled", scheduledFor: CALL, scheduledAt: "2026-12-12T10:00:00.000Z" });
+    expect(kinds(notificationsView(sch, at(5 * MIN)))).not.toContain("joined_question");
+    const asked = notificationsView(sch, at(10 * MIN));
+    expect(asked).toEqual([expect.objectContaining({ kind: "joined_question", text: "Did Lucía join your chat?", id: "r_P1:joined_question", at: at(10 * MIN).toISOString() })]);
+    expect(kinds(asked)).toEqual(["joined_question"]); // the booking items are gone once the call started
+    const met = inState(sch, "P1", { status: "met", meeting: { metAt: at(30 * MIN).toISOString(), feedback: [] } });
+    expect(kinds(notificationsView(met, at(2 * HOUR)))).toEqual(["joined_question"]);
+    expect(notificationsView(met, at(8 * DAY))).toEqual([]);
+    // answered: gone, whatever the answer was
+    expect(notificationsView(recordJoinAnswer(met, "r_P1"), at(2 * HOUR))).toEqual([]);
+  });
+
+  it("read state lives in the seeker's file (notificationsRead): markNotificationsRead with ids or all, only for items that exist", () => {
+    const f = inState(file(poolReq("P1")), "P1", { status: "scheduled", scheduledFor: CALL, scheduledAt: "2026-12-12T10:00:00.000Z", mentorConfirmedAt: "2026-12-14T09:00:00.000Z" });
+    const now = at(-HOUR);
+    expect(notificationsView(f, now).every((n) => !n.read)).toBe(true);
+    const one = markNotificationsRead(f, { ids: ["r_P1:scheduled", "r_P1:nope", "r_other:scheduled"] }, now);
+    expect(one.notificationsRead).toEqual(["r_P1:scheduled"]);
+    expect(Object.fromEntries(notificationsView(one, now).map((n) => [n.kind, n.read]))).toEqual({ scheduled: true, upcoming: false, confirmed: false });
+    expect(markNotificationsRead(one, { ids: ["r_P1:scheduled"] }, now)).toBe(one); // nothing new: the same file
+    const all = markNotificationsRead(one, { all: true }, now);
+    expect(all.notificationsRead!.sort()).toEqual(["r_P1:confirmed", "r_P1:scheduled", "r_P1:upcoming"]);
+    expect(notificationsView(all, now).every((n) => n.read)).toBe(true);
+    expect(f.notificationsRead).toBeUndefined(); // the original is not changed
+  });
+
+  it("NEVER anything about a waiting, declined, expired or optout request, a legacy request or a request without a pool id, and never a count", () => {
+    let f = file(
+      poolReq("W1"), // waiting: still "sent" on the file
+      poolReq("D1"), // a decline never reaches the file: it stays "sent" (syncFromPool); but even a stored "declined" must say nothing
+      poolReq("O1"),
+      poolReq("N1", { poolRequestId: undefined }), // a dry run: no pool request
+      req("L1"), // legacy
+    );
+    f = inState(f, "D1", { status: "declined" });
+    f = inState(f, "O1", { status: "optout" });
+    f = inState(f, "L1", { status: "accepted", slot: "Tue 15 Dec · 18:30 CET" }); // a legacy accept has its own card, not a notification
+    for (const now of [at(-3 * DAY), at(-HOUR), at(HOUR), at(10 * DAY)]) expect(notificationsView(f, now)).toEqual([]);
+    expect(JSON.stringify(notificationsView(f, at(HOUR)))).not.toMatch(/waiting|declin|expir|reject|request/i);
+    // next to a real one, only the real one shows, and nothing counts the others
+    const g = inState(f, "W1", { status: "accepted", slots: ["2026-12-15T08:00:00.000Z"], answeredAt: "2026-12-12" });
+    const list = notificationsView(g, at(-3 * DAY));
+    expect(list.map((n) => n.requestId)).toEqual(["r_W1"]);
+    expect(JSON.stringify(list)).not.toMatch(/\b[0-9]+ (requests?|people|mentors)\b|waiting|declin|expired/i);
+  });
+
+  it("syncFromPool copies the times the notifications need, and cancelling clears the confirmation", () => {
+    const slots = ["2026-12-15T08:00:00.000Z"];
+    const pool = file(poolReq("P1"));
+    const sch = syncFromPool(pool, [{ requestId: "r_P1", slots, scheduledFor: CALL, meetingUrl: "https://app.test/reunion/tok", answeredAt: "2026-12-12", scheduledAt: "2026-12-12T10:00:00.000Z", mentorConfirmedAt: "2026-12-14T09:00:00.000Z" }]);
+    expect(sch.requests![0]).toMatchObject({ status: "scheduled", answeredAt: "2026-12-12", scheduledAt: "2026-12-12T10:00:00.000Z", mentorConfirmedAt: "2026-12-14T09:00:00.000Z" });
+    const gone = syncFromPool(sch, [{ requestId: "r_P1", slots, scheduledFor: CALL, meetingUrl: null, cancelledBy: "mentor", cancelledAt: "2026-12-14T12:00:00.000Z" }]);
+    expect(gone.requests![0]).toMatchObject({ status: "cancelled", cancelledAt: "2026-12-14T12:00:00.000Z", mentorConfirmedAt: undefined });
+    expect(kinds(notificationsView(gone, new Date("2026-12-14T13:00:00Z")))).toEqual(["cancelled"]);
+    // an older sync without the new fields keeps what the file already has
+    expect(syncFromPool(sch, [{ requestId: "r_P1", slots, scheduledFor: CALL, meetingUrl: null }]).requests![0]).toMatchObject({ scheduledAt: "2026-12-12T10:00:00.000Z" });
+  });
+
+  it("checkJoinAnswer: only the seeker's own booked pool call, only once its time has passed; the first answer stands", () => {
+    const sch = inState(file(poolReq("P1")), "P1", { status: "scheduled", scheduledFor: CALL });
+    expect(checkJoinAnswer(sch, "r_P1", at(-1))).toEqual({ ok: false, reason: "too_early" });
+    expect(checkJoinAnswer(sch, "r_P1", at(0))).toEqual({ ok: true, answered: false });
+    expect(checkJoinAnswer(sch, "r_nope", at(HOUR))).toEqual({ ok: false, reason: "not_found" });
+    expect(checkJoinAnswer(file(poolReq("P1")), "r_P1", at(HOUR))).toEqual({ ok: false, reason: "not_found" }); // not booked
+    expect(checkJoinAnswer(inState(sch, "P1", { status: "cancelled", cancelledBy: "mentor", scheduledFor: undefined }), "r_P1", at(HOUR))).toEqual({ ok: false, reason: "not_found" });
+    expect(checkJoinAnswer(inState(sch, "P1", { status: "declined" }), "r_P1", at(HOUR))).toEqual({ ok: false, reason: "not_found" });
+    const answered = recordJoinAnswer(sch, "r_P1");
+    expect(answered.joinAnswered).toEqual(["r_P1"]);
+    expect(checkJoinAnswer(answered, "r_P1", at(HOUR))).toEqual({ ok: true, answered: true });
+    expect(recordJoinAnswer(answered, "r_P1")).toBe(answered);
   });
 });
 

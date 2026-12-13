@@ -174,6 +174,10 @@ CREATE TABLE IF NOT EXISTS pool_request (
   meeting_reminded_at VARCHAR(191),     -- UTC ISO: the 24 h reminder of the booked call was claimed
   cancelled_at VARCHAR(191),            -- UTC ISO: the booked call was cancelled from the link in a mail
   cancelled_by VARCHAR(191),            -- 'mentor' | 'seeker'
+  mentor_confirmed_at VARCHAR(191),     -- UTC ISO: the mentor pressed "I'll be there" on the attendance page (reminders.ts)
+  seeker_confirmed_at VARCHAR(191),     -- same, for the seeker
+  no_show_by VARCHAR(191),              -- 'mentor': the seeker said the mentor did not join (reminders.ts recordNoShow)
+  no_show_at VARCHAR(191),              -- UTC ISO: when the seeker said so; the export leaves that mentor out for 30 days
   PRIMARY KEY (id),
   KEY request_mentor (mentor_id, created_at),
   KEY request_seeker (seeker_id, created_at),
@@ -206,7 +210,8 @@ CREATE TABLE IF NOT EXISTS pool_event (
                                         -- declined, expired, meeting_held, role_switch, call_booked,
                                         -- call_rebooked, call_cancelled (booking.ts), meeting_scheduled (requests.ts),
                                         -- meeting_booked, feedback (meetings.ts), meeting_cancelled,
-                                        -- profile_refreshed (reminders.ts)
+                                        -- profile_refreshed, attendance_confirmed { requestId, by },
+                                        -- no_show { requestId, by } (reminders.ts)
   person_id VARCHAR(191),
   community_id VARCHAR(191),
   data TEXT,                            -- JSON, never names or contacts

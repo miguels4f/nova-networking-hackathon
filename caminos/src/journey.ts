@@ -112,7 +112,18 @@ export const pendingSwaps = (_f: SeekerFile): IntroRequest[] => [];
 export const markSwapped = (f: SeekerFile, _mentorId: string): SeekerFile => f;
 
 /** One accepted pool request as the pool reports it to the seeker (outreach.ts seekerUpdatesView). */
-export type PoolUpdate = { requestId: string; slots: string[]; scheduledFor: string | null; meetingUrl: string | null; cancelledBy?: "mentor" | "seeker" | null };
+export type PoolUpdate = {
+  requestId: string;
+  slots: string[];
+  scheduledFor: string | null;
+  meetingUrl: string | null;
+  cancelledBy?: "mentor" | "seeker" | null;
+  // when things happened (for the notifications): the answer's date, the others ISO instants
+  answeredAt?: string | null;
+  scheduledAt?: string | null;
+  cancelledAt?: string | null;
+  mentorConfirmedAt?: string | null;
+};
 
 // ---- Demo mode (demo accounts only): walk the whole journey on stage without a real mentor ----
 // A demo account's request never reaches the pool or anyone's inbox (server.ts), so nobody can say yes.
@@ -155,11 +166,12 @@ export function syncFromPool(f: SeekerFile, updates: PoolUpdate[]): SeekerFile {
     requests: (f.requests ?? []).map((r) => {
       const u = r.via === "pool" && r.poolRequestId ? byId.get(r.poolRequestId) : undefined;
       if (!u || rawStatus(r) === "met") return r;
+      const times = { answeredAt: u.answeredAt ?? r.answeredAt, scheduledAt: u.scheduledAt ?? r.scheduledAt, mentorConfirmedAt: u.mentorConfirmedAt ?? r.mentorConfirmedAt };
       if (u.cancelledBy)
-        return { ...r, status: "cancelled", cancelledBy: u.cancelledBy, slots: undefined, scheduledFor: undefined, slot: undefined, meetingUrl: undefined };
+        return { ...r, ...times, status: "cancelled", cancelledBy: u.cancelledBy, cancelledAt: u.cancelledAt ?? r.cancelledAt, mentorConfirmedAt: undefined, slots: undefined, scheduledFor: undefined, slot: undefined, meetingUrl: undefined };
       if (u.scheduledFor)
-        return { ...r, status: "scheduled", slots: undefined, scheduledFor: u.scheduledFor, slot: `${whenText(u.scheduledFor)} (Madrid time)`, meetingUrl: u.meetingUrl ?? undefined };
-      return { ...r, status: "accepted", slots: u.slots };
+        return { ...r, ...times, status: "scheduled", slots: undefined, scheduledFor: u.scheduledFor, slot: `${whenText(u.scheduledFor)} (Madrid time)`, meetingUrl: u.meetingUrl ?? undefined };
+      return { ...r, ...times, status: "accepted", slots: u.slots };
     }),
   };
 }
@@ -193,6 +205,98 @@ export function seekerView(f: SeekerFile) {
     };
   });
 }
+
+// ---- Notifications for the seeker (the bell of the community app: the "Routes" section of its Notifications sheet) ----
+// Built from the seeker's own record every time (nothing is stored but which ones were read), so the existing 15 s poll
+// carries them. Only what the seeker may know: a mentor said yes, the chat is booked, it is coming up, the mentor confirmed,
+// the mentor cannot make it, and the question after the call. NEVER a waiting, declined or expired request, nor a count of
+// requests: a pool request is read only from the accepted state on, and a legacy request (no pool) never shows here.
+
+export type NotificationKind = "accepted" | "scheduled" | "upcoming" | "confirmed" | "cancelled" | "joined_question";
+export type Notification = {
+  id: string; // requestId + ":" + kind: stable, so a read mark survives the next poll
+  kind: NotificationKind;
+  text: string;
+  at: string; // ISO instant: newest first
+  read: boolean;
+  requestId: string;
+  mentorFirstName: string;
+};
+
+/** "Coming up" shows from this many hours before the call. */
+export const UPCOMING_HOURS = 24;
+/** "Did <Name> join your chat?" is asked this long after the call time (a mentor can be a few minutes late), for DAYS days, until answered. */
+export const JOIN_ASK_AFTER_MIN = 10;
+export const JOIN_ASK_DAYS = 7;
+/** A cancelled chat stays in the list this many days. */
+export const CANCELLED_DAYS = 14;
+const MAX_NOTIFICATIONS = 20;
+const MAX_READ_IDS = 200;
+
+const HOUR = 60 * 60_000;
+const DAY = 24 * HOUR;
+const upper = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+const iso = (s: string | undefined, fallback: string) => {
+  const t = s ? Date.parse(s) : NaN;
+  return Number.isFinite(t) ? new Date(t).toISOString() : fallback;
+};
+const poolRequests = (f: SeekerFile) => (f.requests ?? []).filter((r) => r.via === "pool" && !!r.poolRequestId);
+
+export function notificationsView(f: SeekerFile, now = new Date()): Notification[] {
+  const read = new Set(f.notificationsRead ?? []);
+  const answered = new Set(f.joinAnswered ?? []);
+  const t = now.getTime();
+  const out: Notification[] = [];
+  for (const r of poolRequests(f)) {
+    const requestId = r.poolRequestId!;
+    const name = r.firstName || "your mentor";
+    const status = rawStatus(r);
+    const made = (kind: NotificationKind, text: string, at: string) => out.push({ id: `${requestId}:${kind}`, kind, text, at, read: read.has(`${requestId}:${kind}`), requestId, mentorFirstName: name });
+    const start = r.scheduledFor ? Date.parse(r.scheduledFor) : NaN;
+    const booked = (status === "scheduled" || status === "met") && Number.isFinite(start);
+    if (status === "accepted") made("accepted", `${upper(name)} accepted to talk with you. Pick a time.`, iso(r.answeredAt, r.at));
+    if (status === "scheduled" && booked && start > t) {
+      const when = `${whenText(r.scheduledFor!)} (Madrid time)`;
+      made("scheduled", `Your chat with ${name} is booked for ${when}.`, iso(r.scheduledAt, r.at));
+      if (start - t <= UPCOMING_HOURS * HOUR) made("upcoming", `Coming up: your chat with ${name} at ${when}.`, new Date(start - UPCOMING_HOURS * HOUR).toISOString());
+      if (r.mentorConfirmedAt) made("confirmed", `${upper(name)} confirmed for ${when}.`, iso(r.mentorConfirmedAt, r.at));
+    }
+    if (booked && t >= start + JOIN_ASK_AFTER_MIN * 60_000 && t < start + JOIN_ASK_DAYS * DAY && !answered.has(requestId)) {
+      made("joined_question", `Did ${name} join your chat?`, new Date(start + JOIN_ASK_AFTER_MIN * 60_000).toISOString());
+    }
+    // The seeker's own cancel is not news to them: only the mentor's.
+    if (status === "cancelled" && r.cancelledBy === "mentor") {
+      const at = iso(r.cancelledAt, r.at);
+      if (t - Date.parse(at) < CANCELLED_DAYS * DAY) made("cancelled", `${upper(name)} can't make it to your chat. You can talk to someone else on your route.`, at);
+    }
+  }
+  return out.sort((a, b) => b.at.localeCompare(a.at) || a.id.localeCompare(b.id)).slice(0, MAX_NOTIFICATIONS);
+}
+
+/** Marks notifications as read: the given ids (only ones that exist now, so nothing else is stored) or all of them. */
+export function markNotificationsRead(f: SeekerFile, which: { ids: string[] } | { all: true }, now = new Date()): SeekerFile {
+  const unread = notificationsView(f, now).filter((n) => !n.read).map((n) => n.id);
+  const add = "all" in which ? unread : unread.filter((id) => which.ids.includes(id));
+  if (!add.length) return f;
+  return { ...f, notificationsRead: [...new Set([...(f.notificationsRead ?? []), ...add])].slice(-MAX_READ_IDS) };
+}
+
+/**
+ * The seeker's answer to "did the mentor join?", on their own record. 'not_found' covers a request that is not theirs,
+ * not a pool request, not booked or cancelled; 'too_early' is before the call time. `answered`: they already answered
+ * (the first answer stands). The pool is told separately (outreach.ts reportNoShow); this only checks and records.
+ */
+export type JoinCheck = { ok: true; answered: boolean } | { ok: false; reason: "not_found" | "too_early" };
+export function checkJoinAnswer(f: SeekerFile, requestId: string, now = new Date()): JoinCheck {
+  const r = poolRequests(f).find((x) => x.poolRequestId === requestId);
+  const status = r ? rawStatus(r) : null;
+  const start = r?.scheduledFor ? Date.parse(r.scheduledFor) : NaN;
+  if (!r || !(status === "scheduled" || status === "met") || !Number.isFinite(start)) return { ok: false, reason: "not_found" };
+  if (start > now.getTime()) return { ok: false, reason: "too_early" };
+  return { ok: true, answered: (f.joinAnswered ?? []).includes(requestId) };
+}
+export const recordJoinAnswer = (f: SeekerFile, requestId: string): SeekerFile =>
+  (f.joinAnswered ?? []).includes(requestId) ? f : { ...f, joinAnswered: [...(f.joinAnswered ?? []), requestId].slice(-MAX_READ_IDS) };
 
 /** Community names are job titles: one community per title, whatever the capitals or spaces. */
 export const communityKey = (name: string) => name.trim().toLowerCase().replace(/\s+/g, " ");

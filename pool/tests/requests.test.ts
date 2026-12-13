@@ -279,7 +279,7 @@ dbDescribe("seekerUpdates", () => {
     const accepted = await recordRequest(db, { seekerId: "s1", mentorId: d });
     await acceptRequest(db, accepted, [MON_10, MON_9], { now: NOW });
     const updates = await seekerUpdates(db, "s1", NOW);
-    expect(updates).toEqual([{ requestId: accepted, mentorId: d, slots: [MON_9, MON_10], scheduledFor: null, cancelledBy: null }]);
+    expect(updates).toEqual([{ requestId: accepted, mentorId: d, slots: [MON_9, MON_10], scheduledFor: null, cancelledBy: null, answeredAt: "2026-12-12", scheduledAt: null, cancelledAt: null, mentorConfirmedAt: null }]);
     const ids = JSON.stringify(updates);
     for (const hidden of [sent, declined, expired, a, b, c]) expect(ids).not.toContain(hidden);
     expect(await seekerUpdates(db, "s2", NOW)).toEqual([]); // another seeker sees nothing
@@ -456,8 +456,12 @@ dbDescribe("migration of pool_request", () => {
     await (await openDb(url)).close(); // a second open must not fail
     expect(await get(db, "SELECT id, status, slots, scheduled_for, scheduled_at FROM pool_request")).toEqual({ id: "r_old", status: "accepted", slots: null, scheduled_for: null, scheduled_at: null });
     expect(await get(db, "SELECT 1 AS x FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = 'pool_request' AND index_name = 'request_seeker'")).toBeTruthy();
-    expect(await seekerUpdates(db, "s1")).toEqual([{ requestId: "r_old", mentorId: "p_old", slots: [], scheduledFor: null, cancelledBy: null }]);
+    expect(await seekerUpdates(db, "s1")).toEqual([
+      { requestId: "r_old", mentorId: "p_old", slots: [], scheduledFor: null, cancelledBy: null, answeredAt: null, scheduledAt: null, cancelledAt: null, mentorConfirmedAt: null },
+    ]);
     expect(await get(db, "SELECT intro_reminded_at, meeting_reminded_at, cancelled_at, cancelled_by FROM pool_request")).toEqual({ intro_reminded_at: null, meeting_reminded_at: null, cancelled_at: null, cancelled_by: null });
+    // the attendance and no-show columns are added too
+    expect(await get(db, "SELECT mentor_confirmed_at, seeker_confirmed_at, no_show_by, no_show_at FROM pool_request")).toEqual({ mentor_confirmed_at: null, seeker_confirmed_at: null, no_show_by: null, no_show_at: null });
     await db.close();
   });
 });

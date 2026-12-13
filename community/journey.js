@@ -13,6 +13,8 @@ Object.assign(rt, {
   fb: null, // { mentorId, history, done } while the feedback chat runs
   analyses: {}, // mentorId -> analysis
   poll: null,
+  notifications: [], // the Routes notifications the server built for this seeker (caminos/src/journey.ts notificationsView)
+  notifSeen: new Set(), // their ids: a toast only for one the seeker has not been shown yet
 })
 
 const journeyLocked = () => routesAvailable && !rt.community
@@ -23,6 +25,7 @@ function rjApply(v, announce = true) {
   for (const r of v.requests) if (r.meeting?.analysis) rt.analyses[r.mentorId] = r.meeting.analysis
   const before = new Map(rt.requests.map((r) => [r.mentorId, r.status]))
   rt.requests = v.requests.filter((r) => r.status !== 'sent') // nothing waiting is shown, legacy requests included
+  if (Array.isArray(v.notifications)) rjApplyNotifications(v.notifications, announce)
   rt.asked = v.asked || rt.asked
   rt.posts = v.posts || []
   const joinedNow = !rt.community && v.community
@@ -30,14 +33,12 @@ function rjApply(v, announce = true) {
   if (rt.community) rjApplyCommunity()
   // The server lists only what the seeker may see: a waiting, declined or expired request never appears, so the
   // first sight of one is an accept (or a booking made elsewhere). One card per mentor, drawn from the live state.
+  // The toasts for an accept or a cancel come from the notifications (rjApplyNotifications); here only the cards.
   if (announce)
-    for (const r of v.requests)
-      if ((r.status === 'accepted' || r.status === 'scheduled') && rjShowMeeting(r.mentorId) && r.status === 'accepted')
-        notify(rjCap(r.firstName) + ' accepted to talk with you')
+    for (const r of v.requests) if (r.status === 'accepted' || r.status === 'scheduled') rjShowMeeting(r.mentorId)
   // A call that was cancelled stays in the list so the seeker learns of it: its card (already in the log, or new) shows who cancelled.
   if (announce)
-    for (const r of v.requests)
-      if (r.status === 'cancelled' && rjShowMeeting(r.mentorId)) notify(r.cancelledBy === 'mentor' ? rjCap(r.firstName) + ' can’t make it to your chat' : 'You cancelled this chat')
+    for (const r of v.requests) if (r.status === 'cancelled') rjShowMeeting(r.mentorId)
   // The real app knows when the call is over (the server marks it done 30 minutes after the booked time):
   // the agent opens the conversation about it by itself. Demo accounts press "I had the chat" instead.
   if (announce && !rt.busy && !rt.fb && rt.phase !== 'interview') {
@@ -50,6 +51,74 @@ function rjApply(v, announce = true) {
   if (joinedNow) render()
   else if (page === 'Routes') paintRoutes()
   rjPolling()
+}
+
+// --- notifications: the "Routes" section of the bell's sheet --------------------------------------------
+// The server builds them (accepted, booked, coming up, confirmed, cancelled, "did they join?") and keeps which ones were read.
+// Nothing here ever mentions a waiting, declined or expired request, or how many were sent: the server never sends one.
+const rjUnread = () => (routesAvailable && rt.auth ? rt.notifications.filter((n) => !n.read).length : 0)
+/** The bell's dot: unread Routes notifications, or the prototype's own unread flag for its fictional content. */
+const rjBellOn = () => rjUnread() > 0 || !state.read
+function rjBellRefresh() {
+  for (const b of document.querySelectorAll('button[data-act=updates]')) b.classList.toggle('unread', rjBellOn())
+}
+function rjApplyNotifications(list, announce) {
+  const fresh = list.filter((n) => !n.read && !rt.notifSeen.has(n.id))
+  for (const n of list) rt.notifSeen.add(n.id)
+  rt.notifications = list
+  rjBellRefresh()
+  // One toast per new item, one after the other (the toast is a single line).
+  if (announce) fresh.slice(0, 3).forEach((n, i) => setTimeout(() => rt.auth && notify(n.text), i * 2800))
+}
+/** The sheet is open: mark what it shows as read, here at once and on the server. */
+function rjMarkRead() {
+  const ids = rt.notifications.filter((n) => !n.read).map((n) => n.id)
+  if (!ids.length) return
+  for (const n of rt.notifications) n.read = true
+  rjBellRefresh()
+  rtPost('/api/notifications/read', { ids }).catch(() => {})
+}
+function rjNotification(n) {
+  const r = rt.requests.find((x) => x.requestId === n.requestId)
+  const url = /^https?:\/\//.test(r?.meetingUrl || '') ? r.meetingUrl : ''
+  const id = esc(n.requestId)
+  let act = ''
+  if (n.kind === 'accepted') act = action('rjNotifOpen:' + n.requestId, 'Pick a time', 'arrow-right', 'secondary')
+  else if ((n.kind === 'scheduled' || n.kind === 'upcoming') && url) act = `<a class="secondary rtLink" href="${esc(url)}" target="_blank" rel="noopener">Join the call ${icon('arrow-up-right', 17)}</a>`
+  else if (n.kind === 'joined_question') act = `<div class="rtActions rtRow">${action('rjJoined:' + n.requestId, 'Yes', 'check')}${action('rjNotJoined:' + n.requestId, 'No', 'x', 'secondary')}</div>`
+  return `<div class="panel rtCard rtNote${n.read ? '' : ' new'}" data-request="${id}">
+    <div class="row">${rtInitials(n.mentorFirstName)}<span class="identity"><strong>${esc(n.text)}</strong><small>${esc(rjWhen(n.at))} (Madrid time)</small></span></div>
+    ${act}
+  </div>`
+}
+/** The "Routes" section at the top of the Notifications sheet, newest first; "" when there is nothing to say outside the locked journey. */
+function rjNotifications() {
+  if (!routesAvailable || !rt.auth) return ''
+  const items = [...rt.notifications].sort((a, b) => b.at.localeCompare(a.at))
+  if (!items.length) return journeyLocked() ? '<p class="fine">Nothing new yet. When a mentor answers, you will see it here.</p>' : ''
+  return `<h3>Routes</h3>${items.map(rjNotification).join('')}`
+}
+/** "Pick a time": the Routes tab, on the proposal of that request. */
+function rjNotifOpen(requestId) {
+  const r = rt.requests.find((x) => x.requestId === requestId)
+  if (!r) return
+  sheet.close()
+  rt.stick = true
+  go('Routes')
+  rjShowMeeting(r.mentorId)
+  paintRoutes()
+}
+/** Yes / No to "Did <Name> join your chat?": a No is a no-show for the pool; the question goes away either way. */
+async function rjJoinAnswer(requestId, joined) {
+  try {
+    const out = await rtPost('/api/no-show', { requestId, joined })
+    if (!out.ok) return notify('That chat can’t be answered right now.')
+    rjApply(out, false)
+    notify(joined ? 'Thanks for telling us.' : 'Thanks for telling us, and sorry about that. We’ll take it into account.')
+  } catch (e) {
+    return notify('Could not send it: ' + e.message)
+  }
+  if (sheet.open && historyStack.at(-1) === 'updates') openSheet('updates', true)
 }
 
 /** Adds the chat card of this mentor to the conversation unless it is already there. */
@@ -70,7 +139,7 @@ async function rjPollOnce() {
   rt.polling = true
   try {
     const v = await rtPost('/api/seeker', {})
-    const seen = JSON.stringify([v.requests, v.community, v.posts])
+    const seen = JSON.stringify([v.requests, v.community, v.posts, v.notifications])
     if (seen === rt.lastPoll) return // nothing changed: do not repaint the screen
     rt.lastPoll = seen
     if (rt.auth?.token === who) rjApply(v) // the same person is still signed in
@@ -135,6 +204,7 @@ async function rjApprove(mentorId) {
     const out = await rtPost('/api/schedule', { requestId: r.requestId, when })
     if (out.ok) {
       Object.assign(r, { status: 'scheduled', slots: [], scheduledFor: out.scheduledFor, meetingUrl: out.meetingUrl })
+      rt.notifSeen.add(r.requestId + ':scheduled') // the seeker just did this: no toast for it
       rtSay('agent', `You’re booked with ${r.firstName} for ${rjWhen(out.scheduledFor)} (Madrid time). ${rt.auth?.account?.demo ? 'Demo mode: no email is sent.' : 'You’ll each get an email with the time and the link.'} When you’ve had the chat, come back and tell me how it went.`)
     } else if (out.reason === 'already_scheduled') refresh = true
     else if (out.reason === 'not_found' || out.reason === 'unavailable') rt.gone[mentorId] = true
@@ -441,6 +511,13 @@ function rjAction(act, id) {
       return true
     case 'rjApprove':
       rjApprove(id)
+      return true
+    case 'rjNotifOpen':
+      rjNotifOpen(id)
+      return true
+    case 'rjJoined':
+    case 'rjNotJoined':
+      rjJoinAnswer(id, act === 'rjJoined')
       return true
     case 'rjOther':
       rjOtherTime(id)

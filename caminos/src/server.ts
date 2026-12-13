@@ -26,6 +26,12 @@
 //   POST /api/schedule { requestId, when }                        -> { ok: true, scheduledFor, meetingUrl } | { ok: false, reason: ScheduleError code }
 //                      the seeker approves one offered slot; each side gets its own email with the date and the link
 //   GET  /mentor/..., /reunion/<token>                            -> mentor pages and the meeting page (pool/, need DATABASE_URL)
+//   POST /api/no-show  { requestId, joined: boolean }            -> { ok: true, ...journey } | { ok: false, reason: not_found | too_early }
+//                      after the call time the seeker says whether the mentor joined (only their own scheduled, not cancelled call);
+//                      joined = false records the no-show in the pool (the mentor is left out of the list for 30 days), joined = true
+//                      records nothing there; the first answer stands
+//   POST /api/notifications/read { ids } | { all: true }         -> { ok: true, notifications }: marks Routes notifications as read
+//                      (the notifications themselves come in `notifications` of every journey answer, so of the 15 s poll)
 //   POST /api/ask      { question, history?, intake?, routes? }  -> side guide answer about careers
 //   POST /api/meetings                                           -> the seeker's accepted requests: offered slots, or the booked call (never declines)
 //   POST /api/meetings/prep     { requestId }                    -> the brief for one call (Claude, or the template; stored once)
@@ -66,11 +72,11 @@ import { analyzeMeeting, askCommunity, askGuide, draftIntroWhy, matchCommunityQu
 import { prepPayload, templatePrep } from "./prep";
 import { inDemo, recording, replayStats } from "./replay";
 import { checkDraft, contactOf, demoAccount, issueSession, mentorToken, readMentorToken, readSession, sameContact, signDraft, verifyGoogleToken } from "./auth";
-import { approveSchedule, introDryRun, requestIntro, seekerUpdatesView } from "./outreach";
+import { approveSchedule, introDryRun, reportNoShow, requestIntro, seekerUpdatesView } from "./outreach";
 import { onMeetingCancelled, reminderGate, runReminders } from "./reminders";
 import { groundedReasons, introText } from "./intro";
 import {
-  JourneyError, demoAccept, demoSchedule, addPost, answerRequest, communityFeed, feedbackScriptTurn, joinCommunity, markMet, markSwapped, mentorSlots,
+  JourneyError, checkJoinAnswer, markNotificationsRead, notificationsView, recordJoinAnswer, demoAccept, demoSchedule, addPost, answerRequest, communityFeed, feedbackScriptTurn, joinCommunity, markMet, markSwapped, mentorSlots,
   pendingSwaps, recordAnalysis, recordFeedback, recordTranscript, seekerView, syncFromPool, templateAnalysis, autoMet, mentorRoomView, mentorScriptTurn, recordMentorCard, recordMentorTurns, shareWithMentor, templateMentorCard } from "./journey";
 import { explainTerm } from "./glossary";
 import { dynamicVariables, signedUrl, voiceReady } from "./voice";
@@ -172,7 +178,7 @@ const JOURNEY_ROUTES = [
 ];
 const MEETING_ROUTES = ["/api/meetings", "/api/meetings/prep", "/api/meetings/feedback"];
 const SEEKER_ROUTES = [
-  "/api/seeker", "/api/turn", "/api/voice/start", "/api/voice/turns", "/api/draft", "/api/request", "/api/updates", "/api/schedule", "/api/demo/accept", "/api/demo/mentor-room", ...JOURNEY_ROUTES, "/api/community/recommend",
+  "/api/seeker", "/api/turn", "/api/voice/start", "/api/voice/turns", "/api/draft", "/api/request", "/api/updates", "/api/schedule", "/api/no-show", "/api/notifications/read", "/api/demo/accept", "/api/demo/mentor-room", ...JOURNEY_ROUTES, "/api/community/recommend",
   ...MEETING_ROUTES,
 ];
 const turnsOk = (h: unknown, max: number) =>
@@ -234,6 +240,16 @@ function check(b: any, path: string) {
   if (path === "/api/schedule") {
     if (typeof b.requestId !== "string" || !b.requestId || b.requestId.length > 191) throw new BadRequest("requestId is required");
     if (typeof b.when !== "string" || !b.when || b.when.length > 40) throw new BadRequest("when is required");
+    return;
+  }
+  if (path === "/api/no-show") {
+    if (typeof b.requestId !== "string" || !b.requestId || b.requestId.length > 191) throw new BadRequest("requestId is required");
+    if (typeof b.joined !== "boolean") throw new BadRequest("joined must be true or false");
+    return;
+  }
+  if (path === "/api/notifications/read") {
+    const ids = b.ids;
+    if (b.all !== true && !(Array.isArray(ids) && ids.length <= 100 && ids.every((i: unknown) => typeof i === "string" && i.length <= 250))) throw new BadRequest("ids (a list of notification ids) or all: true is required");
     return;
   }
   if (JOURNEY_ROUTES.includes(path)) {
@@ -676,6 +692,30 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
     return approveSchedule(await sharedDb(), { seekerId, requestId, when, seekerContact });
   },
 
+  // After the call time the seeker says whether the mentor joined (the notification "Did <Name> join your chat?"). A "no" is a
+  // no-show in the pool: that mentor is left out of the list for 30 days, so nobody is introduced to them again next week.
+  "/api/no-show": async ({ seekerId, requestId, joined }) => {
+    const f = await seekerWithPool(seekerId);
+    const check = checkJoinAnswer(f, requestId);
+    if (!check.ok) return check;
+    if (!check.answered) {
+      // A demo or test seeker has no row in the pool: the answer is only kept on their file.
+      if (process.env.DATABASE_URL && reachesPool(seekerId) && !requestId.startsWith("demo_")) {
+        const r = await reportNoShow(await sharedDb(), { seekerId, requestId, joined });
+        if (!r.ok) return r;
+        if (r.recorded) forgetMentors(); // the cached list must drop this mentor now, not in a minute
+      }
+      await putSeeker(recordJoinAnswer(await getSeeker(seekerId), requestId)); // re-read: the poll may have saved meanwhile
+    }
+    return { ok: true, ...journeyView(await synced(await getSeeker(seekerId))) };
+  },
+
+  "/api/notifications/read": async ({ seekerId, ids, all }) => {
+    const f = markNotificationsRead(await seekerWithPool(seekerId), all === true ? { all: true } : { ids });
+    await putSeeker(f);
+    return { ok: true, notifications: notificationsView(f) };
+  },
+
   // Demo mode: the mentor's yes, simulated (demo accounts only; their requests never reach a real mentor).
   "/api/demo/accept": async ({ seekerId, mentorId }) => {
     if (!isDemo(seekerId)) throw new BadRequest("only demo accounts can simulate a mentor's answer");
@@ -971,6 +1011,8 @@ function journeyView(f: SeekerFile) {
     asked: shown.map((r) => r.mentorId),
     community: f.community ?? null,
     posts: f.posts ?? [],
+    // The in-app notifications (journey.ts): built from the same record, so they carry the same rules (no waiting or declined request, no count).
+    notifications: notificationsView(f),
   };
 }
 

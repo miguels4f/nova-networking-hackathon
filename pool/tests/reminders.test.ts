@@ -4,21 +4,25 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { completeness } from "../src/completeness";
 import { all, get, getSecret, logEvent, run, type Db } from "../src/db";
 import { importRows } from "../src/import";
-import { cancelLink, freshLink, makeToken, meetingLink, mentorLink, profileLink, readCancelToken, readMeetingToken, requestLink } from "../src/links";
+import { attendLink, cancelLink, freshLink, makeToken, meetingLink, mentorLink, profileLink, readAttendToken, readCancelToken, readMeetingToken, requestLink } from "../src/links";
+import { poolMentors } from "../src/mentors";
 import {
   INTRO_REMINDER_DAYS,
   MEETING_MIN_BOOKED_HOURS,
   MEETING_REMINDER_HOURS,
+  NO_SHOW_DAYS,
   REFRESH_MONTHS,
   REFRESH_REASK_DAYS,
   cancelMeeting,
   claimIntroReminder,
   claimMeetingReminder,
   claimRefresh,
+  confirmAttendance,
   dueIntroReminders,
   dueMeetingReminders,
   dueRefreshes,
   markRefreshed,
+  recordNoShow,
   setOnMeetingCancelled,
 } from "../src/reminders";
 import { seekerUpdates } from "../src/requests";
@@ -429,6 +433,241 @@ dbDescribe("the cancel page", () => {
       expect(reply.body, url).toContain("This chat was cancelled.");
       expect(reply.body, url).not.toContain("Join the call");
     }
+  });
+});
+
+dbDescribe("attendance confirmation (the double opt-in the day before)", () => {
+  it("each side confirms only itself, once: a timestamp and one 'attendance_confirmed' event per side", async () => {
+    const db = await memdb();
+    const { a } = await people(db);
+    const r = await booked(db, a);
+    expect(await confirmAttendance(db, r, "mentor", AT)).toEqual({ confirmed: true, already: false, mentorId: a, seekerId: "s1", scheduledFor: CALL });
+    expect(await row(db, r)).toMatchObject({ mentor_confirmed_at: AT.toISOString(), seeker_confirmed_at: null });
+    const later = new Date(AT.getTime() + HOUR);
+    expect(await confirmAttendance(db, r, "seeker", later)).toMatchObject({ confirmed: true, already: false });
+    expect(await row(db, r)).toMatchObject({ mentor_confirmed_at: AT.toISOString(), seeker_confirmed_at: later.toISOString() });
+    expect(await events(db, "attendance_confirmed")).toEqual([
+      { person: a, data: { requestId: r, by: "mentor" } },
+      { person: a, data: { requestId: r, by: "seeker" } },
+    ]);
+  });
+
+  it("is idempotent: a second press (or two at once) changes nothing and logs nothing", async () => {
+    const db = await memdb();
+    const { a } = await people(db);
+    const r = await booked(db, a);
+    const out = await Promise.all([confirmAttendance(db, r, "mentor", AT), confirmAttendance(db, r, "mentor", AT), confirmAttendance(db, r, "mentor", AT)]);
+    expect(out.filter((o) => o.confirmed)).toHaveLength(1);
+    expect(out.filter((o) => o.already)).toHaveLength(2);
+    expect(await confirmAttendance(db, r, "mentor", new Date(AT.getTime() + DAY))).toMatchObject({ confirmed: false, already: true });
+    expect((await row(db, r))?.mentor_confirmed_at).toBe(AT.toISOString());
+    expect(await events(db, "attendance_confirmed")).toHaveLength(1);
+  });
+
+  it("only a scheduled, not cancelled, future call: anything else changes nothing", async () => {
+    const db = await memdb();
+    const { a, b, c } = await people(db);
+    const r = await booked(db, a);
+    expect((await confirmAttendance(db, r, "mentor", CALL_AT)).confirmed).toBe(false); // starts right now
+    expect((await confirmAttendance(db, r, "mentor", new Date(CALL_AT.getTime() + DAY))).confirmed).toBe(false);
+    const gone = await booked(db, b, { seeker: "s2", cancelledAt: "2026-12-13T10:00:00.000Z" });
+    expect(await confirmAttendance(db, gone, "seeker", AT)).toMatchObject({ confirmed: false, already: false });
+    expect((await confirmAttendance(db, await request(db, c, { status: "accepted" }), "mentor", AT)).confirmed).toBe(false); // never scheduled
+    expect((await confirmAttendance(db, await request(db, c, { seeker: "s3", status: "sent" }), "mentor", AT)).confirmed).toBe(false);
+    expect(await confirmAttendance(db, "r_nope", "mentor", AT)).toEqual({ confirmed: false, already: false, mentorId: "", seekerId: "", scheduledFor: null });
+    expect(await events(db, "attendance_confirmed")).toEqual([]);
+    expect(await row(db, r)).toMatchObject({ mentor_confirmed_at: null, seeker_confirmed_at: null });
+  });
+
+  it("the seeker's updates carry when the mentor confirmed (and when it was booked and answered), never the seeker's own confirmation", async () => {
+    const db = await memdb();
+    const { a } = await people(db);
+    const r = await booked(db, a);
+    await confirmAttendance(db, r, "seeker", AT);
+    expect(await seekerUpdates(db, "s1", AT)).toMatchObject([{ requestId: r, mentorConfirmedAt: null, answeredAt: "2026-12-12", scheduledAt: new Date(CALL_AT.getTime() - 3 * DAY).toISOString(), cancelledAt: null }]);
+    await confirmAttendance(db, r, "mentor", new Date(AT.getTime() + HOUR));
+    expect((await seekerUpdates(db, "s1", AT))[0].mentorConfirmedAt).toBe(new Date(AT.getTime() + HOUR).toISOString());
+  });
+
+  it("attendLink is a signed y token for one request and one side, and no other kind of token", async () => {
+    const db = await memdb();
+    const { a } = await people(db);
+    const r = await booked(db, a);
+    const link = await attendLink(db, r, "seeker");
+    expect(link).toMatch(/^http:\/\/example\.test\/mentor\/y\/[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/);
+    const token = link.split("/mentor/y/")[1];
+    expect(await readAttendToken(db, token)).toEqual({ requestId: r, side: "seeker" });
+    expect(await readAttendToken(db, (await attendLink(db, r, "mentor")).split("/mentor/y/")[1])).toEqual({ requestId: r, side: "mentor" });
+    const secret = await getSecret(db);
+    for (const kind of ["m", "r", "v", "x"] as const) expect(await readAttendToken(db, makeToken(secret, kind, `seeker:${r}`))).toBeNull();
+    expect(await readAttendToken(db, makeToken(secret, "y", r))).toBeNull(); // no side
+    expect(await readAttendToken(db, makeToken("another-secret", "y", `seeker:${r}`))).toBeNull();
+    // and a y token is no other kind
+    expect(await readCancelToken(db, token)).toBeNull();
+    expect(await readMeetingToken(db, token)).toBeNull();
+  });
+});
+
+dbDescribe("the attendance page", () => {
+  it("a GET only asks: one button 'I'll be there', the Madrid time, no contact, and nothing changes; the POST confirms that side", async () => {
+    const db = await memdb();
+    const { a } = await people(db);
+    const r = await booked(db, a);
+    const path = pathOf(await attendLink(db, r, "seeker"));
+    const get1 = await hit(db, "GET", path);
+    expect(get1.status).toBe(200);
+    expect(get1.body).toContain("Your chat is on Tuesday 15 December, 09:00");
+    expect(get1.body).toContain(`<form method="post" action="${path}">`);
+    expect(get1.body.match(/<button/g)).toHaveLength(1);
+    expect(get1.body).toContain("I'll be there</button>");
+    expect(get1.body).not.toMatch(/@|mailto:|tel:|person a/i);
+    expect(get1.headers["cache-control"]).toBe("no-store");
+    await hit(db, "GET", path);
+    expect(await row(db, r)).toMatchObject({ mentor_confirmed_at: null, seeker_confirmed_at: null });
+    expect(await events(db, "attendance_confirmed")).toEqual([]);
+
+    const post = await hit(db, "POST", path);
+    expect(post.status).toBe(200);
+    expect(post.body).toContain("You&#39;re confirmed for Tuesday 15 December, 09:00");
+    expect(post.body).not.toMatch(/@|mailto:|tel:/);
+    expect(await row(db, r)).toMatchObject({ mentor_confirmed_at: null, seeker_confirmed_at: AT.toISOString() }); // only the seeker's side
+    // a second POST and a GET after it say the same thing, without a second event and without the button
+    for (const method of ["POST", "GET"]) {
+      const again = await hit(db, method, path);
+      expect(again.status).toBe(200);
+      expect(again.body).toContain("You&#39;re confirmed");
+      expect(again.body).not.toContain("<form");
+    }
+    expect(await events(db, "attendance_confirmed")).toEqual([{ person: a, data: { requestId: r, by: "seeker" } }]);
+  });
+
+  it("the mentor's link confirms the mentor's side", async () => {
+    const db = await memdb();
+    const { a } = await people(db);
+    const r = await booked(db, a);
+    await hit(db, "POST", pathOf(await attendLink(db, r, "mentor")));
+    expect(await row(db, r)).toMatchObject({ mentor_confirmed_at: AT.toISOString(), seeker_confirmed_at: null });
+  });
+
+  it("a cancelled, past, unscheduled or unknown call says it can no longer be confirmed, and the POST changes nothing", async () => {
+    const db = await memdb();
+    const { a, b, c } = await people(db);
+    const past = await booked(db, a, { scheduledFor: "2026-12-11T09:00:00+01:00", scheduledAt: "2026-12-01T00:00:00.000Z" });
+    const unscheduled = await request(db, b, { status: "accepted" });
+    const cancelled = await booked(db, c, { cancelledAt: "2026-12-13T10:00:00.000Z" });
+    for (const id of [past, unscheduled, cancelled, "r_unknown"]) {
+      for (const method of ["GET", "POST"]) {
+        const r = await hit(db, method, pathOf(await attendLink(db, id, "mentor")));
+        expect(r.status, `${method} ${id}`).toBe(200);
+        expect(r.body).toContain("This chat can no longer be confirmed.");
+      }
+    }
+    expect(await events(db, "attendance_confirmed")).toEqual([]);
+  });
+
+  it("a y token is a 404 on every other route, and every other kind is a 404 on /mentor/y/", async () => {
+    const db = await memdb();
+    const { a } = await people(db);
+    const r = await booked(db, a);
+    const secret = await getSecret(db);
+    const y = (await attendLink(db, r, "seeker")).split("/mentor/y/")[1];
+    for (const url of [`/mentor/${y}`, `/mentor/${y}/profile`, `/mentor/${y}/fresh`, `/mentor/r/${y}?a=accept`, `/mentor/r/${y}/optout`, `/mentor/r/${y}/feedback`, `/mentor/x/${y}`]) {
+      expect((await hit(db, "GET", url)).status, url).toBe(404);
+    }
+    expect((await hit(db, "POST", `/mentor/x/${y}`)).status).toBe(404); // a y token cannot cancel
+    expect((await hit(db, "POST", `/mentor/${y}/optout`)).status).toBe(404);
+    expect((await hit(db, "POST", `/mentor/r/${y}/answer`, form({ a: "decline" }))).status).toBe(404);
+    expect((await hit(db, "GET", `/reunion/${y}`, "", handleMeeting)).status).toBe(404);
+    for (const kind of ["m", "r", "v", "x"] as const) {
+      const bad = makeToken(secret, kind, kind === "m" ? a : kind === "x" ? `seeker:${r}` : r);
+      expect((await hit(db, "GET", `/mentor/y/${bad}`)).status, kind).toBe(404);
+      expect((await hit(db, "POST", `/mentor/y/${bad}`)).status, kind).toBe(404);
+    }
+    for (const url of ["/mentor/y", "/mentor/y/", "/mentor/y/nope", `/mentor/y/${y}/extra`, `/mentor/y/${y.slice(0, -3)}AAA`]) {
+      expect((await hit(db, "GET", url)).status, url).toBe(404);
+    }
+    expect((await hit(db, "PUT", `/mentor/y/${y}`)).status).toBe(405);
+    expect(await events(db, "attendance_confirmed")).toEqual([]);
+  });
+});
+
+dbDescribe("no-show tracking", () => {
+  const AFTER = new Date(CALL_AT.getTime() + 20 * 60_000); // 20 minutes into the call
+  it("constant: a no-show keeps the mentor out for 30 days", () => expect(NO_SHOW_DAYS).toBe(30));
+
+  it("joined = false records no_show_by = 'mentor', no_show_at and one 'no_show' event; the first report counts, a repeat records nothing", async () => {
+    const db = await memdb();
+    const { a } = await people(db);
+    const r = await booked(db, a);
+    expect(await recordNoShow(db, { requestId: r, seekerId: "s1", joined: false }, AFTER)).toEqual({ ok: true, recorded: true });
+    expect(await row(db, r)).toMatchObject({ no_show_by: "mentor", no_show_at: AFTER.toISOString() });
+    expect(await events(db, "no_show")).toEqual([{ person: a, data: { requestId: r, by: "mentor" } }]);
+    expect(await recordNoShow(db, { requestId: r, seekerId: "s1", joined: false }, new Date(AFTER.getTime() + HOUR))).toEqual({ ok: true, recorded: false });
+    expect((await row(db, r))?.no_show_at).toBe(AFTER.toISOString());
+    expect(await events(db, "no_show")).toHaveLength(1);
+  });
+
+  it("joined = true records nothing", async () => {
+    const db = await memdb();
+    const { a } = await people(db);
+    const r = await booked(db, a);
+    expect(await recordNoShow(db, { requestId: r, seekerId: "s1", joined: true }, AFTER)).toEqual({ ok: true, recorded: false });
+    expect(await row(db, r)).toMatchObject({ no_show_by: null, no_show_at: null });
+    expect(await events(db, "no_show")).toEqual([]);
+  });
+
+  it("two reports at once record once", async () => {
+    const db = await memdb();
+    const { a } = await people(db);
+    const r = await booked(db, a);
+    const out = await Promise.all([1, 2, 3].map(() => recordNoShow(db, { requestId: r, seekerId: "s1", joined: false }, AFTER)));
+    expect(out.filter((o) => o.ok && o.recorded)).toHaveLength(1);
+    expect(await events(db, "no_show")).toHaveLength(1);
+  });
+
+  it("only the seeker's own scheduled, not cancelled call, and only once its time has passed", async () => {
+    const db = await memdb();
+    const { a, b, c } = await people(db);
+    const r = await booked(db, a);
+    // before the call time (and exactly at it: the call time has passed from the first instant)
+    expect(await recordNoShow(db, { requestId: r, seekerId: "s1", joined: false }, new Date(CALL_AT.getTime() - 1))).toEqual({ ok: false, reason: "too_early" });
+    // another seeker's, a cancelled one, one never scheduled, one not accepted, an unknown one: always the same answer
+    expect(await recordNoShow(db, { requestId: r, seekerId: "s2", joined: false }, AFTER)).toEqual({ ok: false, reason: "not_found" });
+    const gone = await booked(db, b, { cancelledAt: "2026-12-13T10:00:00.000Z" });
+    expect(await recordNoShow(db, { requestId: gone, seekerId: "s1", joined: false }, AFTER)).toEqual({ ok: false, reason: "not_found" });
+    const unscheduled = await request(db, c, { status: "accepted" });
+    expect(await recordNoShow(db, { requestId: unscheduled, seekerId: "s1", joined: false }, AFTER)).toEqual({ ok: false, reason: "not_found" });
+    const sent = await request(db, c, { seeker: "s1", status: "sent" });
+    expect(await recordNoShow(db, { requestId: sent, seekerId: "s1", joined: false }, AFTER)).toEqual({ ok: false, reason: "not_found" });
+    expect(await recordNoShow(db, { requestId: "r_nope", seekerId: "s1", joined: false }, AFTER)).toEqual({ ok: false, reason: "not_found" });
+    expect(await events(db, "no_show")).toEqual([]);
+    expect(await recordNoShow(db, { requestId: r, seekerId: "s1", joined: false }, CALL_AT)).toEqual({ ok: true, recorded: true });
+  });
+
+  it("the export leaves out a mentor with a no-show in the last 30 days, and takes them back after", async () => {
+    const db = await memdb();
+    const { a, b } = await people(db);
+    const ids = async () => (await poolMentors(db)).map((m) => m.id).sort();
+    expect(await ids()).toEqual([a, b, await idOf(db, "Person C")].sort());
+    const r = await booked(db, a);
+    await run(db, "UPDATE pool_request SET no_show_by = 'mentor', no_show_at = ? WHERE id = ?", AT.toISOString(), r);
+    expect(await ids()).toEqual([b, await idOf(db, "Person C")].sort());
+    // POOL_NOW is 12 Dec 00:00 UTC: a report 29 days old still counts, one 31 days old no longer does
+    await run(db, "UPDATE pool_request SET no_show_at = ? WHERE id = ?", new Date(AT.getTime() - 29 * DAY).toISOString(), r);
+    expect(await ids()).toEqual([b, await idOf(db, "Person C")].sort());
+    await run(db, "UPDATE pool_request SET no_show_at = ? WHERE id = ?", new Date(AT.getTime() - 31 * DAY).toISOString(), r);
+    expect(await ids()).toEqual([a, b, await idOf(db, "Person C")].sort());
+  });
+
+  it("another seeker's request to that mentor does not bring them back, and one no-show by a seeker does not hide anyone else", async () => {
+    const db = await memdb();
+    const { a, b } = await people(db);
+    const r = await booked(db, a);
+    await recordNoShow(db, { requestId: r, seekerId: "s1", joined: false }, AFTER);
+    await booked(db, a, { seeker: "s2" });
+    const exported = (await poolMentors(db)).map((m) => m.id);
+    expect(exported).not.toContain(a);
+    expect(exported).toContain(b);
   });
 });
 

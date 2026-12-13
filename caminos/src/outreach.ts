@@ -6,7 +6,7 @@
 // emailed during the hackathon; names and addresses never reach a log line or pool_event.data (only the request id).
 import type { Db } from "../../pool/src/db";
 import {
-  RequestRefused, ScheduleError, logEvent, meetingLink, mentorContact, mentorLink, recordRequest, requestLink, scheduleRequest, seekerUpdates, stopLink, type MentorContact,
+  RequestRefused, ScheduleError, logEvent, meetingLink, mentorContact, mentorLink, recordNoShow, recordRequest, requestLink, scheduleRequest, seekerUpdates, stopLink, type MentorContact,
 } from "../../pool/src/index";
 import { sendMail } from "./mail";
 import type { IntroCard } from "./intro";
@@ -21,11 +21,12 @@ export type OutreachDeps = {
   meetingLink: typeof meetingLink;
   seekerUpdates: typeof seekerUpdates;
   scheduleRequest: typeof scheduleRequest;
+  recordNoShow: typeof recordNoShow;
   logEvent: typeof logEvent;
   sendMail: typeof sendMail;
   log: (line: string) => void;
 };
-const real: OutreachDeps = { recordRequest, mentorContact, requestLink, mentorLink, stopLink, meetingLink, seekerUpdates, scheduleRequest, logEvent, sendMail, log: console.log };
+const real: OutreachDeps = { recordRequest, mentorContact, requestLink, mentorLink, stopLink, meetingLink, seekerUpdates, scheduleRequest, recordNoShow, logEvent, sendMail, log: console.log };
 const withDeps = (d: Partial<OutreachDeps>): OutreachDeps => ({ ...real, ...d });
 
 export type Cited = { text: string; field: string; value: string };
@@ -130,6 +131,11 @@ export type UpdateView = {
   scheduledFor: string | null;
   meetingUrl: string | null;
   cancelledBy: "mentor" | "seeker" | null;
+  /** When things happened, for the notifications (journey.ts): the answer's date, the others ISO instants; null when it did not happen. */
+  answeredAt: string | null;
+  scheduledAt: string | null;
+  cancelledAt: string | null;
+  mentorConfirmedAt: string | null;
 };
 
 /**
@@ -155,9 +161,24 @@ export async function seekerUpdatesView(db: Db, seekerId: string, deps: Partial<
       scheduledFor: cancelledBy ? null : u.scheduledFor,
       meetingUrl: u.scheduledFor && !cancelledBy ? await d.meetingLink(db, u.requestId) : null,
       cancelledBy,
+      answeredAt: u.answeredAt,
+      scheduledAt: u.scheduledAt,
+      cancelledAt: u.cancelledAt,
+      mentorConfirmedAt: cancelledBy ? null : u.mentorConfirmedAt,
     });
   }
   return out;
+}
+
+export type NoShowReport = { ok: true; recorded: boolean } | { ok: false; reason: "not_found" | "too_early" };
+
+/**
+ * After the call time the seeker says whether the mentor joined. joined = false records the no-show in the pool (the mentor is
+ * then left out of the mentor list for 30 days); joined = true records nothing. The pool checks that it is the seeker's own
+ * scheduled call and that its time has passed. A failure other than that propagates (the route answers a 500).
+ */
+export async function reportNoShow(db: Db, a: { seekerId: string; requestId: string; joined: boolean }, deps: Partial<OutreachDeps> = {}): Promise<NoShowReport> {
+  return withDeps(deps).recordNoShow(db, a);
 }
 
 export type ScheduleResult =

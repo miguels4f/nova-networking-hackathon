@@ -6,7 +6,7 @@ import { getSecret, type Db } from "./db";
 // build a link for another person or request. The id is readable inside the token (it is not a secret);
 // the signature is what makes the link unguessable. Links do not expire: the mentor opens them from an email.
 
-export type TokenKind = "m" | "r" | "v" | "x"; // m = a mentor's own page, r = answer to one request, v = the meeting of one request (/reunion/), x = cancel one request's call (/mentor/x/, either side)
+export type TokenKind = "m" | "r" | "v" | "x" | "y"; // m = a mentor's own page, r = answer to one request, v = the meeting of one request (/reunion/), x = cancel one request's call (/mentor/x/, either side), y = confirm attendance at one request's call (/mentor/y/, either side)
 
 const b64 = (x: string | Buffer): string => Buffer.from(x).toString("base64url");
 
@@ -25,7 +25,7 @@ export function readToken(secret: string, token: string): { kind: TokenKind; id:
   const given = Buffer.from(sig, "base64url");
   const want = signature(secret, payload);
   if (given.length !== want.length || !crypto.timingSafeEqual(given, want)) return null;
-  const m = /^([mrvx]):(.{1,191})$/s.exec(Buffer.from(payload, "base64url").toString("utf8"));
+  const m = /^([mrvxy]):(.{1,191})$/s.exec(Buffer.from(payload, "base64url").toString("utf8"));
   return m ? { kind: m[1] as TokenKind, id: m[2] } : null;
 }
 
@@ -67,6 +67,18 @@ export async function cancelLink(db: Db, requestId: string, side: "mentor" | "se
 export async function readCancelToken(db: Db, token: string): Promise<{ requestId: string; side: "mentor" | "seeker" } | null> {
   const t = readToken(await getSecret(db), token);
   const m = t?.kind === "x" ? /^(mentor|seeker):(.+)$/s.exec(t.id) : null;
+  return m ? { side: m[1] as "mentor" | "seeker", requestId: m[2] } : null;
+}
+
+/** The link that confirms attendance the day before: <PUBLIC_URL>/mentor/y/<y token>. A GET shows one button ("I'll be there"), only the POST confirms. The token holds the request id and which side holds the link (it confirms only that side), and opens nothing else. Safe for a mail the seeker reads. */
+export async function attendLink(db: Db, requestId: string, side: "mentor" | "seeker"): Promise<string> {
+  return `${publicUrl()}/mentor/y/${makeToken(await getSecret(db), "y", `${side}:${requestId}`)}`;
+}
+
+/** The request and the side inside an attendance token, or null when it is malformed, wrongly signed or another kind of token. */
+export async function readAttendToken(db: Db, token: string): Promise<{ requestId: string; side: "mentor" | "seeker" } | null> {
+  const t = readToken(await getSecret(db), token);
+  const m = t?.kind === "y" ? /^(mentor|seeker):(.+)$/s.exec(t.id) : null;
   return m ? { side: m[1] as "mentor" | "seeker", requestId: m[2] } : null;
 }
 

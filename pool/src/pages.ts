@@ -189,6 +189,16 @@ export const pageCancelConfirm = (ctx: Ctx, when: string, action: string): strin
     { footer: false },
   );
 
+/** The attendance page behind "I'll be there" in the reminder mail: one button. A GET shows it and changes nothing. */
+export const pageAttendConfirm = (ctx: Ctx, when: string, action: string): string =>
+  layout(
+    ctx,
+    "Routes: will you be there?",
+    `<h1>Your chat is on ${esc(whenLabel(when))}</h1><section><p>Madrid time. One tap tells us you will be there.</p>
+<form method="post" action="${esc(action)}"><p><button type="submit">I'll be there</button></p></form></section>`,
+    { footer: false },
+  );
+
 export function pageReady(ctx: Ctx, current: number | null): string {
   return layout(
     ctx,

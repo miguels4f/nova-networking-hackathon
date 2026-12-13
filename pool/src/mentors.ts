@@ -1,12 +1,14 @@
 import { asSeniority } from "./types";
-import { all, daysAgo, get, parseJsonArray, type Db } from "./db";
+import { all, clock, daysAgo, get, parseJsonArray, type Db } from "./db";
 import { completenessOf, getProfile, loadMentorFacts, pickStages, type ProfileRow } from "./completeness";
 import { scrubCompany } from "./guard";
+import { NO_SHOW_DAYS } from "./reminders";
 import type { PoolMentor, PoolStage } from "./contract";
 import type { MentorCard, StageRow } from "./types";
 
 // Export: the store -> PoolMentor[] (caminos' Mentor plus the finer sector). Only people complete
-// enough to match are exported; matching never sees invented values.
+// enough to match are exported; matching never sees invented values. A mentor a seeker reported as a no-show in the
+// last 30 days is left out (reminders.ts recordNoShow).
 
 type EduRow = { source: string; degree_raw: string; degree: string | null; university: string | null };
 
@@ -89,7 +91,7 @@ function canHelpOf(p: ProfileRow | undefined): string | undefined {
  */
 export async function poolMentors(db: Db): Promise<PoolMentor[]> {
   const matchable = (await loadMentorFacts(db)).filter((f) => completenessOf(f).matchable);
-  const [eduRows, sourceRows, requestRows] = await Promise.all([
+  const [eduRows, sourceRows, requestRows, noShows] = await Promise.all([
     all<EduRow & { person_id: string }>(db, "SELECT person_id, source, degree_raw, degree, university FROM pool_education ORDER BY seq"),
     all<{ person_id: string; source: string }>(db, "SELECT person_id, source FROM pool_source_record"),
     all<{ mentor_id: string; open_n: string | number | null; n: number }>(
@@ -97,13 +99,16 @@ export async function poolMentors(db: Db): Promise<PoolMentor[]> {
       "SELECT mentor_id, SUM(status = 'sent') AS open_n, COUNT(*) AS n FROM pool_request WHERE created_at >= ? GROUP BY mentor_id",
       daysAgo(30),
     ),
+    // A no-show reported by a seeker keeps the mentor out of the list for NO_SHOW_DAYS days (the talk: do not introduce the same person again next week).
+    all<{ mentor_id: string }>(db, "SELECT DISTINCT mentor_id FROM pool_request WHERE no_show_by = 'mentor' AND no_show_at >= ?", new Date(clock().getTime() - NO_SHOW_DAYS * 24 * 60 * 60_000).toISOString()),
   ]);
+  const noShow = new Set(noShows.map((r) => r.mentor_id));
   const education = new Map<string, EduRow[]>();
   for (const r of eduRows) (education.get(r.person_id) ?? education.set(r.person_id, []).get(r.person_id)!).push(r);
   const sources = new Map<string, string[]>();
   for (const r of sourceRows) (sources.get(r.person_id) ?? sources.set(r.person_id, []).get(r.person_id)!).push(r.source);
   const requests = new Map(requestRows.map((r) => [r.mentor_id, { open: Number(r.open_n ?? 0), all: Number(r.n) }]));
-  return matchable.map((f) => ({
+  return matchable.filter((f) => !noShow.has(f.personId)).map((f) => ({
     id: f.personId,
     source: originOf(sources.get(f.personId) ?? []),
     education: degreesOf(education.get(f.personId) ?? []).map(degreeLabel).join(" + "),

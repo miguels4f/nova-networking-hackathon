@@ -54,6 +54,8 @@ export type SeekerFile = {
   displayName?: string; // first name shown on community posts
   community?: { name: string; joinedAt: string }; // see journey.ts
   posts?: Post[];
+  notificationsRead?: string[]; // ids of the Routes notifications the seeker has seen (journey.ts notificationsView)
+  joinAnswered?: string[]; // pool request ids whose "did the mentor join?" the seeker answered (journey.ts)
 };
 
 /**
@@ -86,6 +88,10 @@ export type IntroRequest = {
   scheduledFor?: string; // pool: the approved slot (ISO)
   meetingUrl?: string; // pool: the meeting page (/reunion/<token>)
   cancelledBy?: "mentor" | "seeker"; // pool: who cancelled the booked call (status "cancelled")
+  // pool: when things happened, copied by syncFromPool for the notifications (answeredAt, above, is a date for a pool request; these are ISO instants)
+  scheduledAt?: string;
+  cancelledAt?: string;
+  mentorConfirmedAt?: string; // the mentor pressed "I'll be there" the day before
   mentorSide?: MentorSide; // the mentor's own conversations with the agent (mentor room: /mentor-room/<token>)
   shared?: boolean; // the seeker chose to show the mentor how it went (next steps and advice), after the analysis
 };

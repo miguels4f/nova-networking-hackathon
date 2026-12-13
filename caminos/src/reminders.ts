@@ -6,12 +6,12 @@
 //  - an item is claimed in the database BEFORE its mail is sent, so two runs (or two servers) never send twice;
 //  - never to a person with a Nova source, never to an opted-out one (personOptedOut is asked right before the send);
 //  - a mail the seeker can read never carries a mentor token (kind m or r): the seeker's copies hold only the meeting link
-//    (v) and the seeker's cancel link (x), and no copy has a reply-to, so neither side learns the other's address;
+//    (v), the seeker's cancel link (x) and the seeker's attendance link (y), and no copy has a reply-to, so neither side learns the other's address;
 //  - a failed send is logged by its code and never retried in a loop (the claim stays);
 //  - logs hold counts and codes only: no name, address, phone or picture URL, and no request id.
 import { clock, type Db } from "../../pool/src/db";
 import {
-  cancelLink, claimIntroReminder, claimMeetingReminder, claimRefresh, dueIntroReminders, dueMeetingReminders, dueRefreshes, freshLink, meetingLink, mentorContact,
+  attendLink, cancelLink, claimIntroReminder, claimMeetingReminder, claimRefresh, dueIntroReminders, dueMeetingReminders, dueRefreshes, freshLink, meetingLink, mentorContact,
   mentorLink, personOptedOut, profileLink, requestLink, stopLink,
 } from "../../pool/src/index";
 import { codeOf } from "./errors";
@@ -35,6 +35,7 @@ export type ReminderDeps = {
   stopLink: typeof stopLink;
   meetingLink: typeof meetingLink;
   cancelLink: typeof cancelLink;
+  attendLink: typeof attendLink;
   profileLink: typeof profileLink;
   freshLink: typeof freshLink;
   sendMail: (m: Mail) => Promise<{ sent: number; dryRun: number }>;
@@ -42,7 +43,7 @@ export type ReminderDeps = {
 };
 const real: ReminderDeps = {
   dueIntroReminders, claimIntroReminder, dueMeetingReminders, claimMeetingReminder, dueRefreshes, claimRefresh, mentorContact, personOptedOut, getSeeker,
-  requestLink, mentorLink, stopLink, meetingLink, cancelLink, profileLink, freshLink, sendMail: (m) => sendMail(m), log: console.log,
+  requestLink, mentorLink, stopLink, meetingLink, cancelLink, attendLink, profileLink, freshLink, sendMail: (m) => sendMail(m), log: console.log,
 };
 const withDeps = (d: Partial<ReminderDeps>): ReminderDeps => ({ ...real, ...d });
 
@@ -153,7 +154,7 @@ async function meetingReminders(d: ReminderDeps, db: Db, at: Date | undefined, c
       // Two separate mails, no reply-to. The mentor's has the stop link; the seeker's has no mentor link of any kind.
       const r = meetingReminderEmail({
         toFirstName: m.firstName, otherFirstName: seeker?.firstName ?? null, whenIso: x.scheduledFor, meetingUrl,
-        cancelUrl: await d.cancelLink(db, x.requestId, "mentor"), stopUrl: await d.stopLink(db, x.requestId),
+        cancelUrl: await d.cancelLink(db, x.requestId, "mentor"), confirmUrl: await d.attendLink(db, x.requestId, "mentor"), stopUrl: await d.stopLink(db, x.requestId),
       });
       const outcome = await deliver(d, "meeting_reminder", m.email, r, x.mentorId, db);
       tally(c, "meeting", outcome);
@@ -162,7 +163,7 @@ async function meetingReminders(d: ReminderDeps, db: Db, at: Date | undefined, c
       if (seeker) {
         const r = meetingReminderEmail({
           toFirstName: seeker.firstName, otherFirstName: m.firstName, whenIso: x.scheduledFor, meetingUrl,
-          cancelUrl: await d.cancelLink(db, x.requestId, "seeker"), stopUrl: null,
+          cancelUrl: await d.cancelLink(db, x.requestId, "seeker"), confirmUrl: await d.attendLink(db, x.requestId, "seeker"), stopUrl: null,
         });
         tally(c, "meeting", await deliver(d, "meeting_reminder", seeker.email, r, null, db));
       } else c.skipped++;

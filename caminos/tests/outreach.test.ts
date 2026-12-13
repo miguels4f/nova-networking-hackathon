@@ -3,7 +3,7 @@ import { RequestRefused, ScheduleError, type MentorContact } from "../../pool/sr
 import type { Db } from "../../pool/src/db";
 import { checkDraft, signDraft } from "../src/auth";
 import { MailError } from "../src/mail";
-import { approveSchedule, introDryRun, requestIntro, seekerUpdatesView, type OutreachDeps } from "../src/outreach";
+import { approveSchedule, introDryRun, reportNoShow, requestIntro, seekerUpdatesView, type OutreachDeps } from "../src/outreach";
 
 // Fakes for everything outside the module: no database, no relay. The addresses and names below are invented.
 const db = {} as Db;
@@ -25,6 +25,7 @@ function fakes(over: Partial<OutreachDeps> = {}) {
     meetingLink: vi.fn(async (_db: Db, id: string) => `https://app.test/reunion/tok-${id}`),
     seekerUpdates: vi.fn(async () => []),
     scheduleRequest: vi.fn(async () => ({ requestId: "r_1", mentorId: "m1", scheduledFor: "2026-12-13T15:00:00.000Z", already: false })),
+    recordNoShow: vi.fn(async () => ({ ok: true, recorded: true })),
     logEvent: vi.fn(async (_db: Db, type: string, e: { personId?: string | null; data?: unknown } = {}) => { events.push({ type, ...e }); }),
     sendMail: vi.fn(async () => ({ sent: 1, dryRun: 0 })),
     log,
@@ -145,27 +146,30 @@ describe("introDryRun", () => {
   });
 });
 
+// The times the pool adds to every update (for the notifications); null when it did not happen.
+const T0 = { answeredAt: null, scheduledAt: null, cancelledAt: null, mentorConfirmedAt: null };
+
 describe("seekerUpdatesView", () => {
   it("passes through only what seekerUpdates returns, with the first name and the link once scheduled", async () => {
     const updates = [
-      { requestId: "r_1", mentorId: "m1", slots: ["2026-12-13T10:00:00.000Z", "2026-12-13T11:00:00.000Z"], scheduledFor: null, cancelledBy: null },
-      { requestId: "r_2", mentorId: "m2", slots: [], scheduledFor: "2026-12-13T15:00:00.000Z", cancelledBy: null },
+      { requestId: "r_1", mentorId: "m1", slots: ["2026-12-13T10:00:00.000Z", "2026-12-13T11:00:00.000Z"], scheduledFor: null, cancelledBy: null, ...T0, answeredAt: "2026-12-12" },
+      { requestId: "r_2", mentorId: "m2", slots: [], scheduledFor: "2026-12-13T15:00:00.000Z", cancelledBy: null, ...T0, scheduledAt: "2026-12-12T09:00:00.000Z", mentorConfirmedAt: "2026-12-12T20:00:00.000Z" },
     ];
     const { deps } = fakes({ seekerUpdates: vi.fn(async () => updates), mentorContact: vi.fn(async (_db: Db, id: string) => contact({ firstName: id === "m1" ? "Lucía" : null })) } as Partial<OutreachDeps>);
     const view = await seekerUpdatesView(db, "g-1", deps);
     expect(view).toEqual([
-      { requestId: "r_1", mentorFirstName: "Lucía", slots: updates[0].slots, proposal: updates[0].slots[0], scheduledFor: null, meetingUrl: null, cancelledBy: null },
-      { requestId: "r_2", mentorFirstName: null, slots: [], proposal: null, scheduledFor: updates[1].scheduledFor, meetingUrl: "https://app.test/reunion/tok-r_2", cancelledBy: null },
+      { requestId: "r_1", mentorFirstName: "Lucía", slots: updates[0].slots, proposal: updates[0].slots[0], scheduledFor: null, meetingUrl: null, cancelledBy: null, ...T0, answeredAt: "2026-12-12" },
+      { requestId: "r_2", mentorFirstName: null, slots: [], proposal: null, scheduledFor: updates[1].scheduledFor, meetingUrl: "https://app.test/reunion/tok-r_2", cancelledBy: null, ...T0, scheduledAt: "2026-12-12T09:00:00.000Z", mentorConfirmedAt: "2026-12-12T20:00:00.000Z" },
     ]);
     expect(deps.meetingLink).toHaveBeenCalledTimes(1);
-    for (const v of view) expect(Object.keys(v).sort()).toEqual(["cancelledBy", "meetingUrl", "mentorFirstName", "proposal", "requestId", "scheduledFor", "slots"]);
+    for (const v of view) expect(Object.keys(v).sort()).toEqual(["answeredAt", "cancelledAt", "cancelledBy", "meetingUrl", "mentorConfirmedAt", "mentorFirstName", "proposal", "requestId", "scheduledAt", "scheduledFor", "slots"]);
   });
 
   it("keeps a cancelled call in the list with who cancelled it, and no time, slots or meeting link", async () => {
-    const updates = [{ requestId: "r_1", mentorId: "m1", slots: ["2026-12-13T10:00:00.000Z"], scheduledFor: "2026-12-13T15:00:00.000Z", cancelledBy: "mentor" as const }];
+    const updates = [{ requestId: "r_1", mentorId: "m1", slots: ["2026-12-13T10:00:00.000Z"], scheduledFor: "2026-12-13T15:00:00.000Z", cancelledBy: "mentor" as const, ...T0, scheduledAt: "2026-12-10T09:00:00.000Z", cancelledAt: "2026-12-12T10:00:00.000Z", mentorConfirmedAt: "2026-12-12T08:00:00.000Z" }];
     const { deps } = fakes({ seekerUpdates: vi.fn(async () => updates) } as Partial<OutreachDeps>);
     expect(await seekerUpdatesView(db, "g-1", deps)).toEqual([
-      { requestId: "r_1", mentorFirstName: "Lucía", slots: [], proposal: null, scheduledFor: null, meetingUrl: null, cancelledBy: "mentor" },
+      { requestId: "r_1", mentorFirstName: "Lucía", slots: [], proposal: null, scheduledFor: null, meetingUrl: null, cancelledBy: "mentor", ...T0, scheduledAt: "2026-12-10T09:00:00.000Z", cancelledAt: "2026-12-12T10:00:00.000Z" },
     ]);
     expect(deps.meetingLink).not.toHaveBeenCalled();
   });
@@ -173,7 +177,7 @@ describe("seekerUpdatesView", () => {
   it("returns nothing when there is nothing accepted, and never a Nova profile's name", async () => {
     const empty = fakes();
     expect(await seekerUpdatesView(db, "g-1", empty.deps)).toEqual([]);
-    const nova = fakes({ seekerUpdates: vi.fn(async () => [{ requestId: "r_1", mentorId: "m1", slots: ["2026-12-13T10:00:00.000Z"], scheduledFor: null, cancelledBy: null }]), mentorContact: vi.fn(async () => contact({ novaSource: true })) } as Partial<OutreachDeps>);
+    const nova = fakes({ seekerUpdates: vi.fn(async () => [{ requestId: "r_1", mentorId: "m1", slots: ["2026-12-13T10:00:00.000Z"], scheduledFor: null, cancelledBy: null, ...T0 }]), mentorContact: vi.fn(async () => contact({ novaSource: true })) } as Partial<OutreachDeps>);
     expect((await seekerUpdatesView(db, "g-1", nova.deps))[0].mentorFirstName).toBeNull();
   });
 });
@@ -300,5 +304,24 @@ describe("signDraft and checkDraft", () => {
     expect(checkDraft(parts, 42)).toBe(false);
     expect(checkDraft(parts, signDraft(parts).slice(1))).toBe(false);
     expect(checkDraft([...parts.slice(0, 5), undefined as unknown as string], signDraft(parts))).toBe(false);
+  });
+});
+
+describe("reportNoShow", () => {
+  it("hands the seeker's answer to the pool as it came, and returns the pool's verdict", async () => {
+    const { deps } = fakes();
+    expect(await reportNoShow(db, { seekerId: "g-1", requestId: "r_1", joined: false }, deps)).toEqual({ ok: true, recorded: true });
+    expect(deps.recordNoShow).toHaveBeenCalledWith(db, { seekerId: "g-1", requestId: "r_1", joined: false });
+    const no = fakes({ recordNoShow: vi.fn(async () => ({ ok: false, reason: "too_early" })) } as unknown as Partial<OutreachDeps>);
+    expect(await reportNoShow(db, { seekerId: "g-1", requestId: "r_1", joined: true }, no.deps)).toEqual({ ok: false, reason: "too_early" });
+    const joined = fakes({ recordNoShow: vi.fn(async () => ({ ok: true, recorded: false })) } as unknown as Partial<OutreachDeps>);
+    expect(await reportNoShow(db, { seekerId: "g-1", requestId: "r_1", joined: true }, joined.deps)).toEqual({ ok: true, recorded: false });
+  });
+  it("sends no mail and logs no event itself (the pool records the no-show)", async () => {
+    const { deps, events, log } = fakes();
+    await reportNoShow(db, { seekerId: "g-1", requestId: "r_1", joined: false }, deps);
+    expect(deps.sendMail).not.toHaveBeenCalled();
+    expect(events).toEqual([]);
+    expect(log).not.toHaveBeenCalled();
   });
 });

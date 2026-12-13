@@ -189,7 +189,7 @@ export async function migrate(db: Db): Promise<void> {
   await addColumn(db, "pool_request", "slots", "TEXT");
   await addColumn(db, "pool_request", "scheduled_for", "VARCHAR(191)");
   await addColumn(db, "pool_request", "scheduled_at", "VARCHAR(191)");
-  for (const c of ["intro_reminded_at", "meeting_reminded_at", "cancelled_at", "cancelled_by"]) await addColumn(db, "pool_request", c, "VARCHAR(191)");
+  for (const c of ["intro_reminded_at", "meeting_reminded_at", "cancelled_at", "cancelled_by", "mentor_confirmed_at", "seeker_confirmed_at", "no_show_by", "no_show_at"]) await addColumn(db, "pool_request", c, "VARCHAR(191)");
   for (const c of ["refreshed_at", "refresh_asked_at"]) await addColumn(db, "pool_mentor_profile", c, "VARCHAR(191)");
   await addIndex(db, "pool_stage", "stage_seniority", "seniority");
   await addIndex(db, "pool_enrichment", "enrichment_due", "status, scheduled_for");

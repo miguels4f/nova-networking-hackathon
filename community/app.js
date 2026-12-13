@@ -137,7 +137,7 @@ function header() {
   const headingText = page === 'Home' ? (main ? circle.hero : esc(group.title)) : page
   return `<header class="${page === 'Home' ? (main ? 'campus' : 'groupHero') : ''}">
     <div class="bar">${brand()}
-      ${round('updates', 'Notifications', 'bell', state.read ? '' : 'unread')}
+      ${round('updates', 'Notifications', 'bell', rjBellOn() ? 'unread' : '')}
       <button class="switcher" data-act="${paired ? 'profile' : 'switcher'}" aria-label="${paired ? 'My profile' : 'Switch profile'}, ${members[me].first}, ${accountLabel()}">${avatar(me, 32)}${accountLabel()}${paired ? '' : icon('chevron-right', 15)}</button>
     </div>
     ${
@@ -477,11 +477,14 @@ function view(route) {
         `<div class="row">${identity(who)}${saveButton(n)}</div><h2>${title}</h2><p class="storyText">“${author.story}”</p><p>Answered ${date}, 2026</p>${requestButton(author)}`,
       ]
     }
-    case 'updates':
+    case 'updates': {
+      const routes = rjNotifications() // journey.js: the Routes section, on top
+      if (journeyLocked()) return ['Notifications', routes] // until the seeker joins a community only the agent shows, not the prototype's fictional content
       return [
         'Notifications',
-        `${seeker.progress ? meetingList() || (primaryMentor() ? impactCard() : nextStep()) : ''}${primaryMentor() ? (seeker.requests[mentorId] ? `<button class="row person" data-act="direct">${identity(seekerId, 'Asked a private question')}${icon('chevron-right')}</button>` : mentorCard()) : answerCard() + `<button class="row person" data-act="path">${identity(0, 'Started as ' + circle.job + ' · Dec 10')}${icon('chevron-right')}</button>`}${mentor.reply && !primaryMentor() ? `<button class="question" data-act="shared:0">${circle.question}</button>` : ''}${question(0)}${state.going ? eventCard() : ''}`,
+        `${routes}${seeker.progress ? meetingList() || (primaryMentor() ? impactCard() : nextStep()) : ''}${primaryMentor() ? (seeker.requests[mentorId] ? `<button class="row person" data-act="direct">${identity(seekerId, 'Asked a private question')}${icon('chevron-right')}</button>` : mentorCard()) : answerCard() + `<button class="row person" data-act="path">${identity(0, 'Started as ' + circle.job + ' · Dec 10')}${icon('chevron-right')}</button>`}${mentor.reply && !primaryMentor() ? `<button class="question" data-act="shared:0">${circle.question}</button>` : ''}${question(0)}${state.going ? eventCard() : ''}`,
       ]
+    }
     case 'event':
       return [
         circle.meetup,
@@ -552,6 +555,7 @@ root.addEventListener('click', (e) => {
       state.read = true
       persist()
       openSheet(route)
+      rjMarkRead() // journey.js: the Routes notifications the sheet shows count as read
       break
     case 'save': {
       const on = state.saved.includes(id)

@@ -5,7 +5,7 @@ import { MailError } from "../src/mail";
 import { MAX_MAILS_PER_PASS, inSendingHours, onMeetingCancelled, reminderGate, runReminders, type ReminderDeps } from "../src/reminders";
 
 // Fakes for everything outside the module: no database, no mail provider. Names and addresses are invented. The links carry
-// a marker per token kind (R = request, M = mentor page, V = meeting, X = cancel) so the tests can see which one a mail holds.
+// a marker per token kind (R = request, M = mentor page, V = meeting, X = cancel, Y = attend) so the tests can see which one a mail holds.
 const db = {} as Db;
 const MENTOR_EMAIL = "lucia.mentora@example.com";
 const SEEKER_EMAIL = "pepe.buscador@example.com";
@@ -33,6 +33,7 @@ function fakes(over: Partial<Record<keyof ReminderDeps, unknown>> = {}) {
     stopLink: vi.fn(async (_db: Db, id: string) => `https://app.test/mentor/r/TOKR-${id}/optout`),
     meetingLink: vi.fn(async (_db: Db, id: string) => `https://app.test/reunion/TOKV-${id}`),
     cancelLink: vi.fn(async (_db: Db, id: string, side: string) => `https://app.test/mentor/x/TOKX-${side}-${id}`),
+    attendLink: vi.fn(async (_db: Db, id: string, side: string) => `https://app.test/mentor/y/TOKY-${side}-${id}`),
     profileLink: vi.fn(async () => "https://app.test/mentor/TOKM/profile"),
     freshLink: vi.fn(async () => "https://app.test/mentor/TOKM/fresh"),
     sendMail: vi.fn(async (m: { tag: string; to: string[] }) => { order.push(`send ${m.tag} ${m.to[0]}`); return { sent: 1, dryRun: 0 }; }),
@@ -134,19 +135,25 @@ describe("runReminders: meeting reminder", () => {
     expect(seeker).not.toHaveProperty("replyTo");
     // The mentor's copy: their cancel link, the stop link, the meeting link, and the seeker's name.
     expect(mentor.text).toContain("TOKX-mentor-r_2");
+    expect(mentor.text).toContain("TOKY-mentor-r_2"); // "I'll be there": the mentor's own attendance link
+    expect(mentor.html).toContain("TOKY-mentor-r_2");
     expect(mentor.text).toContain("TOKR-r_2/optout");
     expect(mentor.text).toContain("TOKV-r_2");
     expect(mentor.text).toContain("chat with Pepe");
     // The seeker's copy: their own cancel link and the meeting link, never a mentor link or a stop link.
     expect(seeker.text).toContain("TOKX-seeker-r_2");
+    expect(seeker.text).toContain("TOKY-seeker-r_2"); // their own attendance link, which confirms only their side
+    expect(seeker.html).toContain("TOKY-seeker-r_2");
     expect(seeker.text).toContain("TOKV-r_2");
     expect(seeker.text).toContain("chat with Lucía");
-    for (const part of ["TOKR", "TOKM", "/mentor/r/", "optout", "TOKX-mentor", MENTOR_EMAIL]) {
+    for (const part of ["TOKR", "TOKM", "/mentor/r/", "optout", "TOKX-mentor", "TOKY-mentor", MENTOR_EMAIL]) {
       expect(seeker.text).not.toContain(part);
       expect(seeker.html).not.toContain(part);
     }
     expect(deps.cancelLink).toHaveBeenCalledWith(db, "r_2", "mentor");
     expect(deps.cancelLink).toHaveBeenCalledWith(db, "r_2", "seeker");
+    expect(deps.attendLink).toHaveBeenCalledWith(db, "r_2", "mentor");
+    expect(deps.attendLink).toHaveBeenCalledWith(db, "r_2", "seeker");
     expect(deps.stopLink).toHaveBeenCalledTimes(1); // only for the mentor's copy
     expect(deps.mentorLink).not.toHaveBeenCalled();
     expect(deps.requestLink).not.toHaveBeenCalled();

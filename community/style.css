@@ -1911,6 +1911,13 @@ img.avatar {
   background: rgb(255 255 255 / 0.8);
   cursor: pointer;
 }
+.rtBell {
+  left: auto;
+  right: 12px;
+}
+.rtNote.new {
+  box-shadow: inset 3px 0 0 var(--blue);
+}
 .rtMenu {
   position: absolute;
   z-index: 4;

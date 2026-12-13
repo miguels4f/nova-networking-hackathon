@@ -5,13 +5,13 @@ import { bookCompletionCall, cancelCall, proposeSlots, startCall } from "./booki
 import { chooseStages, completeness } from "./completeness";
 import { clock, get, getSecret, type Db } from "./db";
 import { CALL_EARLY_MS, CALL_LATE_MS, checkCallTime, confirmEnrichment, enrichTurn, finishEnrichment } from "./enrich";
-import { makeToken, readCancelToken, readMeetingToken, readToken } from "./links";
+import { makeToken, readAttendToken, readCancelToken, readMeetingToken, readToken } from "./links";
 import { bPage, confirmB } from "./onboarding";
 import { dataSources, personFirstName } from "./outreach";
 import { educationEntries } from "./mentors";
 import * as pages from "./pages";
 import { feedbackOpen, getMeeting, meetingLinks, readFeedback, recordFeedback } from "./meetings";
-import { cancelMeeting, cancellableMeeting, markRefreshed, notifyMeetingCancelled } from "./reminders";
+import { attendableMeeting, cancelMeeting, cancellableMeeting, confirmAttendance, markRefreshed, notifyMeetingCancelled } from "./reminders";
 import { SlotError, acceptRequest, declineRequest } from "./requests";
 import { optOut, personOptedOut } from "./suppression";
 import { CALLS_PER_MONTH, type DraftCard } from "./types";
@@ -36,6 +36,8 @@ import { CALLS_PER_MONTH, type DraftCard } from "./types";
 //   POST /mentor/r/<token>/feedback      { rating, learned, secondTalk } -> the mentor's feedback after the call (recordFeedback)
 //   GET  /mentor/x/<x token>             "Cancel your chat on <time>?" with one button (changes nothing; either side's link)
 //   POST /mentor/x/<x token>             cancel the booked call (cancelMeeting), tell the other person (the callback of setOnMeetingCancelled)
+//   GET  /mentor/y/<y token>             "Your chat is on <time>" with one button, "I'll be there" (changes nothing; either side's link, the day before)
+//   POST /mentor/y/<y token>             confirm that side's attendance (confirmAttendance: only a scheduled, not cancelled, future call; idempotent)
 //   GET  /mentor/<token>/fresh           "Is your path still current?" with one button (changes nothing)
 //   POST /mentor/<token>/fresh           the profile stays as it is (markRefreshed)
 //   GET  /mentor/<token>/profile         "Review your profile": the B form prefilled, for any level but C (C goes to its usual page)
@@ -511,6 +513,30 @@ async function cancelRoute(req: Req, res: Res, db: Db, segs: string[]): Promise<
 }
 
 // ---------------------------------------------------------------------------------------------
+// Confirming attendance the day before (the link in the reminder mail of both people)
+
+const NO_ATTEND = "This chat can no longer be confirmed.";
+
+async function attendRoute(req: Req, res: Res, db: Db, segs: string[]): Promise<void> {
+  const t = segs.length === 2 ? await readAttendToken(db, segs[1]) : null;
+  if (!t) throw new HttpError(404, "not found");
+  if (req.method !== "GET" && req.method !== "POST") throw new HttpError(405, "method not allowed");
+  const nonce = newNonce();
+  const ctx: pages.Ctx = { nonce, base: "", sources: [], firstName: null };
+  const thanks = (when: string) => html(res, 200, pages.pageMessage(ctx, "Confirmed", `You're confirmed for ${pages.whenLabel(when)} (Madrid time). See you there.`), nonce);
+  const gone = () => html(res, 200, pages.pageMessage(ctx, "Chat", NO_ATTEND), nonce);
+  // A GET only asks: mail scanners open every link, so confirming is the POST of the button on this page.
+  if (req.method === "GET") {
+    const open = await attendableMeeting(db, t.requestId, t.side);
+    if (!open) return gone();
+    return open.confirmed ? thanks(open.scheduledFor) : html(res, 200, pages.pageAttendConfirm(ctx, open.scheduledFor, `${PREFIX}y/${segs[1]}`), nonce);
+  }
+  const done = await confirmAttendance(db, t.requestId, t.side);
+  if (!done.scheduledFor || (!done.confirmed && !done.already)) return gone();
+  return thanks(done.scheduledFor);
+}
+
+// ---------------------------------------------------------------------------------------------
 
 async function route(req: Req, res: Res, db: Db, url: URL): Promise<void> {
   const segs = url.pathname.slice(PREFIX.length).split("/");
@@ -518,6 +544,7 @@ async function route(req: Req, res: Res, db: Db, url: URL): Promise<void> {
   const secret = await getSecret(db);
   if (segs[0] === "r") return requestRoute(req, res, db, url, secret, segs);
   if (segs[0] === "x") return cancelRoute(req, res, db, segs);
+  if (segs[0] === "y") return attendRoute(req, res, db, segs);
 
   const t = readToken(secret, segs[0] ?? "");
   const personId = t?.kind === "m" ? t.id : undefined;

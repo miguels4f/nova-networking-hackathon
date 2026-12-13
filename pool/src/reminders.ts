@@ -154,6 +154,76 @@ export async function notifyMeetingCancelled(c: MeetingCancelled): Promise<void>
 }
 
 // ---------------------------------------------------------------------------------------------
+// Confirming attendance the day before (the talk's double opt-in): the "I'll be there" button behind confirmUrl in the
+// reminder mail (attendLink and readAttendToken are in links.ts)
+
+export type AttendResult = { confirmed: boolean; already: boolean; mentorId: string; seekerId: string; scheduledFor: string | null };
+
+/** What the attendance page may offer: the call's time, and whether this side already confirmed. Null for a call that is not scheduled, was cancelled or has started. */
+export async function attendableMeeting(db: Db, requestId: string, side: "mentor" | "seeker", at: Date = clock()): Promise<{ scheduledFor: string; confirmed: boolean } | null> {
+  const r = await get<{ scheduled_for: string | null; cancelled_at: string | null; mentor_confirmed_at: string | null; seeker_confirmed_at: string | null }>(
+    db,
+    "SELECT scheduled_for, cancelled_at, mentor_confirmed_at, seeker_confirmed_at FROM pool_request WHERE id = ? AND status = 'accepted'",
+    requestId,
+  );
+  if (!r?.scheduled_for || r.cancelled_at || !(ms(r.scheduled_for) > at.getTime())) return null;
+  return { scheduledFor: r.scheduled_for, confirmed: !!(side === "mentor" ? r.mentor_confirmed_at : r.seeker_confirmed_at) };
+}
+
+/**
+ * `side` says "I'll be there". Only a scheduled, not cancelled, future call changes: sets that side's confirmed_at and
+ * logs 'attendance_confirmed' { requestId, by }. Idempotent: a second press (or a race) changes nothing and logs nothing,
+ * and answers confirmed: false, already: true. Anything else (cancelled, past, never booked, unknown request) answers
+ * confirmed: false, already: false; mentorId and seekerId are empty for an unknown request.
+ */
+export function confirmAttendance(db: Db, requestId: string, side: "mentor" | "seeker", at: Date = clock()): Promise<AttendResult> {
+  return tx(db, async (db) => {
+    const r = await get<{ mentor_id: string; seeker_id: string; scheduled_for: string | null; cancelled_at: string | null; mentor_confirmed_at: string | null; seeker_confirmed_at: string | null }>(
+      db,
+      "SELECT mentor_id, seeker_id, scheduled_for, cancelled_at, mentor_confirmed_at, seeker_confirmed_at FROM pool_request WHERE id = ? AND status = 'accepted' FOR UPDATE",
+      requestId,
+    );
+    if (!r) return { confirmed: false, already: false, mentorId: "", seekerId: "", scheduledFor: null };
+    const same = { mentorId: r.mentor_id, seekerId: r.seeker_id, scheduledFor: r.scheduled_for };
+    if (!r.scheduled_for || r.cancelled_at || !(ms(r.scheduled_for) > at.getTime())) return { confirmed: false, already: false, ...same };
+    if (side === "mentor" ? r.mentor_confirmed_at : r.seeker_confirmed_at) return { confirmed: false, already: true, ...same };
+    await run(db, `UPDATE pool_request SET ${side}_confirmed_at = ? WHERE id = ?`, iso(at), requestId);
+    await logEvent(db, "attendance_confirmed", { personId: r.mentor_id, data: { requestId, by: side } });
+    return { confirmed: true, already: false, ...same };
+  });
+}
+
+// ---------------------------------------------------------------------------------------------
+// No-show tracking: after the call time the seeker says whether the mentor joined
+
+/** A mentor with a no-show reported in the last this many days is left out of the export, so nobody is introduced to them again next week. */
+export const NO_SHOW_DAYS = 30;
+
+export type NoShowResult = { ok: true; recorded: boolean } | { ok: false; reason: "not_found" | "too_early" };
+
+/**
+ * The seeker says whether the mentor joined their call. Only the seeker's own scheduled, not cancelled call whose time has
+ * passed counts: 'not_found' otherwise (missing, another seeker's, not accepted, never scheduled, cancelled: always the same
+ * answer), 'too_early' before the call time. joined = false sets no_show_by = 'mentor' and no_show_at and logs 'no_show'
+ * { requestId, by: 'mentor' } (only the first report counts: recorded is true once); joined = true records nothing.
+ */
+export function recordNoShow(db: Db, a: { requestId: string; seekerId: string; joined: boolean }, at: Date = clock()): Promise<NoShowResult> {
+  return tx(db, async (db) => {
+    const r = await get<{ mentor_id: string; seeker_id: string; scheduled_for: string | null; cancelled_at: string | null; no_show_by: string | null }>(
+      db,
+      "SELECT mentor_id, seeker_id, scheduled_for, cancelled_at, no_show_by FROM pool_request WHERE id = ? AND status = 'accepted' FOR UPDATE",
+      a.requestId,
+    );
+    if (!r || r.seeker_id !== a.seekerId || !r.scheduled_for || r.cancelled_at) return { ok: false, reason: "not_found" };
+    if (ms(r.scheduled_for) > at.getTime()) return { ok: false, reason: "too_early" };
+    if (a.joined || r.no_show_by) return { ok: true, recorded: false };
+    await run(db, "UPDATE pool_request SET no_show_by = 'mentor', no_show_at = ? WHERE id = ?", iso(at), a.requestId);
+    await logEvent(db, "no_show", { personId: r.mentor_id, data: { requestId: a.requestId, by: "mentor" } });
+    return { ok: true, recorded: true };
+  });
+}
+
+// ---------------------------------------------------------------------------------------------
 // The profile refresh: every REFRESH_MONTHS, asked again every REFRESH_REASK_DAYS until answered
 
 type RefreshRow = { person_id: string; confirmed_at: string | null; refreshed_at: string | null; refresh_asked_at: string | null };

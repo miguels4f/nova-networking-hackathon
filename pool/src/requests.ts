@@ -130,7 +130,18 @@ export async function acceptRequest(db: Db, id: string, slots: string[], opts: {
   });
 }
 
-export type SeekerUpdate = { requestId: string; mentorId: string; slots: string[]; scheduledFor: string | null; cancelledBy: "mentor" | "seeker" | null };
+/** The times are what the notifications need: answeredAt is a date (YYYY-MM-DD), the others full UTC ISO instants; null when it never happened. */
+export type SeekerUpdate = {
+  requestId: string;
+  mentorId: string;
+  slots: string[];
+  scheduledFor: string | null;
+  cancelledBy: "mentor" | "seeker" | null;
+  answeredAt: string | null;
+  scheduledAt: string | null;
+  cancelledAt: string | null;
+  mentorConfirmedAt: string | null;
+};
 
 /**
  * What the seeker may hear: only the requests a mentor ACCEPTED, with the slots still in the future (ascending)
@@ -139,9 +150,12 @@ export type SeekerUpdate = { requestId: string; mentorId: string; slots: string[
  * decline never reaches the seeker (docs/IDEA.md, Reglas: doble aceptación). Oldest answer first.
  */
 export async function seekerUpdates(db: Db, seekerId: string, at: Date = clock()): Promise<SeekerUpdate[]> {
-  const rows = await all<{ id: string; mentor_id: string; slots: string | null; scheduled_for: string | null; cancelled_by: string | null }>(
+  const rows = await all<{
+    id: string; mentor_id: string; slots: string | null; scheduled_for: string | null; cancelled_by: string | null;
+    answered_at: string | null; scheduled_at: string | null; cancelled_at: string | null; mentor_confirmed_at: string | null;
+  }>(
     db,
-    "SELECT id, mentor_id, slots, scheduled_for, cancelled_by FROM pool_request WHERE seeker_id = ? AND status = 'accepted' ORDER BY answered_at, id",
+    "SELECT id, mentor_id, slots, scheduled_for, cancelled_by, answered_at, scheduled_at, cancelled_at, mentor_confirmed_at FROM pool_request WHERE seeker_id = ? AND status = 'accepted' ORDER BY answered_at, id",
     seekerId,
   );
   return rows.map((r) => ({
@@ -152,6 +166,10 @@ export async function seekerUpdates(db: Db, seekerId: string, at: Date = clock()
       .sort((a, b) => Date.parse(a) - Date.parse(b)),
     scheduledFor: r.scheduled_for ?? null,
     cancelledBy: r.cancelled_by === "mentor" || r.cancelled_by === "seeker" ? r.cancelled_by : null,
+    answeredAt: r.answered_at ?? null,
+    scheduledAt: r.scheduled_at ?? null,
+    cancelledAt: r.cancelled_at ?? null,
+    mentorConfirmedAt: r.mentor_confirmed_at ?? null,
   }));
 }
 
