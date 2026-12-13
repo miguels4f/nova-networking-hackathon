@@ -397,8 +397,7 @@ function rtSignInBody() {
       <h2>Find someone who already <em>made your move</em>. <span>Then make yours.</span></h2>
       <p class="rtLead">Your Routes personal assistant gets to know you, introduces you to people who started where you are, and then helps you make the same move: what to learn, who to talk to, what to do next.</p>
       ${google || demo || rt.note ? `<div class="rtEntryCard">
-        ${google ? '<div id="routesGis"></div>' : ''}
-        ${google && rtAndroidApp() ? `<a class="link rtChromeSignIn" href="intent://${location.host}/comunidad/#Intent;scheme=https;package=com.android.chrome;end">Trouble signing in? Sign in in Chrome</a>` : ''}
+        ${google && rtAndroidApp() ? `<a class="rtGoogleChrome" href="intent://${location.host}/comunidad/?signin=1#Intent;scheme=https;package=com.android.chrome;end">Continue with Google</a><p class="fine">Chrome opens to sign you in. Then come back to this app: you will be signed in here too.</p>` : google ? '<div id="routesGis"></div>' : ''}
         ${demo ? (google ? action('rDemo', 'Skip sign-in (demo)', '', 'link') : action('rDemo', 'Continue in demo mode', 'arrow-right')) : ''}
         ${rt.note ? `<p class="fine rtNote" role="status">${esc(rt.note)}</p>` : ''}
       </div>` : ''}
@@ -589,6 +588,8 @@ async function rtSignIn(url, data) {
     rtStore.set('caminos.auth', JSON.stringify(rt.auth))
     if (r.account.demo) rtStore.set('caminos.demoId', r.account.seekerId)
     rt.note = ''
+    // Opened from the installed app to sign in ("Continue with Google" there): the app picks this sign-in up.
+    if (/[?&]signin=1/.test(location.search) && typeof notify === 'function') notify('Signed in. You can go back to the Routes app now.')
     rtEnter()
   } catch (e) {
     rt.note = 'Could not sign in: ' + e.message + '.'

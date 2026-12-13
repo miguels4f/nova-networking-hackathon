@@ -221,6 +221,11 @@ test('seeker mode opens deadline-free vertical Logo-Graph, opens Routes Chat on 
   await user.click(page.querySelector('[data-act="roadmap:build"]')!)
   await user.click(page.querySelector('[data-act="toggleNode:build"]')!)
   expect(page.querySelector('[data-act="growSeekerTree"]')).toBeTruthy()
+  // Growing keeps the finished step and hangs the next one from it (it does not replace it)
+  await user.click(page.querySelector('[data-act="growSeekerTree"]')!)
+  await waitFor(() => expect(page.querySelector('.rmWave[data-wave="1"] [data-act="roadmap:build-w2"]')).toBeTruthy())
+  expect(page.querySelector('.rmNodeBtn.n0.done [data-act], [data-act="roadmap:build"].done')).toBeTruthy()
+  expect(page.querySelector('[data-act="growSeekerTree"]')).toBeNull() // the new step is not done yet
   await user.click(page.querySelector('[data-act="openRoutesChat"]')!)
   expect(page.textContent).toContain('Nice work finishing')
   await user.click(page.querySelector('[data-act="backToChats"]')!)

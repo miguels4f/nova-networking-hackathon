@@ -163,17 +163,48 @@
 .rmThinkingBranch {
   fill: none;
   stroke: #10b981;
-  stroke-width: 4.2;
+  stroke-width: 4.4;
   stroke-linecap: round;
-  opacity: 0.18;
-  animation: rmPulseLine 1.5s ease-in-out infinite;
+  stroke-dasharray: 260;
+  stroke-dashoffset: 0;
+  animation: rmGrowBranch 0.78s cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
-.rmThinkingBranch.d1 { animation-delay: 0.2s; }
-.rmThinkingBranch.d2 { animation-delay: 0.4s; }
-.rmThinkingBranch.d3 { animation-delay: 0.6s; }
-@keyframes rmPulseLine {
-  0%, 100% { opacity: 0.16; }
-  50% { opacity: 0.92; }
+.rmThinkingBranch.b0 { animation-delay: 0.72s; }
+.rmThinkingBranch.b1 { animation-delay: 0.98s; }
+.rmThinkingBranch.b2 { animation-delay: 1.24s; }
+.rmThinkingBranch.b3 { animation-delay: 1.50s; }
+@keyframes rmGrowBranch {
+  from { stroke-dashoffset: 260; opacity: 0.2; }
+  to { stroke-dashoffset: 0; opacity: 1; }
+}
+
+.rmGrowGrey {
+  stroke-dasharray: 180;
+  animation: rmDrawGrey 0.8s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+.rmGrowGrey.g0 { animation-delay: 0.12s; }
+.rmGrowGrey.g1 { animation-delay: 0.20s; }
+.rmGrowGrey.g2 { animation-delay: 0.28s; }
+.rmGrowGrey.g3 { animation-delay: 0.36s; }
+@keyframes rmDrawGrey {
+  from { stroke-dashoffset: 180; opacity: 0; }
+  to { stroke-dashoffset: 0; opacity: 0.62; }
+}
+.rmGrowBar {
+  stroke-dasharray: 260;
+  animation: rmDrawBar 0.55s 0.5s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+@keyframes rmDrawBar {
+  from { stroke-dashoffset: 260; opacity: 0; }
+  to { stroke-dashoffset: 0; opacity: 1; }
+}
+.rmThinkSyn {
+  opacity: 0;
+  animation: rmFadeIn 0.7s 1.75s ease forwards;
+}
+@keyframes rmFadeIn {
+  from { opacity: 0; }
+  to { opacity: 0.38; }
 }
 
 .rmCallPill {
@@ -449,10 +480,84 @@
   .rmNodeBtn { padding: 10px 8px; }
   .rmNodeTop { font-size: 10px; }
 }
-.rmLoading {
-  height: 300px;
-  grid-template-rows: 1fr;
+.rmThinkingWrap {
+  justify-content: space-between;
+  padding-bottom: 30px;
+}
+.rmTreeBuild {
+  position: relative;
+  width: 100%;
+  max-width: 360px;
+  aspect-ratio: 360 / 330;
+  margin: 4px auto;
+}
+.rmThinkHub {
+  position: absolute;
+  left: 50%;
+  top: 44.8%;
+  transform: translate(-50%, -50%);
+  display: inline-flex;
   align-items: center;
+  gap: 6px;
+  padding: 7px 15px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #103e3f 0%, #0b6657 100%);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 680;
+  box-shadow: 0 8px 22px rgba(16, 62, 63, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  animation: rmHubPop 0.45s 0.55s cubic-bezier(0.34, 1.56, 0.64, 1) backwards;
+}
+@keyframes rmHubPop {
+  from { opacity: 0; transform: translate(-50%, -50%) scale(0.72); }
+  to { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+}
+.rmBud {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(10px);
+  border: 1.5px solid rgba(16, 185, 129, 0.35);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 700;
+  box-shadow: 0 8px 20px rgba(6, 103, 86, 0.14);
+  animation: rmBudBloom 0.5s cubic-bezier(0.34, 1.56, 0.64, 1) backwards;
+}
+.rmBud svg { color: var(--blue); flex: 0 0 auto; }
+.rmBud.bud0 { left: 23.9%; top: 66.1%; animation-delay: 1.20s; }
+.rmBud.bud1 { left: 76.1%; top: 66.1%; animation-delay: 1.46s; }
+.rmBud.bud2 { left: 31.1%; top: 88.5%; animation-delay: 1.72s; }
+.rmBud.bud3 { left: 68.9%; top: 88.5%; animation-delay: 1.98s; }
+@keyframes rmBudBloom {
+  from { opacity: 0; transform: translate(-50%, -50%) scale(0.45); }
+  to { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+}
+.rmThinkFooter {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+.rmThinkTrack {
+  width: 180px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(6, 103, 86, 0.12);
+  overflow: hidden;
+}
+.rmThinkFill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #10b981 0%, #066756 100%);
+  transition: width 0.55s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .rmThinkLine,
 .rmDestPill {
@@ -575,3 +680,20 @@
     transition: none !important;
   }
 }
+
+/* Grown branches: the call's branches keep growing. Each wave hangs from the same trunk and curves as the first tree. */
+.rmWave { position: relative; width: 100%; max-width: 356px; margin: 0 auto; padding-top: 44px; }
+.rmWave::before { content: ''; position: absolute; top: -14px; left: 50%; width: 2px; height: 14px; transform: translateX(-50%); background: linear-gradient(#10b981, #066756); border-radius: 2px; }
+.rmWaveSvg { position: absolute; top: 0; left: 0; width: 100%; height: 44px; pointer-events: none; overflow: visible; }
+.rmWaveSvg .rmBranch.fresh { stroke-dasharray: 160; stroke-dashoffset: 160; animation: rmGrowPath .7s .1s ease-out forwards; }
+@keyframes rmGrowPath { to { stroke-dashoffset: 0; } }
+.rmWaveGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 26px 14px; }
+.rmGrown::before {
+  content: ''; position: absolute; left: 50%; top: -26px; width: 2px; height: 26px; transform: translateX(-50%);
+  background: linear-gradient(#10b981, #066756); border-radius: 2px; display: none;
+}
+.rmWaveGrid .rmGrown ~ .rmGrown::before { display: none; }
+.rmGrown.fresh { animation: rmNodePop .5s .5s cubic-bezier(0.34, 1.56, 0.64, 1) backwards; }
+.rmAfter { display: block; margin-top: 2px; font-size: 10.5px; font-weight: 500; color: var(--grey); letter-spacing: 0; line-height: 1.25; }
+.rmWaveEnd { display: flex; justify-content: center; padding-top: 22px; }
+.rmWaveEnd::before { height: 22px; top: 0; }

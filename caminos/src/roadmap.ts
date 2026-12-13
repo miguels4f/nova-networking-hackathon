@@ -230,7 +230,8 @@ function writeDiskCache(key: string, data: { roadmap: GeneratedRoadmap; usedWebS
 
 /** Sentence case for a short label: the first word and real acronyms keep their capitals ("Ship Small Tools" ->
  *  "Ship small tools", "AI Engineer" -> "AI engineer"). Applied before names are filled in, so a name keeps its own. */
-export const sentenceCase = (t: string) => t.trim().split(/\s+/).map((w, i) => (i > 0 && /^[A-Z][a-z]+$/.test(w) ? w.toLowerCase() : w)).join(" ");
+const PROPER = new Set(["Python", "Java", "Rust", "Swift", "Excel", "Claude", "Gemini", "Anthropic", "Google", "Microsoft", "Amazon", "Meta", "Apple", "Kaggle", "Coursera", "Docker", "Kubernetes", "React", "Figma", "Notion", "Tableau", "Salesforce", "Stripe", "Madrid", "Barcelona", "Spain", "Europe", "Spanish", "English", "Routes"]);
+export const sentenceCase = (t: string) => t.trim().split(/\s+/).map((w, i) => (i > 0 && /^[A-Z][a-z]+$/.test(w) && !PROPER.has(w) ? w.toLowerCase() : w)).join(" ");
 /** At most n characters, never cut inside a word ("What I learned as a forward-depl" was a label once). */
 export const fitWords = (t: string, n: number) => {
   const s = t.trim();
@@ -256,7 +257,7 @@ export async function generateRoadmapForPerson(params: {
   refresh?: boolean;
 }): Promise<CareerRoadmap> {
   const { input, seekerFirst, mentorFirst, peerFirst, mentorJoined = false, mentorInviteUrl, hasKey, refresh } = params;
-  const hash = crypto.createHash("sha256").update("roadmap-v3:" + JSON.stringify(input)).digest("hex").slice(0, 24);
+  const hash = crypto.createHash("sha256").update("roadmap-v4:" + JSON.stringify(input)).digest("hex").slice(0, 24);
   let cached = refresh ? null : memCache.get(hash) ?? readDiskCache(hash);
   let source: CareerRoadmap["source"] = cached ? (cached.usedWebSearch ? "claude_web" : "claude") : "profile";
 
