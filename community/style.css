@@ -2140,6 +2140,147 @@ img.avatar {
     stroke-dashoffset: 0;
   }
 }
+/* The people tree (rtMentorsBlock): the chosen sector, a trunk down the left, a branch per profile, and under the
+   open one its leaves. Every branch is a curved elbow off the trunk, like the routes tree above it. */
+.rtBranch {
+  --twig: #34d399;
+  margin: 2px 0 6px;
+}
+.rtBranchRoot {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 40px;
+  padding: 7px 16px 7px 12px;
+  border-radius: 999px;
+  color: white;
+  background: linear-gradient(135deg, #103e3f 0%, #0b6657 100%);
+  box-shadow: 0 10px 24px rgb(6 103 86 / 0.24);
+  font-weight: 700;
+  font-size: 15px;
+}
+.rtTwigs,
+.rtLeaves {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.rtTwigs {
+  margin-left: 20px;
+}
+.rtTwigs > li,
+.rtLeaves > li {
+  position: relative;
+  padding: 12px 0 0 26px;
+  border-left: 3px solid var(--twig);
+}
+.rtTwigs > li:last-child,
+.rtLeaves > li:last-child {
+  border-left-color: transparent; /* the trunk ends at its last branch */
+}
+.rtTwigs > li::before,
+.rtLeaves > li::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -3px;
+  width: 22px;
+  height: 36px;
+  border: solid var(--twig);
+  border-width: 0 0 3px 3px;
+  border-bottom-left-radius: 16px;
+}
+.rtTwig {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 14px;
+  border: 1px solid rgb(255 255 255 / 0.94);
+  border-radius: 16px;
+  color: var(--ink);
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 8px 22px rgb(6 103 86 / 0.1);
+  font-size: 15px;
+  text-align: left;
+  cursor: pointer;
+}
+.rtTwig small {
+  font-size: 12.5px;
+  line-height: 1.3;
+  color: var(--grey);
+}
+.rtTwig b svg {
+  vertical-align: -2px;
+}
+.rtTwigs > li.open > .rtTwig {
+  border-color: transparent;
+  color: white;
+  background: var(--cta);
+  box-shadow: var(--cta-shadow);
+}
+.rtTwigs > li.open > .rtTwig small {
+  color: rgb(255 255 255 / 0.84);
+}
+.rtLeaves {
+  --twig: #a7f3d0;
+  margin: 0 0 0 22px;
+}
+.rtLeaves > li {
+  padding: 9px 0 0 22px;
+  border-left-width: 2px;
+  font-size: 14.5px;
+  line-height: 1.35;
+}
+.rtLeaves > li::before {
+  left: -2px;
+  width: 16px;
+  height: 21px;
+  border-width: 0 0 2px 2px;
+  border-bottom-left-radius: 12px;
+}
+.rtLeaves .step {
+  font-weight: 600;
+}
+.rtLeaves .step small {
+  display: block;
+  font-size: 11px;
+  font-weight: 750;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--blue);
+}
+.rtLeaves .why {
+  color: var(--grey);
+}
+.rtLeaves .go .primary,
+.rtLeaves .go .secondary {
+  margin-top: 0;
+  min-height: 46px;
+}
+/* It opens branch by branch: once when the profiles show, and each time one is opened. */
+.rtBranch.grow .rtTwigs > li,
+.rtLeaves > li {
+  animation: rtBud 0.38s ease-out both;
+}
+.rtBranch.grow .rtTwigs > li {
+  animation-delay: var(--d, 0s);
+}
+.rtLeaves > li:nth-child(2) { animation-delay: 0.08s; }
+.rtLeaves > li:nth-child(3) { animation-delay: 0.16s; }
+.rtLeaves > li:nth-child(4) { animation-delay: 0.24s; }
+.rtLeaves > li:nth-child(5) { animation-delay: 0.32s; }
+.rtLeaves > li:nth-child(n + 6) { animation-delay: 0.4s; }
+@media (prefers-reduced-motion: reduce) {
+  .rtBranch.grow .rtTwigs > li,
+  .rtLeaves > li {
+    animation: none;
+  }
+}
 /* Talking: [type] (hint) [you]. Typing: [talk] [field] [send] [you]. The same two round buttons either way. */
 .rtDock {
   position: relative;

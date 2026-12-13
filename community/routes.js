@@ -270,17 +270,50 @@ function rtTreeBlock(x) {
       .join('')}
   </div>`
 }
-function rtMentorsBlock(ms) {
-  return ms
-    .map(
-      (m) => `<div class="panel rtCard">
-      <div class="row">${rtInitials(m.firstName)}<span class="identity"><strong>${esc(m.firstName)}</strong><small>Got there ${rtYears(m.yearsSinceArrival)} ago${m.now ? ' · ' + esc(rtEn(m.now)) : ''}</small></span></div>
-      <span class="rtRoute">${m.path.filter((t, i) => t !== m.path[i - 1]).map(rtTerm).join(icon('arrow-right', 14))}</span>
-      <ul class="rtReasons">${m.reasons.map((r) => `<li title="From the profile: ${esc(r.field)}">${esc(rtEn(r.text))}</li>`).join('')}</ul>
-      ${rt.requests.some((x) => x.mentorId === m.id) ? action('rSaved:' + m.id, 'View my request', 'check', 'secondary') : rt.sentTo[m.id] ? `<button class="secondary" disabled>Request sent${icon('check', 17)}</button>` : action('routesAsk:' + m.id, 'Ask for a chat', 'message-circle-plus')}
-    </div>`,
-    )
-    .join('')
+// The people on the chosen route, as the same tree going on downwards: the sector, a branch per profile, and under
+// the one that is opened, their path step by step, why they fit and the one thing to do. No names and no "ask":
+// a profile is "Profile 1" until that person says yes, and the person only says "I'm interested", so nobody is
+// ever turned down by name.
+// "Profile 2": what a person on a route is called until they say yes (their place in the tree they were shown in).
+function rtProfileLabel(id) {
+  for (const x of rt.log) {
+    const i = x.kind === 'mentors' ? x.ms.findIndex((m) => m.id === id) : -1
+    if (i >= 0) return 'Profile ' + (i + 1)
+  }
+  return 'this profile'
+}
+function rtMentorsBlock(x) {
+  const ms = x.ms
+  const dest = rt.mentors[ms[0]?.id]?.dest
+  x.grownAt ||= Date.now()
+  const grow = Date.now() - x.grownAt < 2200
+  return `<div class="rtBranch ${grow ? 'grow' : ''}">
+    ${dest ? `<span class="rtBranchRoot">${icon('route', 16)}${esc(rtEn(dest.destination))}</span>` : ''}
+    <ul class="rtTwigs">${ms
+      .map((m, i) => {
+        const open = x.open === m.id
+        const steps = m.path.filter((s, k) => s !== m.path[k - 1])
+        const sent = rt.requests.some((q) => q.mentorId === m.id) || rt.sentTo[m.id]
+        return `<li class="${open ? 'open' : ''}" style="--d:${(0.15 + i * 0.16).toFixed(2)}s">
+        <button type="button" class="rtTwig" data-act="rProfile:${m.id}" aria-expanded="${open}">
+          <b>Profile ${i + 1}${sent ? ' ' + icon('check', 15) : ''}</b>
+          <small>Got there ${rtYears(m.yearsSinceArrival)} ago${m.now ? ' · ' + esc(rtEn(m.now)) : ''}</small>
+        </button>
+        ${open ? `<ul class="rtLeaves">
+          ${steps.map((s, k) => `<li class="step"><small>${k === 0 ? 'Started as' : k === steps.length - 1 ? 'Today' : 'Then'}</small>${esc(rtEn(s))}</li>`).join('')}
+          ${m.reasons.slice(0, 2).map((q) => `<li class="why">${esc(rtEn(q.text))}</li>`).join('')}
+          <li class="go">${
+            rt.requests.some((q) => q.mentorId === m.id)
+              ? action('rSaved:' + m.id, 'See what I sent', 'check', 'secondary')
+              : rt.sentTo[m.id]
+              ? `<button class="secondary" disabled>Sent${icon('check', 17)}</button>`
+              : action('routesAsk:' + m.id, 'I’m interested', 'arrow-right')
+          }</li>
+        </ul>` : ''}
+      </li>`
+      })
+      .join('')}</ul>
+  </div>`
 }
 // Voice-first chat (Mario's v2, 13 Dec): no bubbles. Each line is loose text; the line being said is
 // large ("now"), the one before is small ("prev"), older lines are smaller and faded ("old").
@@ -288,7 +321,7 @@ function rtItem(x, tier = 'old') {
   const j = rjItem(x) // the journey's cards: meeting, analysis (journey.js)
   if (j != null) return j
   if (x.kind === 'routes') return `<div class="rtBlock">${rtTreeBlock(x)}</div>`
-  if (x.kind === 'mentors') return `<div class="rtBlock">${rtMentorsBlock(x.ms)}</div>`
+  if (x.kind === 'mentors') return `<div class="rtBlock">${rtMentorsBlock(x)}</div>`
   return `<p class="rtLine ${x.role === 'seeker' ? 'you' : 'agent'} ${tier} ${x.typing ? 'rtTyping' : ''}">${esc(x.text)}</p>`
 }
 // The log with each text line's tier. While the browser dictates, or the person talks in a voice call, what was
@@ -352,6 +385,7 @@ function rtHint() {
       ? 'Routes is speaking… talk to interrupt, tap to end'
       : 'Listening… tap to end'
   if (rt.listening) return 'Listening… tap when you are done'
+  if (rt.phase === 'explore') return '' // the tree is the conversation now: nothing to say, only to choose
   if (rt.busy) return 'Thinking…'
   if (rt.phase === 'feedback' && rt.fb?.done) return ''
   if (!rtCanTalk()) return 'Voice is not available here. Open the menu and choose Type instead'
@@ -361,7 +395,7 @@ const rtCanTalk = () => (rt.voice && rt.phase === 'interview') || !!SR
 // Tap anywhere on the talk (not on a card, a button or the menu): talk, send, or end the voice call.
 function rtTap() {
   if (rt.menu) return rtMenu(false) // a tap outside the open menu only closes it
-  if (rt.menu) return rtMenu(false)
+  if (rt.phase === 'explore') return // choosing on the tree: there is no talking to Routes here
   if (rt.keyboard) return
   if (rt.voiceLive) return rtVoiceStop()
   if (rt.busy || (rt.phase === 'feedback' && rt.fb?.done)) return
@@ -422,7 +456,7 @@ function routesBody() {
     ${rt.menu ? rtMenuBody() : ''}
     <div class="log" role="log" aria-label="Conversation with Routes">${rtLogBody()}</div>
     <div class="rtAurora" aria-hidden="true"><i></i><i></i><i></i></div>
-    ${rt.keyboard ? rtComposer() : `${rtButtons()}<div class="rtDock">${rtSwitch()}<p class="rtHint" role="status">${rtHint() ? `<span>${rtHint()}</span>` : ""}</p>${rtYou()}</div>`}
+    ${rt.phase === 'explore' ? `<div class="rtDock"><p class="rtHint"></p>${rtYou()}</div>` : rt.keyboard ? rtComposer() : `${rtButtons()}<div class="rtDock">${rtSwitch()}<p class="rtHint" role="status">${rtHint() ? `<span>${rtHint()}</span>` : ""}</p>${rtYou()}</div>`}
   </div>`
 }
 function paintRoutes() {
@@ -519,7 +553,7 @@ async function rtEnter() {
     rjApply(f, false)
     const fresh = !rt.log.length
     if (fresh && rt.complete) {
-      rtSay('agent', `Welcome back. I remember what you told me. Here are your routes again; ask me anything, or tell me what has changed.`)
+      rtSay('agent', `Welcome back. I remember what you told me. Here are your routes again.`)
       rt.phase = 'explore'
       rt.started = true
       rtShowRoutes()
@@ -607,7 +641,7 @@ async function rtShowMentors(it) {
   stopShuffle()
   rt.busy = false
   for (const m of ms) rt.mentors[m.id] = { m, dest: it }
-  rtUpdate(wait, ms.length ? `To get to ${rtEn(it.destination)}, these people took a route like the one you’re after:` : `Nobody is available to talk about ${rtEn(it.destination)} right now.`)
+  rtUpdate(wait, ms.length ? `To get to ${rtEn(it.destination)}, these profiles took a route like the one you’re after. Open one:` : `Nobody is available to talk about ${rtEn(it.destination)} right now.`)
   if (ms.length) rtSay('agent', '', { kind: 'mentors', ms })
 }
 async function rtAsk(q) {
@@ -986,10 +1020,10 @@ function routesView(type, id) {
     if (!d?.subject) return ['Your intro', `<p>${esc(d?.error || 'Could not write the intro.')}</p>${action('close', 'Close', '', 'secondary')}`]
     const seen = [d.seeker?.firstName && 'your name', rtPhoto(d.seeker?.picture) && 'your Google photo'].filter(Boolean).join(' and ')
     return [
-      'Your intro' + (d.to ? ' to ' + esc(d.to) : ''),
+      'Your intro to ' + rtProfileLabel(id),
       `<p class="fine">${icon('mail', 15)} This is how the email will reach them.${seen ? " They'll see " + seen + '.' : ''}</p>
       ${rtDraftCard(d, entry.dest.destination)}
-      ${action('rConfirm:' + id, 'Request intro', 'send')}`,
+      ${action('rConfirm:' + id, 'Send it', 'send')}`,
     ]
   }
   if (type === 'routesRequest') {
@@ -997,7 +1031,7 @@ function routesView(type, id) {
     if (!r) return null
     return [
       'My request',
-      `<div class="row">${rtInitials(r.firstName)}<span class="identity"><strong>${esc(r.firstName)}</strong><small>${esc(rtEn(r.destination))} · via Routes</small></span></div>
+      `<div class="row"><span class="identity"><strong>${esc(rtProfileLabel(id))}</strong><small>${esc(rtEn(r.destination))} · via Routes</small></span></div>
       ${r.via !== 'pool' && r.question ? `<p class="copy">${esc(r.question)}</p>` : ''}
       <p class="fine">Sent on ${new Date(r.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} · ${esc(rjStatusLabel(r))}</p>
       <h3>The intro</h3><p class="fine rtEmail">${esc(r.email)}</p>`,
@@ -1065,6 +1099,14 @@ function routesRequestRows() {
 function routesAction(act, id) {
   if (act === 'rMenu') return rtMenu(!rt.menu), true
   if (act === 'rType') return rtKeyboard(!rt.keyboard), true
+  if (act === 'rProfile') {
+    // A profile of the people tree: it opens (their path, why they fit, the next step) and the others close.
+    const block = rt.log.find((x) => x.kind === 'mentors' && x.ms.some((m) => m.id === id))
+    if (block) block.open = block.open === id ? null : id
+    rt.menu = false
+    paintRoutes()
+    return true
+  }
   if (act === 'rTree') {
     // A node of the routes tree: the choice lights its branch and goes straight to who to talk to there.
     const it = rt.routes[+id]
