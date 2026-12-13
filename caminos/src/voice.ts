@@ -11,7 +11,7 @@ import { TTS_MODEL } from "./tts";
 //
 // Keys in .env.local: ELEVENLABS_API_KEY, ELEVENLABS_AGENT_ID (written by `npm run voice:setup`),
 // optional ELEVENLABS_VOICE_ID (an English voice from the ElevenLabs voice library) and
-// ELEVENLABS_LLM (defaults to claude-opus-5-5; claude-sonnet-5-5 answers faster).
+// ELEVENLABS_LLM (defaults to claude-sonnet-5-5 without reasoning: see "How fast the agent answers" below).
 //
 // Live words: the call only returns a line once the person has finished it, so the page also streams the
 // call's microphone audio to ElevenLabs' realtime transcription and shows the words while they talk
@@ -34,7 +34,19 @@ async function call(pathAndQuery: string, init: RequestInit = {}): Promise<any> 
   return text ? JSON.parse(text) : {};
 }
 
+// How fast the agent answers. A pause of three or four seconds after every sentence is what makes a voice agent
+// feel like a form. Measured on 13 Dec 2026 with a 15 s recording of hesitant speech (real calls, time from the
+// person's last word to the first sound of the answer): claude-opus-5-5 at its lowest effort ("low") with the
+// platform's default turn taking, 3.8 s; eager turn taking and a speculative answer (the model starts during the
+// silence, before the turn is certain), about 2.8 s; the same with claude-sonnet-5-5 and no reasoning, 1.5 to
+// 2.0 s. In fourteen eager calls with that recording the agent never cut in while the person hesitated. If it
+// starts cutting real people off, turn_eagerness "normal" costs about 0.4 s.
+const LLM = "claude-sonnet-5-5";
+/** No reasoning before speaking where the model allows it (ElevenLabs refuses "none" for Opus). */
+const reasoning = (llm: string) => (/sonnet|haiku/.test(llm) ? "none" : "low");
+
 export function agentConfig() {
+  const llm = process.env.ELEVENLABS_LLM ?? LLM;
   const tts: Record<string, string> = { model_id: TTS_MODEL /* English agents must use turbo or flash v2 */ };
   if (process.env.ELEVENLABS_VOICE_ID) tts.voice_id = process.env.ELEVENLABS_VOICE_ID;
   return {
@@ -45,8 +57,8 @@ export function agentConfig() {
         first_message: "{{primer_mensaje}}",
         prompt: {
           prompt: voicePrompt(),
-          llm: process.env.ELEVENLABS_LLM ?? "claude-opus-5-5",
-          reasoning_effort: "low",
+          llm,
+          reasoning_effort: reasoning(llm),
         },
         dynamic_variables: {
           dynamic_variable_placeholders: {
@@ -55,6 +67,7 @@ export function agentConfig() {
           },
         },
       },
+      turn: { turn_eagerness: "eager", speculative_turn: true },
       tts,
     },
   };

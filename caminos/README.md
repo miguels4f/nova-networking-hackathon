@@ -90,8 +90,14 @@ turn-taking and interruptions, instead of the browser's push-to-talk.
 
 - **Who does what.** ElevenLabs runs the call: speech recognition, turn-taking, interruptions and
   the voice (`eleven_flash_v2`: English agents must use turbo or flash v2; the agent language is `en`). Its brain is Claude (`ELEVENLABS_LLM`, default
-  `claude-opus-5-5`, reasoning effort low), driven by our interviewer prompt (`voicePrompt()` in
-  `src/claude.ts`: the same rules as the text interview, without the JSON). That Claude call is
+  `claude-sonnet-5-5` with no reasoning before speaking), driven by our interviewer prompt (`voicePrompt()` in
+  `src/claude.ts`: the same rules as the text interview, without the JSON, plus spoken manners: short turns, one
+  thing at a time).
+- **It has to feel like talking.** The agent answers about 2 s after the person stops (3.8 s with Opus and the
+  platform's default turn taking, measured on 13 Dec 2026): eager turn taking, a speculative answer and no
+  reasoning (`agentConfig()` in `src/voice.ts`, where the measurements are). A call that opens again in the same
+  sitting is told it is the same conversation, with its last turns (`rtResume` in `community/routes.js`). After
+  changing any of this, run `npm run voice:setup` again: the settings live in the ElevenLabs agent. That Claude call is
   billed by ElevenLabs, not by our Anthropic key.
 - **Talking and note-taking are separate.** The page receives the transcript and, after each agent
   turn, posts it to `/api/voice/turns`. Our server then extracts the whole profile with Claude

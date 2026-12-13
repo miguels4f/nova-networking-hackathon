@@ -14,6 +14,19 @@ describe("voz natural (ElevenLabs Agents)", () => {
     expect(voicePrompt()).toContain("Work personality");
   });
 
+  it("the agent answers fast and in short turns: no reasoning before speaking, eager turns, spoken manners", () => {
+    const c = agentConfig().conversation_config;
+    expect(c.agent.prompt.llm).toBe("claude-sonnet-5-5");
+    expect(c.agent.prompt.reasoning_effort).toBe("none");
+    expect(c.turn).toEqual({ turn_eagerness: "eager", speculative_turn: true });
+    expect(voicePrompt()).toContain("about 25 words at most");
+    expect(voicePrompt()).not.toContain("one to three sentences");
+    // ElevenLabs refuses "none" for Opus: a team that sets it back keeps a config the API accepts.
+    vi.stubEnv("ELEVENLABS_LLM", "claude-opus-5-5");
+    expect(agentConfig().conversation_config.agent.prompt).toMatchObject({ llm: "claude-opus-5-5", reasoning_effort: "low" });
+    vi.unstubAllEnvs();
+  });
+
   it("a returning seeker is greeted with what they said last time", () => {
     const fresh: SeekerFile = { id: "abcdefgh", profile: emptyIntake(), sessions: [] };
     expect(dynamicVariables(fresh).contexto_previo).toMatch(/first conversation/);

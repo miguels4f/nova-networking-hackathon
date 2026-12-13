@@ -793,6 +793,13 @@ function rtVoiceLib() {
     document.head.appendChild(sc)
   })
 }
+// The mic opened again in the same sitting. Each call is a new conversation for the voice agent, and the server by
+// now has what was just said saved as an earlier session, so without this the agent greets a returning visitor
+// ("Last time you told me...") seconds after they spoke. It gets the last turns instead, and is told to carry on.
+function rtResume(context) {
+  const turns = rt.history.slice(-6).map((t) => (t.role === 'agent' ? 'You: ' : 'Them: ') + String(t.text).slice(0, 300))
+  return `${context || ''} This call is picking up again a moment after it paused: it is the same conversation, not a new visit. Do not greet, introduce yourself, sum up or say "last time". Carry on from where it stopped: answer the last thing they said if you had not yet, otherwise ask your next question. The last turns:\n${turns.join('\n')}`.trim()
+}
 async function rtVoiceStart() {
   if (rt.busy || rt.voiceLive) return
   rtStopListening()
@@ -808,7 +815,7 @@ async function rtVoiceStart() {
     if (!rt.voiceLive) return // stopped while connecting
     rt.conv = await ElevenLabsClient.Conversation.startSession({
       signedUrl: s.signedUrl,
-      dynamicVariables: rt.history.length ? { ...s.dynamicVariables, primer_mensaje: 'I’m listening. Go ahead.' } : s.dynamicVariables,
+      dynamicVariables: rt.history.length ? { ...s.dynamicVariables, primer_mensaje: 'I’m listening. Go ahead.', contexto_previo: rtResume(s.dynamicVariables?.contexto_previo) } : s.dynamicVariables,
       onMessage: ({ role, message }) => {
         const who = role === 'agent' ? 'agent' : 'seeker'
         const text = String(message).slice(0, 2000)

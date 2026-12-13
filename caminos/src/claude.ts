@@ -321,11 +321,25 @@ ${profileRules(sectors).replace("The profile (intake):", "The profile (intake) t
  * by extractProfile(), so the spoken reply can stream. {{contexto_previo}} is an ElevenLabs dynamic
  * variable filled per conversation with the earlier sessions.
  */
+// Out loud, the written rules above produce a paragraph: a full sentence giving back what the person said and a
+// question asking three things at once (40 to 50 words a turn in real calls on 13 Dec 2026). Two people talking
+// trade short turns, so the spoken agent gets its own manners, which win over the written ones.
+const VOICE_STYLE = `
+
+You speak by voice in real time, and it has to sound like two people talking, not like a form being read out. For that, these rules win over the ones above:
+- Short turns: one short reaction and one short question, about 25 words at most. Never a third sentence.
+- React first, the way a person does, in a few plain words ("Right.", "Got it.", "That makes sense."). Give back what you understood only now and then, in a handful of words; never repeat their answer back to them.
+- Ask for one thing at a time, in everyday words. Where the rules above tell you to combine things in one question, ask for at most two that belong together and get the rest in your next turn.
+- Spoken English with contractions. No lists, no symbols, no "firstly".
+- If they hesitate, stumble or stop to think, wait: never finish their sentence or answer for them.
+- If they interrupt you, stop and listen. A short "yes" or "mm-hm" while you talk is not an interruption: carry on.
+- Introduce yourself only in your very first line of a first conversation. If the context says the call is picking up again, carry straight on.`;
+
 export const voicePrompt = () =>
   conversationRules()
     .replace("Finish (done = true) as soon as", "Say goodbye as soon as")
     .concat(
-      "\n\nYou speak by voice in real time: answers of one to three sentences, no lists or symbols. If they interrupt you, stop and listen.",
+      VOICE_STYLE,
       "\n\nContext of this conversation: {{contexto_previo}}",
     );
 
