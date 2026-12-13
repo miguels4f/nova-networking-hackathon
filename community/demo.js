@@ -51,7 +51,14 @@ function demoSteps() {
     // Everything after the call (private note, invitation, personalized community and mentor interview)
     // runs in the personalized React community at /community/.
     { label: 'The chat took place → Open community', on: signedIn && !!r && (r.status === 'scheduled' || r.status === 'met') && !rt.busy, run: () => demoOpenCommunity(r.mentorId) },
+    // Miguel's shortcuts (restored on feat/comunidad-demo-controles): the after-call steps inside Routes.
+    { label: 'The chat took place → feedback in Routes', on: signedIn && !!r && r.status === 'scheduled' && !rt.fb && !rt.busy, run: () => rjStartFeedback(r.mentorId) },
+    { label: 'Add a sample transcript', on: signedIn && !!r && r.status === 'met' && !r.meeting?.hasTranscript && !rt.analyses?.[r.mentorId] && !rt.busy, run: () => demoTranscript(r.mentorId) },
+    { label: rt.fb && !rt.fb.history.some((t) => t.role === 'seeker') ? 'Give feedback' : 'Finish the feedback', on: signedIn && !!rt.fb && !rt.fb.done && !rt.busy, run: demoFeedback },
+    { label: 'Share how it went with the mentor', on: signedIn && !!r && !!rt.analyses?.[r.mentorId] && !r.shared, run: () => rjAction('rjShare', r.mentorId) },
+    { label: 'Open the mentor’s room ↗', on: signedIn && !!r && ['accepted', 'scheduled', 'met'].includes(r.status), run: () => demoMentorRoom(r.mentorId) },
     { label: 'Open mentor interview & community ↗', on: signedIn && !!r && ['accepted', 'scheduled', 'met'].includes(r.status), run: () => demoMentorCommunity(r.mentorId) },
+    { label: 'Open my profile', on: signedIn && rt.phase !== 'signin', run: () => openSheet('rjProfile:me') },
   ]
 }
 
@@ -85,6 +92,23 @@ async function demoOpenCommunity(mentorId) {
     rt.busy = false
     notify('Could not open community: ' + e.message)
   }
+}
+
+async function demoTranscript(mentorId) {
+  try {
+    rjApply(await rtPost('/api/meeting/transcript', { mentorId, transcript: DEMO_TRANSCRIPT }), false)
+    notify('Sample transcript added')
+  } catch (e) {
+    notify('Could not add it: ' + e.message)
+  }
+}
+
+// Opens the mentor's room in a new tab (demo accounts: the server signs the link). The tab opens first, so the browser allows it.
+function demoMentorRoom(mentorId) {
+  const tab = window.open('about:blank', '_blank')
+  rtPost('/api/demo/mentor-room', { mentorId })
+    .then(({ url }) => { if (tab) tab.location = url; else location.assign(url) })
+    .catch((e) => { tab?.close(); notify('Could not open it: ' + e.message) })
 }
 
 // Opens the mentor's personalized interview & community in a new tab (demo accounts: the server signs the link).
