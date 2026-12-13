@@ -2624,3 +2624,14 @@ img.avatar {
   -webkit-backdrop-filter: blur(8px);
   backdrop-filter: blur(8px);
 }
+
+/* Phones fill the screen: a phone up to 539 px wide (some Android phones are about 500 px) showed the page behind the
+   480 px app as a white strip on each side. From 540 px the app is the framed phone (see the min-width: 540px rule). */
+@media (max-width: 539px) {
+  #app {
+    max-width: none;
+  }
+  body {
+    background: #f8fffc;
+  }
+}

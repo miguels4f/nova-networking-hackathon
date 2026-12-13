@@ -551,9 +551,6 @@ async function rtLoad() {
         // accounts.google.com/gsi/transform tab): there the page goes to Google and comes back through the server
         // (POST /api/auth/google/redirect stores the session and reopens /comunidad/). Computers keep the popup.
         ...(rtAndroid() ? { ux_mode: 'redirect', login_uri: location.origin + '/api/auth/google/redirect' } : {}),
-        // The installed app: the sign-in finishes in the browser, which keeps its own storage. A one-time code in the token's
-        // nonce lets the app collect it from the server when the person comes back (rtHandoffPoll).
-        ...(rtInstalled() ? { nonce: rtHandoffCode(true) } : {}),
       })
       paintRoutes()
     }
@@ -584,35 +581,38 @@ function rtAdoptStoredAuth() {
 }
 window.addEventListener('storage', (e) => e.key === 'caminos.auth' && rtAdoptStoredAuth())
 document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && (rtAdoptStoredAuth(), rtHandoffPoll()))
-// The installed app's one-time code for a sign-in that finishes in the browser: made once, reused for an hour (the server
-// keeps a finished sign-in 10 minutes).
-const RT_HANDOFF_MS = 60 * 60 * 1000
-function rtHandoffCode(make) {
-  let h = null
+// A sign-in started here can finish in the browser, which keeps its own storage (the installed app on Android). The server
+// keeps it under this page's g_csrf_token (Google's random cookie, sent through Google with the sign-in); the app collects it
+// with that value. Values seen in the last hour are remembered, as Google may set a new one when the page reloads.
+const RT_CSRF_MS = 60 * 60 * 1000
+function rtCsrfValues() {
+  let seen = []
   try {
-    h = JSON.parse(rtStore.get('routes.handoff'))
+    seen = JSON.parse(rtStore.get('routes.csrf')) || []
   } catch {}
-  if (h?.n && Date.now() - h.at < RT_HANDOFF_MS) return h.n
-  if (!make) return ''
-  const bytes = crypto.getRandomValues(new Uint8Array(18))
-  const n = btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
-  rtStore.set('routes.handoff', JSON.stringify({ n, at: Date.now() }))
-  return n
+  const now = /(?:^|;\s*)g_csrf_token=([^;]+)/.exec(document.cookie)?.[1]
+  seen = seen.filter((x) => x?.v && Date.now() - x.at < RT_CSRF_MS)
+  if (now && !seen.some((x) => x.v === now)) seen = [...seen, { v: now, at: Date.now() }].slice(-5)
+  rtStore.set('routes.csrf', seen.length ? JSON.stringify(seen) : null)
+  return seen.map((x) => x.v)
 }
 let rtHandoffBusy = false
 async function rtHandoffPoll() {
   if (rt.auth?.token || rtHandoffBusy || document.visibilityState !== 'visible') return
-  const n = rtHandoffCode(false)
-  if (!n) return
+  const values = rtCsrfValues()
+  if (!values.length) return
   rtHandoffBusy = true
   try {
-    const r = await (await fetch('/api/auth/handoff?n=' + encodeURIComponent(n))).json()
-    if (r?.ready && r.token && r.account && !rt.auth?.token) {
-      rt.auth = { token: r.token, account: r.account }
-      rtStore.set('caminos.auth', JSON.stringify(rt.auth))
-      rtStore.set('routes.handoff', null)
-      rt.note = ''
-      rtEnter()
+    for (const n of values) {
+      const r = await (await fetch('/api/auth/handoff?n=' + encodeURIComponent(n))).json()
+      if (r?.ready && r.token && r.account && !rt.auth?.token) {
+        rt.auth = { token: r.token, account: r.account }
+        rtStore.set('caminos.auth', JSON.stringify(rt.auth))
+        rtStore.set('routes.csrf', null)
+        rt.note = ''
+        rtEnter()
+        break
+      }
     }
   } catch {}
   rtHandoffBusy = false
