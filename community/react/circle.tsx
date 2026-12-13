@@ -359,7 +359,7 @@ function ask(p: Phone, m: Member): View {
           <p className="fine">
             {toMentor
               ? 'Your follow-up goes directly to ' + p.guideName() + '.'
-              : `The AI agent introduces you ${p.career && !circle.school ? 'by your first name only' : 'as a ' + circle.school + ' ' + (p.isMentor() || p.primaryMentor() ? 'alum' : 'student')} and shares your exact words privately. You only hear back if ${m.first} accepts.`}
+              : `Routes introduces you ${p.career && !circle.school ? 'by your first name only' : 'as a ' + circle.school + ' ' + (p.isMentor() || p.primaryMentor() ? 'alum' : 'student')} and shares your exact words privately. You only hear back if ${m.first} accepts.`}
           </p>
           <button className="primary">{toMentor ? 'Ask privately' : 'Request intro'} {icon('send', 17)}</button>
           <small className="center">Demo only · No email will be sent</small>

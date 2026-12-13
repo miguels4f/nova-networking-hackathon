@@ -184,9 +184,9 @@ export function Routes({p}: {p: Phone}) {
   return <>
     <div className="chatTop row rtTop">
       <RoutesLogo/>
-      <span className="identity"><strong>Routes agent</strong><small>{offline || chat.fallback ? 'Offline demo · Community examples' : 'Career guide'}</small></span>
+      <span className="identity"><strong>Routes</strong><small>{offline || chat.fallback ? 'Offline demo · Community examples' : 'Career guide'}</small></span>
     </div>
-    <div className="log" role="log" aria-label="Conversation with the Routes agent" ref={log}>
+    <div className="log" role="log" aria-label="Conversation with Routes" ref={log}>
       <div className="bubble">{greeting(p)}</div>
       {chat.turns.map((turn,i) => <div key={i} className={'bubble' + (turn.role === 'user' ? ' mine' : '')}>
         {turn.text}
@@ -201,7 +201,7 @@ export function Routes({p}: {p: Phone}) {
     </div>
     <form id="routesSend" onSubmit={e => { e.preventDefault(); void send(draft) }}>
       <div className="composer">
-        <textarea aria-label="Message the Routes agent" rows={1} maxLength={500}
+        <textarea aria-label="Message Routes" rows={1} maxLength={500}
           placeholder={offline ? 'Ask about this community' : 'Ask Routes…'} value={draft}
           onChange={e => setDraft(chat.draft = e.target.value)}
           onKeyDown={e => {
