@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../../api";
 import { Msg } from "../../components/Msg";
+import { SearchShuffle } from "../../components/SearchShuffle";
 import { Shell } from "../../components/Shell";
 import { useNav } from "../../router";
 import { useSession } from "../../session";
@@ -42,7 +43,8 @@ export function MentorsScreen({ route: i }: { route: number }) {
     <Shell back={() => back({ name: "routes" })}>
       <div className="chat">
         <Msg role="seeker">Me interesa {dest}. ¿Con quién puedo hablar?</Msg>
-        {ms === undefined && error === null && <Msg role="agent" typing>Busco quién te lo puede contar mejor…</Msg>}
+        {/* Full-screen search animation until /api/mentors answers (the answer replaces it at once). */}
+        {ms === undefined && error === null && <SearchShuffle routes={[route, ...(routes ?? []).filter((r) => r !== route)]} />}
         {error !== null && (
           <>
             <Msg role="agent">No he podido buscar mentores ahora mismo ({error}).</Msg>
