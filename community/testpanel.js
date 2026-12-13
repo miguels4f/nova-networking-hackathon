@@ -27,8 +27,8 @@
       ['c-signin', 'Sign-in', null, C],
       ['c-interview', 'Interview', 'fresh', C],
       ['c-routes', 'Routes', 'profile', C],
-      ['c-mentors', 'Mentors', 'profile', C, ['[data-act="rRoute:0"]']],
-      ['c-intro', 'Intro request', 'profile', C, ['[data-act="rRoute:0"]', '[data-act^="routesAsk:"]']],
+      ['c-mentors', 'Mentors', 'profile', C, ['[data-act="rTree:0"]', '[data-act="rRoute:0"]']],
+      ['c-intro', 'Intro request', 'profile', C, ['[data-act="rTree:0"]', '[data-act="rRoute:0"]', '[data-act^="routesAsk:"]']],
       // The journey cards sit above the routes in the chat: wait for the routes, then scroll the card into view.
       ['c-yes', 'Mentor’s yes', 'accepted', C, ['wait:.rtPick', 'see:[data-act^="rjApprove:"]']],
       ['c-call', 'Call booked', 'scheduled', C, ['wait:.rtPick', 'see:[data-act^="rjMet:"]']],

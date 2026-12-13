@@ -1996,6 +1996,168 @@ img.avatar {
 .rtNotif.new {
   box-shadow: inset 3px 0 0 var(--blue);
 }
+/* The routes tree (rtTreeBlock): the person on top, a trunk, a branch to each place people like them got to. */
+.rtTree {
+  position: relative;
+  margin: 6px 0 4px;
+}
+.rtTree > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  filter: drop-shadow(0 0 7px rgb(16 185 129 / 0.4));
+}
+.rtTree path {
+  fill: none;
+  stroke: url(#rtTreeG);
+  stroke-width: 3;
+  stroke-linecap: round;
+  transition: opacity 0.3s ease, stroke-width 0.3s ease;
+}
+.rtTree .trunk {
+  stroke-width: 4;
+}
+.rtTree.chosen path:not(.on, .trunk) {
+  opacity: 0.28;
+}
+.rtTree path.on {
+  stroke: #066756;
+  stroke-width: 4.5;
+}
+.rtTreeRoot {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 92%;
+  min-height: 44px;
+  padding: 8px 18px 8px 14px;
+  border-radius: 999px;
+  color: white;
+  background: linear-gradient(135deg, #103e3f 0%, #0b6657 100%);
+  box-shadow: 0 10px 24px rgb(6 103 86 / 0.24);
+  white-space: nowrap;
+}
+.rtTreeRoot svg {
+  flex: none;
+}
+.rtTreeRoot small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 13px;
+  color: rgb(255 255 255 / 0.8);
+}
+.rtNode {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
+  width: calc(50% - 26px);
+  min-height: 48px;
+  padding: 7px 13px;
+  border: 1px solid rgb(255 255 255 / 0.94);
+  border-radius: 16px;
+  color: var(--ink);
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 8px 22px rgb(6 103 86 / 0.1);
+  font-size: 14px;
+  line-height: 1.15;
+  cursor: pointer;
+  transition: opacity 0.3s ease, transform 0.2s ease;
+}
+.rtNode.l {
+  left: 0;
+  align-items: flex-end;
+  text-align: right;
+}
+.rtNode.r {
+  right: 0;
+  align-items: flex-start;
+  text-align: left;
+}
+.rtNode small {
+  font-size: 12px;
+  color: var(--grey);
+}
+.rtNode:active {
+  transform: scale(0.97);
+}
+.rtNode.on {
+  border-color: transparent;
+  color: white;
+  background: var(--cta);
+  box-shadow: var(--cta-shadow);
+}
+.rtNode.on small {
+  color: rgb(255 255 255 / 0.82);
+}
+.rtTree.chosen .rtNode:not(.on) {
+  opacity: 0.5;
+}
+/* It grows once: the trunk, then each branch, then its node. */
+.rtTree.grow path {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: rtGrow 0.55s ease-out var(--d, 0s) forwards;
+}
+.rtTree.grow .trunk {
+  animation-duration: 1.1s;
+}
+.rtTree.grow .rtNode,
+.rtTree.grow .rtTreeRoot {
+  opacity: 0;
+  animation: rtBud 0.4s ease-out var(--d, 0s) forwards;
+}
+@keyframes rtGrow {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes rtBud {
+  from {
+    opacity: 0;
+    scale: 0.92;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rtTree.grow path,
+  .rtTree.grow .rtNode,
+  .rtTree.grow .rtTreeRoot {
+    animation: none;
+    opacity: 1;
+    stroke-dashoffset: 0;
+  }
+}
+.rtTreeMore {
+  margin-top: 10px;
+  padding: 14px 16px 16px;
+  border: 1px solid rgb(255 255 255 / 0.94);
+  border-radius: 18px;
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 8px 22px rgb(6 103 86 / 0.08);
+}
+.rtTreeMore p {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.4;
+}
+.rtTreeMore .primary {
+  margin-top: 12px;
+}
 /* Talking: [type] (hint) [you]. Typing: [talk] [field] [send] [you]. The same two round buttons either way. */
 .rtDock {
   position: relative;

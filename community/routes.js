@@ -214,26 +214,47 @@ function rtTerm(title) {
   return `<button type="button" class="rtStep" data-act="rTerm:${i}">${esc(title)}</button>`
 }
 
-function rtRoutesBlock(its) {
-  return its
-    .map(
-      (it, i) => `<div class="panel rtCard">
-      <button type="button" class="rtPick" data-act="rRoute:${rt.routes.indexOf(it)}">
-        <span class="rtDest">${icon('route', 18)}${esc(it.destination)}</span>
-        <span><b>${it.count} of ${it.base}</b> people who started where you are ended up here, each in their own way</span>
-        ${it.fit?.why?.length ? `<span class="rtFit">${icon('sparkles', 15)} Fits you: ${esc(it.fit.why.join(' · '))}</span>` : ''}
-      </button>
-      <ul class="rtPaths">${(it.paths || [])
-        .map(
-          (p) => `<li><small><b>${esc(p.firstName)}</b> · ${p.yearsToMove < 1 ? 'got there in under a year' : 'took ' + p.yearsToMove + ' years'} · there for ${rtYears(p.yearsSinceArrival)}${p.companyKind ? ' · ' + esc(p.companyKind) : ''}</small>
-          <span class="rtRoute">${p.steps.map(rtTerm).join(icon('arrow-right', 14))}</span></li>`,
-        )
-        .join('')}</ul>
-      <p class="fine">Median ${it.medianYearsToMove} years · ${it.directJumps} of ${it.count} with no step in between · ${it.recentCount} in the last 3 years</p>
-      ${action('rRoute:' + rt.routes.indexOf(it), 'Who can I talk to?', 'users', 'secondary')}
-    </div>`,
-    )
-    .join('')
+// The routes as a tree, not a pile of cards: the person's node on top, a trunk, and one branch per place people like
+// them ended up. Tapping a node is the choice; only then a short strip says who went that way and offers the next
+// step. Geometry in a 340-wide box (the svg stretches to the column): nodes alternate left and right of the trunk.
+const RT_ROW = 62
+function rtTreeBlock(x) {
+  const its = x.its.slice(0, 8)
+  const ys = its.map((_, i) => 112 + i * RT_ROW)
+  const height = ys.length ? ys[ys.length - 1] + 40 : 80
+  x.grownAt ||= Date.now() // the tree grows once, when it first shows
+  const grow = Date.now() - x.grownAt < 2600
+  const picked = its.includes(rt.routes[x.pick]) ? rt.routes[x.pick] : null
+  const branch = (i) => {
+    const y = ys[i]
+    const to = i % 2 ? 196 : 144
+    return `M170 ${y - 36} C170 ${y - 10} ${i % 2 ? 180 : 160} ${y} ${to} ${y}`
+  }
+  const you = String(rt.intake?.currentRole || '').trim()
+  return `<div class="rtTree ${grow ? 'grow' : ''} ${picked ? 'chosen' : ''}" style="height:${height}px">
+    <svg viewBox="0 0 340 ${height}" preserveAspectRatio="none" aria-hidden="true">
+      <defs><linearGradient id="rtTreeG" gradientUnits="userSpaceOnUse" x1="0" y1="40" x2="0" y2="${height}"><stop offset="0" stop-color="#066756"/><stop offset="1" stop-color="#34d399"/></linearGradient></defs>
+      <path class="trunk" pathLength="1" d="M170 44 L170 ${ys.length ? ys[ys.length - 1] - 36 : 60}"/>
+      ${its.map((it, i) => `<path class="${it === picked ? 'on' : ''}" pathLength="1" style="--d:${(0.35 + i * 0.14).toFixed(2)}s" d="${branch(i)}"/>`).join('')}
+    </svg>
+    <span class="rtTreeRoot">${icon('user', 16)}<b>You</b>${you ? `<small>${esc(you.length > 30 ? you.slice(0, 29) + '…' : you)}</small>` : ''}</span>
+    ${its
+      .map(
+        (it, i) => `<button type="button" class="rtPick rtNode ${i % 2 ? 'r' : 'l'} ${it === picked ? 'on' : ''}" style="top:${ys[i] - 24}px;--d:${(0.55 + i * 0.14).toFixed(2)}s" data-act="rTree:${rt.routes.indexOf(it)}" aria-pressed="${it === picked}">
+        <b>${esc(it.destination)}</b><small>${it.count} ${it.count === 1 ? 'person' : 'people'}</small>
+      </button>`,
+      )
+      .join('')}
+  </div>
+  ${picked ? rtTreeMore(picked) : ''}`
+}
+// The chosen branch in two lines: who went that way, and the next step.
+function rtTreeMore(it) {
+  const names = (it.paths || []).map((p) => p.firstName).filter(Boolean).slice(0, 3)
+  return `<div class="rtTreeMore">
+    <p><b>${it.count} of ${it.base}</b> people who started where you are got to <b>${esc(it.destination)}</b>${names.length ? `: ${esc(names.join(', '))}${it.count > names.length ? '…' : ''}` : ''}.${it.fit?.why?.length ? ` <span class="rtFit">${icon('sparkles', 15)} ${esc(it.fit.why[0])}</span>` : ''}</p>
+    ${action('rRoute:' + rt.routes.indexOf(it), 'Who can I talk to?', 'users')}
+  </div>`
 }
 function rtMentorsBlock(ms) {
   return ms
@@ -252,7 +273,7 @@ function rtMentorsBlock(ms) {
 function rtItem(x, tier = 'old') {
   const j = rjItem(x) // the journey's cards: meeting, analysis (journey.js)
   if (j != null) return j
-  if (x.kind === 'routes') return `<div class="rtBlock">${rtRoutesBlock(x.its)}</div>`
+  if (x.kind === 'routes') return `<div class="rtBlock">${rtTreeBlock(x)}</div>`
   if (x.kind === 'mentors') return `<div class="rtBlock">${rtMentorsBlock(x.ms)}</div>`
   return `<p class="rtLine ${x.role === 'seeker' ? 'you' : 'agent'} ${tier} ${x.typing ? 'rtTyping' : ''}">${esc(x.text)}</p>`
 }
@@ -537,7 +558,7 @@ async function rtShowRoutes() {
   rtUpdate(
     wait,
     its.length
-      ? `I found ${its.length === 1 ? 'one route' : its.length + ' routes'} taken by people who started where you are. Pick one and I’ll tell you who to talk to. If a job title is new to you, tap it.`
+      ? `I found ${its.length === 1 ? 'one route' : its.length + ' routes'} taken by people who started where you are. Tap the one that pulls you.`
       : 'I haven’t found anyone who left from where you are yet. Tell me more, or ask me anything.',
   )
   if (its.length) rtSay('agent', '', { kind: 'routes', its })
@@ -1028,6 +1049,15 @@ function routesRequestRows() {
 function routesAction(act, id) {
   if (act === 'rMenu') return rtMenu(!rt.menu), true
   if (act === 'rType') return rtKeyboard(!rt.keyboard), true
+  if (act === 'rTree') {
+    // A node of the routes tree: the choice lights its branch and shows who went that way.
+    const tree = rt.log.find((x) => x.kind === 'routes' && x.its.includes(rt.routes[+id]))
+    if (tree) tree.pick = tree.pick === +id ? null : +id
+    rt.menu = false
+    rt.stick = true
+    paintRoutes()
+    return true
+  }
   if (rt.menu) {
     rt.menu = false // any other tap closes the menu (My profile opens its sheet over the chat)
     if (page === 'Routes') paintRoutes()
