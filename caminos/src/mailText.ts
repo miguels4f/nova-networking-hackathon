@@ -1,10 +1,11 @@
 // The two emails the agent sends (docs/IDEA.md, step 4 and "Reglas"): pure functions, English copy, no I/O.
 // Every email says it comes from an AI agent; the mentor's says how to stop receiving messages. Data and draft text are
 // escaped in the html; the plain-text part is the same content in the same order without markup.
-// The html follows the app's look (Comillas blue and gold, serif headlines, pill buttons, rounded cards) with email-safe
-// markup only: one centred table of at most 560px (inside an MSO-only fixed 560px table, so Outlook on Windows, which
-// ignores max-width, does not stretch it), inline styles, a light colour scheme, no external CSS, fonts, scripts or remote
-// resources except the seeker's Google picture.
+// The html follows the app's look (the redesigned entry screen: light page, Routes logo, serif headlines, a white rounded card,
+// blue pill buttons) with email-safe markup only: one centred table of at most 560px (inside an MSO-only fixed 560px table, so
+// Outlook on Windows, which ignores max-width, does not stretch it), inline styles, a light colour scheme, no external CSS,
+// fonts or scripts, and no CSS background images. Remote images: the seeker's Google picture and the Routes logo (a PNG on
+// PUBLIC_URL, only when that is a public https URL; otherwise the text wordmark).
 import { CALL_MINUTES, type IntroCard } from "./intro";
 import { googlePicture } from "./text";
 
@@ -27,7 +28,7 @@ export function whenText(iso: string): string {
 }
 
 // The app's palette and type (the Routes look). Georgia stands in for 'New York' where it is missing.
-const C = { gold: "#ffb81c", ink: "#192a6b", blue: "#003594", grey: "#53565a", line: "#e6eaf1", tint: "#edf3ff", cardBg: "#f3f7ff", cardLine: "#d5e1fc", page: "#e6ebf2", text: "#14263a" };
+const C = { gold: "#ffb81c", ink: "#192a6b", blue: "#003594", grey: "#53565a", line: "#e6eaf1", tint: "#edf3ff", cardBg: "#f3f7ff", cardLine: "#d5e1fc", page: "#edf1f8", deckLine: "#d5deef" };
 const SERIF = "'New York',Georgia,'Times New Roman',serif";
 const SANS = "-apple-system,BlinkMacSystemFont,'Segoe UI','Helvetica Neue',Arial,sans-serif";
 
@@ -44,11 +45,44 @@ const wordmark =
   `<td width="30" height="30" align="center" valign="middle" style="width:30px;height:30px;border-radius:15px;background:${C.gold};color:${C.ink};font:normal 18px/30px ${SERIF}">R</td>` +
   `<td style="padding-left:10px;font:normal 24px/1 ${SERIF};letter-spacing:-0.5px;color:${C.ink}">Routes</td></tr></table>`;
 
-/** One row of the frame. */
-const row = (inner: string, pad = "0 24px 14px") => `<tr><td style="padding:${pad}">${inner}</td></tr>`;
+/**
+ * The absolute url of the Routes logo for mail (/comunidad/assets/routes-mail.png: the app's routes.png cropped to the artwork,
+ * 166x88, 12 KB, shown at 83x44; a PNG because Gmail does not render SVG),
+ * built from PUBLIC_URL without doubling slashes. null unless PUBLIC_URL is a public https URL: a laptop (http, localhost,
+ * a private address) must never send an image that cannot load, so the mail falls back to the text wordmark.
+ */
+export function logoUrl(publicUrl: string | undefined = process.env.PUBLIC_URL): string | null {
+  let u: URL;
+  try { u = new URL((publicUrl ?? "").trim()); } catch { return null; }
+  const host = u.hostname.toLowerCase();
+  if (u.protocol !== "https:" || !host.includes(".") || host.endsWith(".local") || host.endsWith(".localhost") || /^(10|127)\.|^192\.168\.|^169\.254\.|^172\.(1[6-9]|2\d|3[01])\./.test(host)) return null;
+  return `${u.origin}${u.pathname.replace(/\/+$/, "")}/comunidad/assets/routes-mail.png`;
+}
 
 /**
- * The frame both emails share: the wordmark, the rows, and the small grey footer (each footer entry is already html).
+ * The header: the app's pill (white, thin border) with the logo and "Routes agent". The mail logo is already cropped to the
+ * artwork, so no client has to support overflow tricks.
+ */
+function header(): string {
+  const logo = logoUrl();
+  if (!logo) return wordmark;
+  return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="background:#ffffff;border:1px solid ${C.deckLine};border-radius:30px"><tr>` +
+    `<td style="padding:5px 4px 5px 8px">` +
+    `<img src="${esc(logo)}" alt="Routes" width="83" height="44" style="display:block;width:83px;height:44px;border:0"></td>` +
+    `<td style="padding:0 18px 0 8px;font:600 15px/1 ${SANS};color:${C.ink};white-space:nowrap">Routes agent</td></tr></table>`;
+}
+
+/** One row of the card. */
+const row = (inner: string, pad = "0 26px 14px") => `<tr><td style="padding:${pad}">${inner}</td></tr>`;
+
+/** The greeting as the card's serif heading, under a short gold marker (the app's gold underline on the title). */
+const greetingHtml = (greeting: string) =>
+  `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td width="44" height="4" bgcolor="${C.gold}" style="width:44px;height:4px;line-height:4px;font-size:0;border-radius:2px;background:${C.gold}">&nbsp;</td></tr></table>` +
+  `<p style="margin:12px 0 6px;font:normal 26px/1.15 ${SERIF};letter-spacing:-0.5px;color:${C.ink}">${esc(greeting)}</p>`;
+
+/**
+ * The frame every email shares: the Routes header on the light page, the rows inside a white rounded card (like the entry
+ * screen's sign-in card), and the small grey footer under the card (each footer entry is already html).
  * Outlook on Windows (Word rendering) ignores max-width, so an MSO-only conditional table fixes the width at 560px there.
  */
 function frame(title: string, rows: string[], footerLines: string[]): string {
@@ -56,16 +90,22 @@ function frame(title: string, rows: string[], footerLines: string[]): string {
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><meta name="supported-color-schemes" content="light"><title>${esc(title)}</title></head>
 <body style="margin:0;padding:20px 12px;background:${C.page}">
 <!--[if mso]><table role="presentation" align="center" width="560" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
-<table role="presentation" align="center" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:560px;margin:0 auto;background:#ffffff;border-radius:22px;font:15px/1.5 ${SANS};color:${C.text}">
-${row(wordmark, "22px 24px 16px")}
+<table role="presentation" align="center" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:560px;margin:0 auto;font:15px/1.55 ${SANS};color:${C.ink}">
+<tr><td style="padding:6px 0 16px">${header()}</td></tr>
+<tr><td style="padding:0">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;background:#ffffff;border:1px solid ${C.deckLine};border-radius:24px;box-shadow:0 10px 24px rgba(23,41,89,0.08)">
+<tr><td style="padding:0;font-size:0;line-height:12px;height:12px">&nbsp;</td></tr>
 ${rows.join("\n")}
-${row(`<p style="margin:0;padding-top:12px;border-top:1px solid ${C.line};font-size:12px;line-height:1.5;color:${C.grey}">${footerLines.join("<br>")}</p>`, "4px 24px 22px")}
+<tr><td style="padding:0;font-size:0;line-height:10px;height:10px">&nbsp;</td></tr>
+</table>
+</td></tr>
+<tr><td style="padding:16px 6px 6px;font-size:12px;line-height:1.5;color:${C.grey}">${footerLines.join("<br>")}</td></tr>
 </table>
 <!--[if mso]></td></tr></table><![endif]-->
 </body></html>`;
 }
 
-const stopLink = (url: string) => `<a href="${esc(url)}" style="color:${C.grey}">stop receiving messages</a>`;
+const stopLink = (url: string) => `<a href="${esc(url)}" style="color:${C.grey};text-decoration:underline">stop receiving messages</a>`;
 
 /** The round photo, or a round initial when there is no (valid) picture. */
 function avatar(card: IntroCard): string {
@@ -125,16 +165,16 @@ export function introEmail(x: IntroInput): Rendered {
   ].filter(Boolean).join("\n\n");
 
   const html = frame(x.subject, [
-    row(`<p style="margin:0 0 4px;font:normal 20px/1.25 ${SERIF};color:${C.ink}">${esc(greeting)}</p><p style="margin:0">${esc(x.intro.trim())}</p>`),
+    row(`${greetingHtml(greeting)}<p style="margin:0">${esc(x.intro.trim())}</p>`),
     row(cardHtml(x.seeker)),
-    row(paragraphs(x.why), "0 24px 2px"),
+    row(paragraphs(x.why), "0 26px 2px"),
     cited.length
-      ? row(`<p style="margin:0 0 4px;font:normal 17px/1.3 ${SERIF};color:${C.ink}">${commonTitle}</p><ul style="margin:0;padding-left:20px">${cited.map((c) => `<li style="margin:0 0 3px">${esc(c)}</li>`).join("")}</ul>`)
+      ? row(`<p style="margin:0 0 4px;font:normal 20px/1.3 ${SERIF};letter-spacing:-0.3px;color:${C.ink}">${commonTitle}</p><ul style="margin:0;padding-left:20px">${cited.map((c) => `<li style="margin:0 0 3px">${esc(c)}</li>`).join("")}</ul>`)
       : "",
-    row(paragraphs(x.ask), "0 24px 6px"),
-    row(`${pill(x.acceptUrl, "Yes, I accept", true)}${pill(x.declineUrl, "No, thanks", false)}`, "0 24px 10px"),
+    row(paragraphs(x.ask), "0 26px 6px"),
+    row(`${pill(x.acceptUrl, "Yes, I accept", true)}${pill(x.declineUrl, "No, thanks", false)}`, "0 26px 10px"),
   ].filter(Boolean), [
-    x.onboardingUrl ? `This is the first time we write to you. If you like, <a href="${esc(x.onboardingUrl)}" style="color:${C.grey}">review your mentor profile</a> (two minutes).` : "",
+    x.onboardingUrl ? `This is the first time we write to you. If you like, <a href="${esc(x.onboardingUrl)}" style="color:${C.grey};text-decoration:underline">review your mentor profile</a> (two minutes).` : "",
     esc(x.contactOrigin),
     esc(AGENT_LINE),
     `If you don't want to receive more messages: ${stopLink(x.stopUrl)}`,
@@ -162,8 +202,8 @@ export function scheduleEmail(x: ScheduleInput): Rendered {
 
   const text = ["Routes", greeting, intro, `Join here at that time: ${x.meetingUrl}`, reply, `--\n${[AGENT_LINE, stop].filter(Boolean).join(" ")}`].filter(Boolean).join("\n\n");
   const html = frame(`Your Routes chat: ${when}`, [
-    row(`<p style="margin:0 0 4px;font:normal 20px/1.25 ${SERIF};color:${C.ink}">${esc(greeting)}</p>${paragraphs(intro)}`),
-    row(pill(x.meetingUrl, "Join the chat", true), "0 24px 6px"),
+    row(`${greetingHtml(greeting)}${paragraphs(intro)}`),
+    row(pill(x.meetingUrl, "Join the chat", true), "0 26px 6px"),
     reply ? row(paragraphs(reply)) : "",
   ].filter(Boolean), [esc(AGENT_LINE), x.stopUrl ? `If you don't want to receive more messages from Routes: ${stopLink(x.stopUrl)}` : ""].filter(Boolean));
 
@@ -200,10 +240,10 @@ export function introReminderEmail(x: IntroReminderInput): Rendered {
   ].join("\n\n");
 
   const html = frame(subject, [
-    row(`<p style="margin:0 0 4px;font:normal 20px/1.25 ${SERIF};color:${C.ink}">${esc(greeting)}</p>${paragraphs(body)}`),
-    row(`${pill(x.acceptUrl, "Yes, I accept", true)}${pill(x.declineUrl, "No, thanks", false)}`, "0 24px 10px"),
+    row(`${greetingHtml(greeting)}${paragraphs(body)}`),
+    row(`${pill(x.acceptUrl, "Yes, I accept", true)}${pill(x.declineUrl, "No, thanks", false)}`, "0 26px 10px"),
   ], [
-    x.onboardingUrl ? `This is the first time we write to you. If you like, <a href="${esc(x.onboardingUrl)}" style="color:${C.grey}">review your mentor profile</a> (two minutes).` : "",
+    x.onboardingUrl ? `This is the first time we write to you. If you like, <a href="${esc(x.onboardingUrl)}" style="color:${C.grey};text-decoration:underline">review your mentor profile</a> (two minutes).` : "",
     esc(x.contactOrigin),
     esc(AGENT_LINE),
     `If you don't want to receive more messages: ${stopLink(x.stopUrl)}`,
@@ -218,10 +258,14 @@ export type MeetingReminderInput = {
   whenIso: string;
   meetingUrl: string;
   cancelUrl: string;
+  confirmUrl?: string | null; // "I'll be there": the attendance confirmation the day before; no button without it
   stopUrl: string | null; // the mentor's copy only
 };
 
-/** The reminder about 24 hours before a call ("Coming up", not "Tomorrow": it can land a day and a few hours ahead), to ONE side, with a one-click cancel. */
+/**
+ * The reminder about 24 hours before a call ("Coming up", not "Tomorrow": it can land a day and a few hours ahead), to ONE side.
+ * With a confirmUrl the primary button is "I'll be there" and the join link becomes the outlined one; the one-click cancel stays.
+ */
 export function meetingReminderEmail(x: MeetingReminderInput): Rendered {
   const when = whenText(x.whenIso);
   const other = x.otherFirstName || "the other person";
@@ -231,12 +275,12 @@ export function meetingReminderEmail(x: MeetingReminderInput): Rendered {
   const stop = x.stopUrl ? `If you don't want to receive more messages from Routes: ${x.stopUrl}` : "";
   const subject = `Coming up: your ${CALL_MINUTES}-minute Routes chat with ${other}`.slice(0, 200);
 
-  const text = ["Routes", greeting, head, `Join here at that time: ${x.meetingUrl}`, `${cancel}\n${x.cancelUrl}`, `--\n${[AGENT_LINE, stop].filter(Boolean).join(" ")}`].join("\n\n");
+  const text = ["Routes", greeting, head, x.confirmUrl ? `I'll be there: ${x.confirmUrl}` : "", `Join here at that time: ${x.meetingUrl}`, `${cancel}\n${x.cancelUrl}`, `--\n${[AGENT_LINE, stop].filter(Boolean).join(" ")}`].filter(Boolean).join("\n\n");
   const html = frame(subject, [
-    row(`<p style="margin:0 0 4px;font:normal 20px/1.25 ${SERIF};color:${C.ink}">${esc(greeting)}</p>${paragraphs(head)}`),
-    row(pill(x.meetingUrl, "Join the chat", true), "0 24px 6px"),
-    row(paragraphs(cancel), "0 24px 6px"),
-    row(pill(x.cancelUrl, "Cancel the chat", false), "0 24px 10px"),
+    row(`${greetingHtml(greeting)}${paragraphs(head)}`),
+    row(x.confirmUrl ? `${pill(x.confirmUrl, "I'll be there", true)}${pill(x.meetingUrl, "Join the chat", false)}` : pill(x.meetingUrl, "Join the chat", true), "0 26px 6px"),
+    row(paragraphs(cancel), "0 26px 6px"),
+    row(pill(x.cancelUrl, "Cancel the chat", false), "0 26px 10px"),
   ], [esc(AGENT_LINE), x.stopUrl ? `If you don't want to receive more messages from Routes: ${stopLink(x.stopUrl)}` : ""].filter(Boolean));
 
   return { subject, text, html };
@@ -264,7 +308,7 @@ export function meetingCancelledEmail(x: MeetingCancelledInput): Rendered {
 
   const text = ["Routes", greeting, text0, `--\n${[AGENT_LINE, stop].filter(Boolean).join(" ")}`].join("\n\n");
   const html = frame(subject, [
-    row(`<p style="margin:0 0 4px;font:normal 20px/1.25 ${SERIF};color:${C.ink}">${esc(greeting)}</p>${paragraphs(text0)}`),
+    row(`${greetingHtml(greeting)}${paragraphs(text0)}`),
   ], [esc(AGENT_LINE), x.stopUrl ? `If you don't want to receive more messages from Routes: ${stopLink(x.stopUrl)}` : ""].filter(Boolean));
 
   return { subject, text, html };
@@ -284,8 +328,8 @@ export function refreshEmail(x: RefreshInput): Rendered {
     `--\n${[AGENT_LINE, `If you don't want to receive more messages: ${x.stopUrl}`].join("\n")}`,
   ].join("\n\n");
   const html = frame(subject, [
-    row(`<p style="margin:0 0 4px;font:normal 20px/1.25 ${SERIF};color:${C.ink}">${esc(greeting)}</p>${paragraphs(body)}`),
-    row(`${pill(x.profileUrl, "Update my profile", true)}${pill(x.freshUrl, "My path is still current", false)}`, "0 24px 10px"),
+    row(`${greetingHtml(greeting)}${paragraphs(body)}`),
+    row(`${pill(x.profileUrl, "Update my profile", true)}${pill(x.freshUrl, "My path is still current", false)}`, "0 26px 10px"),
   ], [esc(AGENT_LINE), `If you don't want to receive more messages: ${stopLink(x.stopUrl)}`]);
 
   return { subject, text, html };

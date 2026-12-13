@@ -1,5 +1,9 @@
-import { describe, expect, it } from "vitest";
-import { esc, introEmail, introReminderEmail, meetingCancelledEmail, meetingReminderEmail, refreshEmail, scheduleEmail, whenText, type IntroInput } from "../src/mailText";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { esc, introEmail, logoUrl, introReminderEmail, meetingCancelledEmail, meetingReminderEmail, refreshEmail, scheduleEmail, whenText, type IntroInput } from "../src/mailText";
+
+// The logo depends on PUBLIC_URL: every test starts without one (the text wordmark), the logo tests set it.
+beforeEach(() => { vi.stubEnv("PUBLIC_URL", ""); });
+afterEach(() => { vi.unstubAllEnvs(); });
 
 // Invented fixtures: no real person, address or link.
 const PIC = "https://lh3.googleusercontent.com/a/ACg8ocJ_x=s96-c";
@@ -26,6 +30,55 @@ describe("esc and whenText", () => {
   it("writes the date in English, in Madrid time", () => {
     expect(whenText("2026-12-13T15:00:00Z")).toBe("Sunday 13 December, 16:00");
     expect(whenText("2026-07-14T20:30:00Z")).toBe("Tuesday 14 July, 22:30");
+  });
+});
+
+const PUBLIC = "https://caminos-production.up.railway.app";
+const LOGO = `${PUBLIC}/comunidad/assets/routes-mail.png`;
+
+describe("the Routes logo in the header", () => {
+  it("builds the absolute png url from PUBLIC_URL, with or without a trailing slash, and drops path tails and queries", () => {
+    expect(logoUrl(PUBLIC)).toBe(LOGO);
+    expect(logoUrl(`${PUBLIC}/`)).toBe(LOGO);
+    expect(logoUrl(`  ${PUBLIC}///  `)).toBe(LOGO);
+    expect(logoUrl("https://routes.example.org/app/?x=1#y")).toBe("https://routes.example.org/app/comunidad/assets/routes-mail.png");
+  });
+  it("is null (the text wordmark) without PUBLIC_URL, with http, with localhost or a private address, or with junk", () => {
+    for (const bad of [undefined, "", "   ", "not a url", "http://caminos-production.up.railway.app", "ftp://x.example.com", "https://localhost:3000", "https://127.0.0.1", "https://192.168.1.20", "https://10.0.0.5", "https://172.16.4.1", "https://mylaptop", "https://mylaptop.local"])
+      expect(logoUrl(bad as string | undefined)).toBeNull();
+  });
+  it("every email shows the logo as a png <img alt=Routes> when PUBLIC_URL is a public https url", () => {
+    vi.stubEnv("PUBLIC_URL", `${PUBLIC}/`);
+    const base = { toFirstName: "Lucía", otherFirstName: "Ana", whenIso: "2026-12-13T15:00:00Z", meetingUrl: "https://m.test/x", stopUrl: null as string | null };
+    const all = [
+      introEmail(intro),
+      introReminderEmail({ mentorFirstName: "Lucía", seekerFirstName: "Ana", subject: null, acceptUrl: "https://r.test/a", declineUrl: "https://r.test/d", onboardingUrl: null, contactOrigin: "o", stopUrl: "https://r.test/s" }),
+      scheduleEmail({ ...base, otherFirstName: "Ana", canReply: true }),
+      meetingReminderEmail({ ...base, cancelUrl: "https://r.test/c" }),
+      meetingCancelledEmail({ ...base, by: "seeker" }),
+      refreshEmail({ mentorFirstName: "Lucía", profileUrl: "https://r.test/p", freshUrl: "https://r.test/f", stopUrl: "https://r.test/s" }),
+    ];
+    for (const m of all) {
+      expect(m.html).toContain(`<img src="${LOGO}" alt="Routes"`);
+      expect(m.html).not.toMatch(/\.svg|localhost/);
+      expect(m.html).not.toContain(">Routes</td>"); // no text wordmark next to the image
+      expect(m.html).not.toMatch(/background(-image)?:\s*url|url\(/i);
+      expect(m.text.startsWith("Routes\n\n")).toBe(true);
+    }
+  });
+  it("without a public https PUBLIC_URL there is no image at all, only the text wordmark (a laptop never sends a localhost logo)", () => {
+    for (const url of ["", "http://localhost:3000", "https://localhost", "http://caminos-production.up.railway.app"]) {
+      vi.stubEnv("PUBLIC_URL", url);
+      const m = introEmail({ ...intro, seeker: { ...intro.seeker, picture: null } });
+      expect(m.html).not.toContain("<img");
+      expect(m.html).not.toContain("localhost");
+      expect(m.html).toContain(">Routes</td>");
+    }
+  });
+  it("escapes the url it puts in src", () => {
+    vi.stubEnv("PUBLIC_URL", 'https://x.example.com/a"b');
+    const m = introEmail({ ...intro, seeker: { ...intro.seeker, picture: null } });
+    expect(m.html).not.toContain('a"b');
   });
 });
 
@@ -149,6 +202,14 @@ describe("introEmail", () => {
     expect(e.html).toContain("border-radius:25px");
   });
 
+  it("looks like the app: light page, a white rounded card with a soft border, serif greeting under a gold marker, ink text", () => {
+    expect(e.html).toContain("background:#edf1f8"); // the page
+    expect(e.html).toMatch(/background:#ffffff;border:1px solid #d5deef;border-radius:24px/); // the card
+    expect(e.html).toMatch(/font:normal 26px\/1\.15 'New York',Georgia[^>]*color:#192a6b">Hello Lucía,<\/p>/);
+    expect(e.html).toContain("#ffb81c"); // the gold marker
+    expect(e.html).toContain("color:#192a6b");
+  });
+
   it("is Outlook-safe and light only: an MSO-only 560px table around the card, and color-scheme light", () => {
     expect(e.html).toContain('<meta name="color-scheme" content="light">');
     expect(e.html).toMatch(/<!--\[if mso\]><table role="presentation" align="center" width="560"[^>]*><tr><td><!\[endif\]-->/);
@@ -200,7 +261,7 @@ describe("scheduleEmail", () => {
     expect(e.html.match(/<a href="https:\/\/meet\.test\/abc-def"/g)).toHaveLength(1);
     expect(e.html).toContain("border-radius:25px");
     expect(Math.max(...widths(e.html))).toBeLessThanOrEqual(560);
-    expect(e.html).not.toMatch(/<style|<script|<link|<img|@import|url\(/i);
+    expect(e.html).not.toMatch(/<style|<script|<link|<img|@import|url\(/i); // PUBLIC_URL is empty here: no logo image
     expect(e.text.startsWith("Routes\n\n")).toBe(true);
   });
   it("neither copy, in text or html, carries a /mentor/ link (the stop link of the mentor's copy is the pool's /mentor/r/... one only when given)", () => {
@@ -244,6 +305,29 @@ describe("meetingReminderEmail", () => {
       expect(r.text).toContain(part);
     expect(r.html).toContain(">Join the chat</a>");
     expect(r.html).toContain('href="https://routes.test/mentor/x/X"');
+  });
+  it("without a confirmUrl the join button is the primary one and there is no 'I'll be there'", () => {
+    for (const r of [meetingReminderEmail(x), meetingReminderEmail({ ...x, confirmUrl: null })]) {
+      expect(r.text + r.html).not.toContain("be there");
+      expect(r.html).toMatch(/<a href="https:\/\/routes\.test\/reunion\/V"[^>]*background:#003594;border:2px solid #003594;color:#ffffff">Join the chat<\/a>/);
+    }
+  });
+  it("with a confirmUrl: a primary 'I'll be there' button before the outlined join link, the cancel stays, and the text has the link", () => {
+    const r = meetingReminderEmail({ ...x, confirmUrl: "https://routes.test/m/confirm?t=A&x=1" });
+    expect(r.html).toMatch(/<a href="https:\/\/routes\.test\/m\/confirm\?t=A&amp;x=1"[^>]*background:#003594;border:2px solid #003594;color:#ffffff">I&#39;ll be there<\/a>/);
+    expect(r.html).toMatch(/<a href="https:\/\/routes\.test\/reunion\/V"[^>]*background:#ffffff;border:2px solid #003594;color:#003594">Join the chat<\/a>/);
+    expect(r.html.indexOf("I&#39;ll be there")).toBeLessThan(r.html.indexOf(">Join the chat<"));
+    expect(r.html).toContain(">Cancel the chat</a>");
+    expect(r.html).toContain("Can&#39;t make it? Cancel in one click");
+    expect(r.text).toContain("I'll be there: https://routes.test/m/confirm?t=A&x=1");
+    expect(r.text.indexOf("I'll be there")).toBeLessThan(r.text.indexOf("Join here at that time"));
+    expect(r.text).toContain("Can't make it? Cancel in one click and we'll let Ana know kindly.");
+  });
+  it("escapes everything from data in the reminder, the confirm link and the names included", () => {
+    const r = meetingReminderEmail({ ...x, toFirstName: "<b>L</b>", otherFirstName: `"><script>x</script>`, confirmUrl: `https://routes.test/c"><script>1</script>`, meetingUrl: `https://routes.test/j"onclick="x` });
+    expect(r.html).not.toMatch(/<script|<b>|"onclick=|"><script/);
+    expect(r.html).toContain("&lt;b&gt;L&lt;/b&gt;");
+    expect(r.html).toContain("&quot;&gt;&lt;script&gt;x&lt;/script&gt;");
   });
   it("the copy without a stop link has none, in text or html", () => {
     const r = meetingReminderEmail({ ...x, stopUrl: null });
