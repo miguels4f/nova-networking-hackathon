@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 760" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#059669" stop-opacity="0.62"/>
+      <stop offset="50%" stop-color="#10b981" stop-opacity="0.52"/>
+      <stop offset="100%" stop-color="#34d399" stop-opacity="0.26"/>
+    </linearGradient>
+    <filter id="soft" x="-30%" y="-20%" width="160%" height="140%">
+      <feGaussianBlur stdDeviation="12"/>
+    </filter>
+    <filter id="core" x="-20%" y="-10%" width="140%" height="120%">
+      <feGaussianBlur stdDeviation="3.2"/>
+    </filter>
+  </defs>
+  <g filter="url(#soft)" fill="none" stroke="url(#g)" stroke-width="18" stroke-linecap="round" opacity="0.52">
+    <path d="M180 -10 C176 95, 160 155, 178 245 C192 315, 182 370, 180 430"/>
+    <path d="M178 245 C154 315, 92 365, 58 495"/>
+    <path d="M178 245 C166 340, 128 430, 118 610"/>
+    <path d="M178 245 C204 315, 268 365, 304 495"/>
+    <path d="M178 245 C196 345, 236 445, 246 620"/>
+    <path d="M180 430 C180 540, 176 640, 180 770"/>
+  </g>
+  <g filter="url(#soft)" fill="#10b981" opacity="0.28">
+    <circle cx="180" cy="78" r="24"/>
+    <circle cx="178" cy="245" r="20"/>
+    <circle cx="88" cy="430" r="16"/>
+    <circle cx="274" cy="435" r="16"/>
+  </g>
+  <g filter="url(#core)" fill="none" stroke="#0b8a72" stroke-width="4.2" stroke-linecap="round" opacity="0.2">
+    <path d="M180 -10 C176 95, 160 155, 178 245 C192 315, 182 370, 180 430"/>
+    <path d="M178 245 C154 315, 92 365, 58 495"/>
+    <path d="M178 245 C166 340, 128 430, 118 610"/>
+    <path d="M178 245 C204 315, 268 365, 304 495"/>
+    <path d="M178 245 C196 345, 236 445, 246 620"/>
+  </g>
+</svg>

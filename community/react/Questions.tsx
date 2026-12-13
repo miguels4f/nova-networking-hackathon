@@ -139,7 +139,9 @@ function Ask({p,initial}:{p:Phone;initial:string}) {
         }}>{checked.route.startsWith('answer:')?'Read the answer':'Join this question'}</button>
       </div> : <p>No similar question found.</p>}
       <button className="secondary" data-act="postQuestion" onClick={()=>{
-        p.state.topics=[{title:input.trim(),owner:p.me,id:nextId(p)},...(p.state.topics??[])]
+        const q = input.trim()
+        p.state.topics=[{title:q,owner:p.me,id:nextId(p)},...(p.state.topics??[])]
+        p.onCommunityAction('asked', q)
         p.go('Q/A')
         save(p,'Question posted anonymously')
       }}>Post {checked.route?'separately':'anonymously'}</button>
@@ -173,9 +175,9 @@ export function questionView(p:Phone,type:string,id:string):View|undefined {
   if(!topic)return ['Question',<p>This question is unavailable.</p>]
   const author=topic.owner===p.me
   const reply=p.accounts[author?p.otherId():p.me].answers?.[id]
-  return ['Community question',<>
+  return [p.isPersonalizedMentor ? 'Answer question' : 'Community question',<>
     <h2>{topic.title}</h2>
-    {item && <button className="secondary" aria-pressed={!!p.state.follows?.includes(id)} onClick={()=>{
+    {item && !p.isPersonalizedMentor && <button className="secondary" aria-pressed={!!p.state.follows?.includes(id)} onClick={()=>{
       toggleFollow(p,id)
     }}>{p.state.follows?.includes(id)?'Following this question':'I’m curious too'}</button>}
     {item && p.otherAccount().answers?.[id] && <><div className="row">{identity(p,p.otherId())}</div><p>{p.otherAccount().answers?.[id]}</p></>}
@@ -187,6 +189,7 @@ export function questionView(p:Phone,type:string,id:string):View|undefined {
       if(!answer)return
       const answers=p.state.answers??={}
       answers[id]=answer
+      p.onCommunityAction('answered', topic.title)
       save(p,'Answer shared')
     }}>
       <label>Your answer<textarea name="reply" required maxLength={500} defaultValue={reply??''}/></label>

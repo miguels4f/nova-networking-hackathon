@@ -67,7 +67,19 @@ export function communityContext(p: Phone) {
     call: {with: partner.first, role: publicRole(p, partner), [helping ? 'suggested' : 'nextStep']: p.circle.task, tip: p.circle.hint},
     members: p.members.filter(m => m.id !== p.me && p.visibleMember(m.id)).map(m => ({
       id: m.id, first: m.first, role: publicRole(p, m), status: p.communityRole(m.id), topic: m.topic, story: m.story,
+      connected: !!p.state.contacts?.[m.id],
     })),
+    appState: {
+      connectedPeerIds: Object.keys(p.state.contacts ?? {}).map(Number),
+      helpingPaused: !!p.mentor.paused,
+      completedSteps: [
+        ...p.completedNodes,
+        ...(p.mentorGrowthDone ? ['senior-growth-read'] : []),
+      ],
+      journalEntriesShared: p.circle.journal?.entries?.length ?? 0,
+      partnerMessagesSent: p.state.sent?.length ?? 0,
+      recentActions: p.activityLog.slice(-8),
+    },
     answered: p.questions.map(([question, who], index) => ({index, question, by: p.members[who].first, answer: p.members[who].story})),
     shared: {question: p.circle.question, answers: [p.otherId(), p.me].filter(id => p.accounts[id].reply)
       .map(id => ({by: id === p.me ? 'me' : p.members[id].first, answer: p.accounts[id].reply}))},

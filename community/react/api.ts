@@ -34,7 +34,14 @@ async function demoToken() {
   return token as string
 }
 
+// The automatic local demo belongs to this page only. Keep the Routes login intact.
+let localCallToken: string | undefined
+export function useLocalCall(token: string) {
+  localCallToken = token
+}
+
 export function signedIn(): string | undefined {
+  if (localCallToken) return localCallToken
   try { return JSON.parse(localStorage.getItem('caminos.auth') || 'null')?.token } catch { return undefined }
 }
 
@@ -73,6 +80,14 @@ export async function postAuthed(path: string, data: unknown, timeout = 30000, r
     body: JSON.stringify(data),
     signal: AbortSignal.timeout(timeout),
   })
+  // Local demo sessions can expire on server restart. Re-enter through the
+  // demo endpoint without replacing the browser's saved Routes account.
+  if (response.status === 401 && own && retry && path === '/api/community/bootstrap'
+    && ['localhost', '127.0.0.1'].includes(location.hostname)
+    && ['seeker', 'mentor'].includes((data as {role?: string})?.role ?? '')) {
+    try { useLocalCall(await demoToken()) } catch { return response }
+    return postAuthed(path, data, timeout, false)
+  }
   if (response.status === 401 && !own && retry) {
     login = undefined
     return postAuthed(path, data, timeout, false)
@@ -106,6 +121,10 @@ export async function post(p: Phone, path:string, data:unknown, timeout=8000, re
   const response = await fetch(path,{method:'POST',
     headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},
     body:JSON.stringify(data),signal:AbortSignal.timeout(timeout)})
+  if (response.status === 401 && own && retry && ['localhost', '127.0.0.1'].includes(location.hostname)) {
+    try { useLocalCall(await demoToken()) } catch { return response }
+    return post(p, path, data, timeout, false)
+  }
   if (response.status===401 && !own && retry) {
     login=undefined
     return post(p,path,data,timeout,false)

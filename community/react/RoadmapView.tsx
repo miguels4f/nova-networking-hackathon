@@ -1,0 +1,331 @@
+// Vertical Routes Logo Neural-Graph Roadmap in the unified light Routes design system.
+// Zero deadlines or time goals: calm directional branches bloom out of the Routes logo,
+// and the seeker chooses when to open Routes Chat.
+import { useEffect, useState } from 'react'
+import { ExternalLink, Copy, Check, Sparkles, BookOpen, Compass, Users, Wrench, RefreshCw } from 'lucide-react'
+import { post } from './api'
+import { RoutesLogo } from './RoutesLogo'
+import { communityContext } from './Routes'
+import type { CareerRoadmap, ProfileRewrite, RoadmapNode, RoadmapResource } from './data'
+import type { Phone } from './phone'
+import { action, avatar, icon, type View } from './ui'
+import './roadmap.css'
+
+const phases = ['Connecting your interview & call…', 'Finding articles & courses for you…', 'Drawing your route…']
+
+export function RoadmapThinking() {
+  const [step, setStep] = useState(0)
+  useEffect(() => {
+    const second = setTimeout(() => setStep(1), 1100)
+    const third = setTimeout(() => setStep(2), 2400)
+    return () => { clearTimeout(second); clearTimeout(third) }
+  }, [])
+  return (
+    <div id="app" className="career">
+      <main id="screen">
+        <div className="rmWrap" role="status" style={{ justifyContent: 'center', paddingBottom: 40 }}>
+          <div className="rmTitle" style={{ textAlign: 'center' }}>
+            <h1>Mapping your route</h1>
+            <p>Building your personal path from your call</p>
+          </div>
+
+          <div className="rmGraphBox rmLoading">
+            <svg className="rmSvg" viewBox="0 0 360 300" style={{ height: 300 }} aria-hidden="true">
+              <path className="rmGreyLine" d="M 180 28 C 165 74, 108 90, 86 144" />
+              <path className="rmGreyLine" d="M 180 28 C 172 74, 146 94, 134 144" />
+              <path className="rmGreyLine" d="M 180 28 C 188 74, 214 94, 226 144" />
+              <path className="rmGreyLine" d="M 180 28 C 195 74, 252 90, 274 144" />
+              <path className="rmMainLine" d="M 180 28 C 180 66, 162 90, 174 118 C 179 128, 180 138, 180 144" />
+              <line className="rmBar" x1="56" y1="148" x2="304" y2="148" />
+              <path className="rmThinkingBranch" d="M 180 152 C 172 194, 114 206, 84 268" />
+              <path className="rmThinkingBranch d1" d="M 180 152 C 176 202, 146 226, 142 276" />
+              <path className="rmThinkingBranch d2" d="M 180 152 C 184 202, 214 226, 218 276" />
+              <path className="rmThinkingBranch d3" d="M 180 152 C 188 194, 246 206, 276 268" />
+              <circle className="rmOriginHalo" cx="180" cy="26" r="14" />
+              <circle className="rmOriginDot" cx="180" cy="26" r="10" />
+            </svg>
+            <div className="rmCallPill">
+              <Sparkles size={13} /> Routes
+            </div>
+          </div>
+          <div className="rmThinkLine"><Sparkles size={14} /> {phases[step]}</div>
+        </div>
+      </main>
+    </div>
+  )
+}
+
+function nodeIcon(kind: RoadmapNode['kind']) {
+  switch (kind) {
+    case 'build': return <Wrench size={12} />
+    case 'learn': return <BookOpen size={12} />
+    case 'profile': return <Compass size={12} />
+    case 'community': return <Users size={12} />
+  }
+}
+
+export function ResourceCard({ resource, compact = false }: { resource: RoadmapResource; compact?: boolean }) {
+  return (
+    <a className="rmResourceCard" href={resource.url} target="_blank" rel="noopener noreferrer">
+      <span className="rmResourceTag">
+        {resource.kind === 'course' ? <BookOpen size={11} /> : <Sparkles size={11} />}
+        {resource.source}
+        <ExternalLink size={11} style={{ marginLeft: 'auto' }} />
+      </span>
+      <strong>{resource.title}</strong>
+      {!compact && resource.why && <p>{resource.why}</p>}
+      <span className="rmRead">Open {resource.kind} {icon('arrow-right', 14)}</span>
+    </a>
+  )
+}
+
+export function RewriteCard({ rewrite }: { rewrite: ProfileRewrite }) {
+  const [copied, setCopied] = useState(false)
+  const copyText = `${rewrite.headlineAfter}\n\n• ${rewrite.bulletAfter}`
+  return (
+    <div className="rmRewriteCard">
+      <div className="rmRewriteRow">
+        <small>Before</small>
+        <span>{rewrite.headlineBefore}</span>
+      </div>
+      <div className="rmRewriteRow after">
+        <small>Suggested headline</small>
+        <strong>{rewrite.headlineAfter}</strong>
+      </div>
+      {rewrite.bulletAfter && (
+        <div className="rmRewriteRow after">
+          <small>Experience bullet</small>
+          <span>{rewrite.bulletAfter}</span>
+        </div>
+      )}
+      <button
+        type="button"
+        className="rmCopyBtn"
+        onClick={() => {
+          navigator.clipboard?.writeText(copyText).catch(() => {})
+          setCopied(true)
+          setTimeout(() => setCopied(false), 1800)
+        }}
+      >
+        {copied ? <><Check size={13} /> Copied</> : <><Copy size={13} /> Copy</>}
+      </button>
+    </div>
+  )
+}
+
+export function RoadmapView({ p, roadmap }: { p: Phone; roadmap: CareerRoadmap }) {
+  const [growing, setGrowing] = useState(false)
+  const doneIds = p.completedNodes
+  const nodes = roadmap.nodes.slice(0, 4).map((n) => p.extraRoadmapNodes[n.id] ?? n)
+  const doneCount = nodes.filter((n) => doneIds.includes(n.id)).length
+
+  function openChatNow() {
+    p.activeChat = 'routes'
+    p.chatSlideIn = true
+    p.go('Routes')
+  }
+
+  async function growNextBranches() {
+    if (growing || doneCount === 0) return
+    setGrowing(true)
+    const completedList = nodes.filter((n) => doneIds.includes(n.id))
+    const waveNum = p.treeWave + 2
+    for (const node of completedList) {
+      let nextNode: RoadmapNode = {
+        ...node,
+        label: node.kind === 'build'
+          ? `Ship v${waveNum} demo`
+          : node.kind === 'learn'
+            ? `Deepen ${roadmap.destinationLabel.split(' ')[0]}`
+            : node.kind === 'profile'
+              ? `Share proof publicly`
+              : `Meet a 2nd peer`,
+        title: `Next step after “${node.label}”`,
+        summary: `You completed “${node.label}”. Build momentum by turning what you learned into visible proof for ${roadmap.destinationLabel} teams.`,
+        microSteps: [
+          `Write 3 bullet points on what changed since completing “${node.label}”.`,
+          `Share your progress privately in My journal or with a peer in Community.`,
+        ],
+      }
+      if (node.kind === 'learn' || node.kind === 'profile') {
+        try {
+          const skill = node.kind === 'learn' ? 'radar' : 'profile'
+          const res = await post(p, '/api/community/skill', {
+            skill,
+            prompt: skill === 'radar'
+              ? `I finished "${node.title}". Find one next-level practical article for moving into ${roadmap.destinationLabel}.`
+              : `I finished "${node.title}". Suggest a sharper LinkedIn positioning update for ${roadmap.destinationLabel}.`,
+            history: [],
+            context: JSON.stringify(communityContext(p)),
+          }, 28000)
+          const data = await res.json().catch(() => ({}))
+          if (res.ok && data.reply && data.mode !== 'offline' && data.mode !== 'unverified') {
+            nextNode = {
+              ...nextNode,
+              label: data.resource?.title?.slice(0, 32) || nextNode.label,
+              title: data.resource?.title || nextNode.title,
+              summary: data.reply,
+              resource: data.resource ?? nextNode.resource,
+              profileRewrite: data.profileRewrite ?? nextNode.profileRewrite,
+            }
+          }
+        } catch { /* fallback nextNode ready */ }
+      }
+      p.extraRoadmapNodes[node.id] = nextNode
+    }
+    p.completedNodes = p.completedNodes.filter((id) => !completedList.some((n) => n.id === id))
+    p.treeWave += 1
+    p.recordAction(`Grew next roadmap branches (wave ${p.treeWave + 1})`)
+    setGrowing(false)
+    p.notify('Your route grew new branches')
+    p.render()
+  }
+
+  return (
+    <div className="rmWrap">
+      <div className="rmHead">
+        <strong className="wordmark">
+          <RoutesLogo /> Routes
+        </strong>
+        <span className="rmChip">
+          <span className="rmChipDot" aria-hidden="true" />
+          {doneCount > 0 ? `${doneCount} of ${nodes.length} done` : 'Your route'}
+        </span>
+      </div>
+
+      <div className="rmTitle">
+        <h1>{roadmap.headline}</h1>
+        <p>Choose a step to see what to do next</p>
+      </div>
+
+      <div key={p.treeWave} className="rmGraphBox">
+        <svg className="rmSvg" preserveAspectRatio="none" viewBox="0 0 360 426" aria-hidden="true">
+          <path className="rmGreyLine" d="M180 26 C166 70 108 86 84 140" />
+          <path className="rmGreyLine" d="M180 26 C172 72 144 92 132 140" />
+          <path className="rmGreyLine" d="M180 26 C188 72 216 92 228 140" />
+          <path className="rmGreyLine" d="M180 26 C194 70 252 86 276 140" />
+          <path className="rmMainLine" d="M180 26 C180 60 162 86 173 114 C178 124 180 134 180 140" />
+          <line className="rmBar" x1="46" y1="142" x2="314" y2="142" />
+          <path className="rmSynapse" d="M86 226 Q180 250 274 236 M274 236 Q180 280 86 324 M86 324 Q180 352 274 334 M86 334 Q124 388 180 404 M274 344 Q236 388 180 404" />
+          {[
+            'M180 146 C170 176 114 170 84 202',
+            'M180 146 C190 178 246 174 276 204',
+            'M180 146 C172 214 128 248 86 306',
+            'M180 146 C188 218 232 254 274 306',
+          ].map((d,i) => (
+            <g key={d}>
+              <path d={d} className={`rmBranch d${i} ${doneIds.includes(nodes[i]?.id) ? 'done' : ''}`} />
+              <path d={d} className={`rmBranchFlow d${i}`} />
+            </g>
+          ))}
+        </svg>
+        <span className="rmStart" aria-hidden="true" />
+        <div className="rmOriginBadge">
+          <strong>{roadmap.originLabel}</strong>
+          <small>{roadmap.originSub}</small>
+        </div>
+        <div className="rmCallPill">
+          {icon('circle-check', 13)} {roadmap.callLabel}
+        </div>
+
+        {nodes.map((node, i) => {
+          const isDone = doneIds.includes(node.id)
+          return (
+            <button
+              key={`${node.id}-${p.treeWave}`}
+              type="button"
+              className={`rmNodeBtn n${i} ${isDone ? 'done' : ''}`}
+              data-act={`roadmap:${node.id}`}
+              onClick={() => p.openSheet('roadmap:' + node.id)}
+            >
+              <span className="rmNodeTop">
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  {nodeIcon(node.kind)} {node.kind === 'community' ? 'Connect' : node.kind}
+                </span>
+                {isDone && <Check size={13} />}
+              </span>
+              <strong>{node.label}</strong>
+            </button>
+          )
+        })}
+        <div className="rmDestPill"><Sparkles size={13} /> {roadmap.destinationLabel}</div>
+      </div>
+
+      {doneCount > 0 && (
+        <button
+          type="button"
+          className="rmGrowBtn"
+          data-act="growSeekerTree"
+          disabled={growing}
+          onClick={() => void growNextBranches()}
+        >
+          <RefreshCw size={14} /> {growing ? 'Growing next branches…' : 'Grow next branches'}
+        </button>
+      )}
+
+      <div className="rmAutoHint">
+        <button type="button" className="rmOpenChatBtn" data-act="openRoutesChat" onClick={openChatNow}>
+          Open Routes Chat {icon('arrow-right', 17)}
+        </button>
+      </div>
+    </div>
+  )
+}
+
+export function roadmapNodeView(p: Phone, nodeId: string): View | undefined {
+  const base = p.roadmap?.nodes.find((n) => n.id === nodeId)
+  const node = base ? (p.extraRoadmapNodes[base.id] ?? base) : undefined
+  if (!node) return undefined
+  const isDone = p.completedNodes.includes(node.id)
+  return [
+    node.label,
+    <>
+      <h2 style={{ marginTop: 0 }}>{node.title}</h2>
+      <p>{node.summary}</p>
+      <div className="rmSheetWhy">
+        <small>From your call</small>
+        {node.whyFromCall}
+      </div>
+      {node.microSteps.length > 0 && (
+        <ul className="rmChecklist">
+          {node.microSteps.map((s) => <li key={s}>{s}</li>)}
+        </ul>
+      )}
+      {node.resource && <ResourceCard resource={node.resource} />}
+      {node.profileRewrite && <RewriteCard rewrite={node.profileRewrite} />}
+      {node.kind === 'community' && (
+        <div className="row rmMember">
+          {avatar(p, 3, 40)}
+          <span className="identity">
+            <strong>{p.members[3]?.name}</strong>
+            <small>{p.members[3]?.role}</small>
+          </span>
+          {p.state.contacts?.[3]
+            ? action(p, 'peerChat:3', 'Message', 'send', 'secondary')
+            : action(p, 'match:3', 'Meet', 'arrow-right', 'secondary')}
+        </div>
+      )}
+      <button
+        type="button"
+        className={isDone ? 'secondary' : 'primary'}
+        data-act={`toggleNode:${node.id}`}
+        onClick={() => p.toggleNodeDone(node.id)}
+      >
+        {isDone ? 'Undo completion' : 'Mark as done'} {!isDone && icon('check', 17)}
+      </button>
+      <button
+        type="button"
+        className="secondary"
+        data-act={`askAboutNode:${node.id}`}
+        onClick={() => {
+          p.pendingAgentPrompt = `Help me with "${node.title}" from my route.`
+          p.activeChat = 'routes'
+          p.chatSlideIn = true
+          p.go('Routes')
+        }}
+      >
+        Talk with Routes about this {icon('sparkles', 16)}
+      </button>
+    </>,
+  ]
+}

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { connectedDemo, post } from './api'
 import { WeeklyMatch } from './Exchange'
 import { ImpactBanner } from './Impact'
+import { SeniorTable } from './SeniorTable'
 import { TopicList, questionIdeas } from './Questions'
 import { QuestionCarousel } from './QuestionCarousel'
 import { featured, topics } from './network'
@@ -26,8 +27,17 @@ export function Community({p}:{p:Phone}) {
   ]
   return <>
     <ImpactBanner p={p}/>
-    <WeeklyMatch p={p}/>
-    <QuestionCarousel key={p.selected} p={p}/>
+    {p.isPersonalizedMentor ? (
+      <>
+        <QuestionCarousel key={p.selected} p={p}/>
+        <SeniorTable p={p}/>
+      </>
+    ) : (
+      <>
+        <WeeklyMatch p={p}/>
+        <QuestionCarousel key={p.selected} p={p}/>
+      </>
+    )}
     {p.otherAccount().reply && <button className="networkRow impactLink" {...on(p,'win')}>
       {icon('flag',17)}Tell {p.members[p.otherId()].first} what happened next {icon('chevron-right',17)}
     </button>}
@@ -48,18 +58,21 @@ export function Community({p}:{p:Phone}) {
 export function QuestionsMenu({p,children}:{p:Phone;children:React.ReactNode}) {
   const [ideas,setIdeas]=useState(false)
   const prompts=questionIdeas(p)
+  const isMentor = p.isPersonalizedMentor
   return <>
     <header className="qaTop">
       {round(p,'page:Home','Back to community','chevron-left')}
-      <span className="identity"><strong>Q/A</strong><small>{p.circle.title}</small></span>
-      {action(p,'composeQuestion','Ask','plus','link')}
+      <span className="identity"><strong>{isMentor ? 'Questions to answer' : 'Q/A'}</strong><small>{p.circle.title}</small></span>
+      {!isMentor && action(p,'composeQuestion','Ask','plus','link')}
     </header>
     <section className="qaMenu">
-      <div className="qaTabs">
-        <button aria-pressed={!ideas} onClick={()=>setIdeas(false)}>Community</button>
-        <button aria-pressed={ideas} onClick={()=>setIdeas(true)}>Ideas to ask</button>
-      </div>
-      {ideas ? <>
+      {!isMentor && (
+        <div className="qaTabs">
+          <button aria-pressed={!ideas} onClick={()=>setIdeas(false)}>Community</button>
+          <button aria-pressed={ideas} onClick={()=>setIdeas(true)}>Ideas to ask</button>
+        </div>
+      )}
+      {!isMentor && ideas ? <>
         <p>Pick a question to edit before posting.</p>
         {prompts.map(([category,title],i)=><button className="networkRow" key={title} {...on(p,'composeQuestion:'+i)}>
           <span className="identity"><small>{category}</small><strong>{title}</strong></span>

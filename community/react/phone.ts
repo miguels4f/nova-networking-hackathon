@@ -1,9 +1,10 @@
 import type { Network } from './network'
 import type { Conversation } from './Routes'
+import type { ProactiveMessage } from './WhatsAppHub'
 // State and rules for one phone: the profile in use, what both people have done and where
 // the person is in the app. Ported from the classic prototype (app.js, path.js, debrief.js,
 // followup.js, messages.js, communities.js); the views in ./views read it and call act().
-import { foundersDemo, mentorId, roleCatalog, scenarios, sectors, seekerId, type Circle, type Group, type Member } from './data'
+import { foundersDemo, mentorId, roleCatalog, scenarios, sectors, seekerId, type CareerRoadmap, type Circle, type DirectMessage, type Group, type JournalEntry, type Member, type ProfileRewrite, type RoadmapNode, type RoadmapResource } from './data'
 import { served } from './api'
 
 export type Arrival = { company: string; story: string }
@@ -50,7 +51,7 @@ export type Account = Network & {
   created?: Group[]
 }
 export type Pair = Record<number, Account>
-export type Page = 'Q/A' | 'Path' | 'Home' | 'People' | 'Circles' | 'Messages' | 'Meetups' | 'Saved' | 'Chat' | 'Routes'
+export type Page = 'Roadmap' | 'MentorHome' | 'Q/A' | 'Path' | 'Home' | 'People' | 'Circles' | 'Messages' | 'Meetups' | 'Saved' | 'Chat' | 'Routes'
 export type Stage = 'completed' | 'booked' | 'held' | 'requested' | 'declined' | 'ended' | 'replied' | 'stuck' | 'shared'
 
 const key = foundersDemo ? 'routes-founders-v1' : 'caminos-community-react-v2'
@@ -103,13 +104,75 @@ export class Phone {
   private timer?: ReturnType<typeof setTimeout>
   private listeners = new Set<() => void>()
   readonly customCircle?: Circle
+  readonly roadmap?: CareerRoadmap
+  completedNodes: string[] = []
+  proactiveMessages: ProactiveMessage[] = []
+  pendingAgentPrompt = ''
+  activeChat: 'list' | 'routes' | 'mentor' = 'routes'
+  chatSlideIn = false
+  routesUnread = true
+  mentorDraftText?: string
+  mentorToken?: string
+  directMessages: DirectMessage[] = []
+  directUnread = 0
+  // Living tree evolution state (both Seeker Roadmap and Mentor Network)
+  treeWave = 0
+  extraRoadmapNodes: Record<string, RoadmapNode> = {}
+  mentorPeerOffset = 0
+  mentorGrowthDone = false
+  mentorGrowthCount = 0
+  activityLog: string[] = []
+  mentorGrowth?: {
+    tag: string
+    title: string
+    summary: string
+    resource?: RoadmapResource
+    profileRewrite?: ProfileRewrite
+  }
 
   get fixedProfile() { return this.paired || !!this.demoRole || !!this.customCircle }
 
-  constructor(readonly paired = false, readonly demoRole?: 'student' | 'worker', customCircle?: Circle, role: 'seeker' | 'mentor' = 'seeker') {
+  constructor(
+    readonly paired = false,
+    readonly demoRole?: 'student' | 'worker',
+    customCircle?: Circle,
+    role: 'seeker' | 'mentor' = 'seeker',
+    roadmap?: CareerRoadmap,
+  ) {
     this.customCircle = customCircle
+    this.roadmap = roadmap
     if (customCircle) {
       this.selected = 10 + (role === 'mentor' ? mentorId : seekerId)
+      this.directMessages = [...(customCircle.directChat?.messages ?? [])]
+      if (role === 'mentor' && customCircle.personalized) {
+        const rawFirst = customCircle.members[seekerId]?.first || ''
+        const mentee = !rawFirst || ['you', 'your', 'your mentee', 'member'].includes(rawFirst.trim().toLowerCase()) ? 'Javier' : rawFirst
+        const peer = customCircle.members.find((m) => m.alum && m.id !== mentorId)
+        const now = new Date()
+        const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
+        const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+        this.proactiveMessages = [
+          {
+            id: 'mentor-welcome-1',
+            role: 'guide',
+            day: today,
+            time: hhmm,
+            text: `Nice call with ${mentee}. I’ll drop their private journal updates here whenever they try your advice.`,
+            action: { label: `Open ${mentee}’s journal`, link: 'mentorNode:mentee' },
+          },
+          ...(peer
+            ? [{
+                id: 'mentor-welcome-2',
+                role: 'guide' as const,
+                day: today,
+                time: hhmm,
+                text: `Also spotted ${peer.first} (${peer.role}) at another company — same level as you. Want an intro?`,
+                action: { label: `Meet ${peer.first}`, link: `match:${peer.id}` },
+              }]
+            : []),
+        ]
+        this.mentorDraftText = `Hi ${mentee}, really enjoyed our call — let me know how that first step goes whenever you try it!`
+      }
       return
     }
     if (demoRole === 'worker') this.selected = 10 + seekerId
@@ -155,7 +218,7 @@ export class Phone {
   communityRole(id: number, scenario = this.scenario) {
     const circle = this.customCircle && scenario === 1 ? this.customCircle : scenarios[scenario]
     const established = circle.members[id].alum || !!this.worlds[scenario][id]?.arrival
-    if (circle.personalized) return established ? circle.job : 'Moving to ' + circle.title
+    if (circle.personalized) return established ? circle.job : 'Exploring ' + circle.job
     if (circle.school) return established ? 'Alumni' : 'Student'
     if (circle.job==='Founder') return established ? 'Founder' : 'Aspiring founder'
     return established ? circle.title : 'Switching to ' + circle.title
@@ -180,9 +243,214 @@ export class Phone {
       ? this.founders ? 'Compare customer interviews with another aspiring founder.' : 'Exchange one CV line with someone making the same career change.'
       : 'Test a project with another student who can play the client.')
   // The page on screen: nobody outside the circle can land on its pages.
+  get isPersonalizedMentor() { return !!this.circle.personalized && this.primaryMentor() }
+  get callId() { return this.circle.directChat?.callId || this.circle.journal?.callId || this.roadmap?.callId }
+  markDirectRead() {
+    if (!this.directUnread) return
+    this.directUnread = 0
+    this.render()
+  }
+  syncFromServer(messages: DirectMessage[], journal?: JournalEntry[]) {
+    const mySide: 'seeker' | 'mentor' = this.primaryMentor() ? 'mentor' : 'seeker'
+    const knownIds = new Set(this.directMessages.map((m) => m.id))
+    let changed = false
+
+    // Merge server messages while preserving any in-flight optimistic message not yet confirmed.
+    if (Array.isArray(messages)) {
+      const serverIds = new Set(messages.map((m) => m.id))
+      const incoming = messages.filter((m) => !knownIds.has(m.id))
+      const localOnly = this.directMessages.filter((m) => !serverIds.has(m.id))
+      const merged = [...messages, ...localOnly].sort((a, b) => a.at - b.at)
+      if (
+        merged.length !== this.directMessages.length ||
+        merged.some((m, i) => m.id !== this.directMessages[i]?.id || m.text !== this.directMessages[i]?.text)
+      ) {
+        this.directMessages = merged
+        changed = true
+      }
+      const newFromOther = incoming.filter((m) => m.from !== mySide).length
+      if (newFromOther > 0 && !(this.page === 'Routes' && this.activeChat === 'mentor')) {
+        this.directUnread += newFromOther
+        changed = true
+      }
+    }
+
+    if (Array.isArray(journal) && this.circle.journal) {
+      const prev = this.circle.journal.entries
+      if (
+        journal.length !== prev.length ||
+        journal.some((e, i) => e.id !== prev[i]?.id)
+      ) {
+        this.circle.journal.entries = journal
+        changed = true
+      }
+    }
+
+    if (changed) this.render()
+  }
   get shown(): Page {
-    if (this.hasCircle() && this.page === 'Path') return 'Home'
+    if (this.page === 'Roadmap' && this.roadmap) return 'Roadmap'
+    if (this.page === 'MentorHome' && this.isPersonalizedMentor && this.hasCircle()) return 'MentorHome'
+    if (this.hasCircle() && this.page === 'Path') return this.roadmap ? 'Roadmap' : this.isPersonalizedMentor ? 'MentorHome' : 'Home'
     return !this.hasCircle() && !['Path', 'Chat'].includes(this.page) ? 'Path' : this.page
+  }
+  toggleNodeDone(nodeId: string) {
+    const exists = this.completedNodes.includes(nodeId)
+    this.completedNodes = exists ? this.completedNodes.filter((id) => id !== nodeId) : [...this.completedNodes, nodeId]
+    const node = this.extraRoadmapNodes[nodeId] ?? this.roadmap?.nodes.find((n) => n.id === nodeId)
+    if (!exists && node) {
+      this.recordAction(`Completed roadmap step: ${node.title}`)
+      if (this.proactiveMessages.length > 0) {
+        const { day, time } = this.nowStamp()
+        const mentorFirst = this.members[this.otherId()]?.first || 'your mentor'
+        this.proactiveMessages.push({
+          id: `sync-node-${nodeId}-${Date.now().toString(36)}`,
+          role: 'guide',
+          day,
+          time,
+          text: `Nice work finishing “${node.label}”! Want to share a quick note in My journal for ${mentorFirst}, or grow your next branch on Roadmap?`,
+          action: { label: 'Open My journal', link: 'activity' },
+        })
+      }
+    }
+    this.sheetOpen = false
+    this.notify(exists ? 'Step marked in progress' : 'Step completed')
+    this.render()
+  }
+
+  onJournalShared(title: string) {
+    const label = title.trim() || 'progress update'
+    const mentorFirst = this.members[this.otherId()]?.first || 'your mentor'
+    this.recordAction(`Shared journal update with ${mentorFirst}: ${label}`)
+    if (this.proactiveMessages.length > 0) {
+      const { day, time } = this.nowStamp()
+      this.proactiveMessages.push({
+        id: `sync-journal-${Date.now().toString(36)}`,
+        role: 'guide',
+        day,
+        time,
+        text: `Shared your journal note with ${mentorFirst}. Keeping track like this makes every next step clearer.`,
+        action: { label: 'View route', link: 'page:Roadmap' },
+      })
+    }
+  }
+
+  onCommunityAction(kind: 'asked' | 'answered', title: string) {
+    this.recordAction(kind === 'asked' ? `Asked community: ${title}` : `Answered community question: ${title}`)
+  }
+
+  recordAction(entry: string) {
+    this.activityLog = [...this.activityLog.slice(-14), entry]
+  }
+
+  private nowStamp() {
+    const now = new Date()
+    return {
+      time: `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`,
+      day: `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`,
+    }
+  }
+
+  private nextUnconnectedPeer(excludeId?: number) {
+    const wantAlum = this.isPersonalizedMentor
+    return this.members.find(
+      (m) =>
+        m.id !== this.me &&
+        m.id !== this.otherId() &&
+        m.id !== excludeId &&
+        this.visibleMember(m.id) &&
+        (!wantAlum || m.alum) &&
+        !this.state.contacts?.[m.id],
+    )
+  }
+
+  // Keep Routes' proactive chat 100% aware of real actions the user takes anywhere in the app.
+  onPeerConnected(peerId: number) {
+    const peer = this.members[peerId]
+    if (!peer) return
+    this.recordAction(`Connected with ${peer.name} (${peer.role})`)
+    const nextPeer = this.nextUnconnectedPeer(peerId)
+    const { day, time } = this.nowStamp()
+
+    // Reconcile any older Routes message that suggested meeting this exact peer.
+    let updatedWelcome = false
+    this.proactiveMessages = this.proactiveMessages.map((msg) => {
+      if (msg.id === 'mentor-welcome-2' && msg.action?.link === `match:${peerId}`) {
+        updatedWelcome = true
+        return nextPeer
+          ? {
+              ...msg,
+              day,
+              time,
+              text: `Saw you already connected with ${peer.first} — nice move! Next at your level: ${nextPeer.first} (${nextPeer.role}) is also open to connecting.`,
+              action: { label: `Meet ${nextPeer.first}`, link: `match:${nextPeer.id}` },
+            }
+          : {
+              ...msg,
+              day,
+              time,
+              text: `Saw you already connected with ${peer.first} — nice move! Tap Network anytime to grow fresh peer matches.`,
+              action: { label: `Message ${peer.first}`, link: `peerChat:${peer.id}` },
+            }
+      }
+      if (msg.action?.link === `match:${peerId}`) {
+        return { ...msg, action: { label: `Message ${peer.first}`, link: `peerChat:${peer.id}` } }
+      }
+      return msg
+    })
+
+    // If they already had a conversation going (didn't just replace the initial welcome), drop a live acknowledgment bubble.
+    if (!updatedWelcome && this.proactiveMessages.length > 0) {
+      this.proactiveMessages.push({
+        id: `sync-conn-${peerId}-${Date.now().toString(36)}`,
+        role: 'guide',
+        day,
+        time,
+        text: nextPeer
+          ? `Nice — you connected with ${peer.first}. Next up if you want another intro: ${nextPeer.first} (${nextPeer.role}).`
+          : `Nice — you connected with ${peer.first}. You can chat with them anytime from Chats.`,
+        action: nextPeer
+          ? { label: `Meet ${nextPeer.first}`, link: `match:${nextPeer.id}` }
+          : { label: `Message ${peer.first}`, link: `peerChat:${peer.id}` },
+      })
+    }
+  }
+
+  onPauseToggled() {
+    if (!this.isPersonalizedMentor) return
+    const paused = !!this.mentor.paused
+    this.recordAction(paused ? 'Paused helping others (peer networking locked)' : 'Resumed helping others (peer networking unlocked)')
+    const { day, time } = this.nowStamp()
+    const nextPeer = this.nextUnconnectedPeer()
+    const rawFirst = this.members[seekerId]?.first || ''
+    const mentee = !rawFirst || ['you', 'your', 'your mentee', 'member'].includes(rawFirst.trim().toLowerCase()) ? 'Javier' : rawFirst
+    this.proactiveMessages = this.proactiveMessages.map((msg) => {
+      if (msg.id !== 'mentor-welcome-2') return msg
+      if (paused) {
+        return {
+          ...msg,
+          day,
+          time,
+          text: `You paused helping others, so peer intros are on hold for now. ${mentee}’s journal and your chat with them stay open.`,
+          action: { label: 'Unlock peer networking', link: 'mentorNode:locked' },
+        }
+      }
+      return nextPeer
+        ? {
+            ...msg,
+            day,
+            time,
+            text: `You’re open to helping again — peer networking is unlocked. ${nextPeer.first} (${nextPeer.role}) is at your level and open to connecting.`,
+            action: { label: `Meet ${nextPeer.first}`, link: `match:${nextPeer.id}` },
+          }
+        : {
+            ...msg,
+            day,
+            time,
+            text: `You’re open to helping again — peer networking is unlocked! Tap Network to grow fresh matches.`,
+            action: { label: 'Open Network', link: 'page:MentorHome' },
+          }
+    })
   }
 
   // ---- Second call ----------------------------------------------------------------------
@@ -547,11 +815,11 @@ export class Phone {
       this.state.inviteLater = act === 'laterAfterCall'
       if (act === 'joinAfterCall') {
         this.state.inCircle = true
-        if (this.demoRole === 'worker') {
+        if (this.demoRole === 'worker' && !this.circle.personalized) {
           this.mentor.sent ??= [{text:this.founders ? 'Great talking today! Send me your first interview question when it’s ready.' : 'Great talking today! Send me your CV line when it’s ready.',at:Date.now()}]
         }
         this.state.focus = 'main'
-        this.go('Home')
+        this.go(this.isPersonalizedMentor ? 'MentorHome' : 'Home')
       } else this.go('Path')
       this.persist()
       return true
@@ -813,7 +1081,12 @@ export class Phone {
       }
       case 'pause':
         mentor.paused = !mentor.paused
-        this.finishExchange(mentor.paused ? 'New messages paused' : 'Open to messages again')
+        this.onPauseToggled()
+        this.finishExchange(
+          this.isPersonalizedMentor
+            ? (mentor.paused ? 'Helping paused · Peer networking locked' : 'Helping resumed · Peer networking unlocked')
+            : (mentor.paused ? 'New messages paused' : 'Open to messages again'),
+        )
         break
       case 'attend':
       case 'undoAttendance':

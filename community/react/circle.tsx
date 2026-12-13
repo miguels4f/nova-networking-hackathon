@@ -14,6 +14,8 @@ import { exchangeView } from './Exchange'
 import { impactView, ImpactBell } from './Impact'
 import { questionView } from './Questions'
 import { groupView } from './groups'
+import { roadmapNodeView } from './RoadmapView'
+import { mentorNodeView } from './MentorSpace'
 
 function switcher(p: Phone): View {
   const rows = (group: Circle, index: number) => <>
@@ -58,15 +60,17 @@ export function header(p: Phone) {
     <header className={page === 'Home' ? (main ? 'campus postCall' : 'groupHero') : ''}>
       <div className="bar">
         {brand(p)}
-        <ImpactBell p={p} />
-        <button className="switcher" {...on(p, p.fixedProfile ? 'profile' : 'switcher')} aria-label={`${p.fixedProfile ? 'My profile' : 'Switch profile'}, ${me.first}, ${p.accountLabel()}`}>
-          {avatar(p, p.me, 32)}{p.accountLabel()}{!p.fixedProfile && icon('chevron-right', 15)}
-        </button>
+        {!p.roadmap && !p.isPersonalizedMentor && <>
+          <ImpactBell p={p} />
+          <button className="switcher" {...on(p, p.fixedProfile ? 'profile' : 'switcher')} aria-label={`${p.fixedProfile ? 'My profile' : 'Switch profile'}, ${me.first}, ${p.accountLabel()}`}>
+            {avatar(p, p.me, 32)}{p.accountLabel()}{!p.fixedProfile && icon('chevron-right', 15)}
+          </button>
+        </>}
       </div>
       {page === 'Home'
         ? <>
             <h1>{group.title}</h1>
-            {main && p.career && <span className="memberRole myRole">{me.first} · {p.communityRole(p.me)}</span>}
+            {main && p.career && !p.roadmap && !p.isPersonalizedMentor && <span className="memberRole myRole">{me.first} · {p.communityRole(p.me)}</span>}
             <button className="memberlink" {...on(p, 'page:People')}>
               {stack(p, main ? [3, 4, 1] : p.participants(group).slice(0, 3))} {total} {total === 1 ? 'member' : 'members'} {icon('chevron-right', 15)}
             </button>
@@ -150,7 +154,7 @@ export function mentorTip(p: Phone) {
 }
 
 const landed = (p: Phone) =>
-  p.circle.landedLabel || (p.founders ? 'I started a company' : p.career ? 'I landed a CRA role' : 'I landed an FDE role')
+  p.circle.personalized ? 'I landed the role' : p.circle.landedLabel || (p.founders ? 'I started a company' : p.career ? 'I landed a CRA role' : 'I landed an FDE role')
 
 export function home(p: Phone) {
   if (p.shown === 'Path' || !p.hasCircle()) return privatePath(p)
@@ -217,7 +221,7 @@ function requestButton(p: Phone, m: Member) {
 function profile(p: Phone): View {
   const { seeker, state, circle } = p
   const guide = p.primaryMentor()
-  const notes = !guide && seeker.debrief
+  const notes = p.roadmap || p.isPersonalizedMentor ? null : !guide && seeker.debrief
     ? action(p, 'callNotes', 'My private call notes', 'notebook-pen', 'secondary')
     : state.reflection && action(p, 'callReflection', state.reflection.deferred ? 'Finish my call notes' : 'My private call notes', 'notebook-pen', 'secondary')
   if (p.shown === 'Path' || !p.hasCircle())
@@ -236,10 +240,26 @@ function profile(p: Phone): View {
     </>]
   const story = guide ? p.members[mentorId].story : state.arrival?.story
   const requests = Object.keys(state.requests)
-  return ['My community', <>
+  return [p.roadmap || p.isPersonalizedMentor ? 'My profile' : 'My community', <>
     <div className="row">{identity(p, p.me, memberDetails(p, p.members[p.me]), 54)}</div>
-    {action(p,'activity','My impact','bell','secondary')}
-    {!story && <p>My goal · {circle.goal}</p>}
+    {p.roadmap && !story && <div className="profileGoal"><strong>My goal</strong><p>{circle.goal}</p></div>}
+    {p.isPersonalizedMentor && (
+      <div className={'msToggleCard' + (p.mentor.paused ? ' isPaused' : '')}>
+        <div>
+          <strong>{p.mentor.paused ? 'Helping others · Paused' : 'Helping others · On'}</strong>
+          <small>{p.mentor.paused ? 'Peer networking is locked while paused' : 'Open to intro calls · Networking unlocked'}</small>
+        </div>
+        <button type="button" className="msConnectBtn" data-act="pause" onClick={() => p.act('pause')}>
+          {p.mentor.paused ? 'Resume' : 'Pause'}
+        </button>
+      </div>
+    )}
+    {p.roadmap
+      ? action(p,'activity','My journal','notebook-pen','secondary')
+      : p.isPersonalizedMentor
+        ? action(p,'activity','People I’ve helped','users','secondary')
+        : action(p,'activity','My impact','bell','secondary')}
+    {!p.roadmap && !story && <p>My goal · {circle.goal}</p>}
     {guide && circle.mentorHighlights && (
       <div className="mentorCardSummary">
         {circle.mentorHighlights.path && <p><strong>Your move:</strong> {circle.mentorHighlights.path}</p>}
@@ -250,13 +270,13 @@ function profile(p: Phone): View {
     )}
     {story
       ? <>
-          <h3>My arrival story</h3><p className="copy">{story}</p>
+          <h3>{p.isPersonalizedMentor ? 'My background' : 'My arrival story'}</h3><p className="copy">{story}</p>
           {guide
             ? action(p, 'path', 'View my path', 'route', 'secondary')
             : <>{action(p, 'arrival', 'Edit story', 'notebook-pen', 'secondary')}{action(p, 'confirmRemove', 'Remove story', 'x', 'link')}</>}
         </>
       : action(p, 'arrival', landed(p), 'flag', 'secondary')}
-    {guide
+    {guide && !p.isPersonalizedMentor
       ? action(p, 'availability', 'Message preferences', 'clock', 'secondary')
       : null}
     {notes}
@@ -265,7 +285,7 @@ function profile(p: Phone): View {
     {requests.map((id) => (
           <button key={id} className="row person" {...on(p, 'ask:' + id)}>{identity(p, +id, 'View request')}{icon('chevron-right')}</button>
         ))}
-    <p className="fine">Demo · Fictional members and activity.</p>
+    <p className="fine">{circle.personalized ? 'Built from your Routes call' : 'Demo · Fictional members and activity.'}</p>
   </>]
 }
 
@@ -366,6 +386,10 @@ export function view(p: Phone, route: string): View {
           : action(p, 'thank', 'This helped me', 'sparkles')}
         <small className="center">Anonymous feedback · Visible only to the author</small>
       </>]
+    case 'roadmap':
+      return roadmapNodeView(p, n) || ['Roadmap', <p>Step not found.</p>]
+    case 'mentorNode':
+      return mentorNodeView(p, n) || ['Network', <p>Not found.</p>]
     case 'groupedQuestions':
       return groupedQuestions(p)
     case 'reply':
@@ -415,7 +439,7 @@ export function view(p: Phone, route: string): View {
         <div className="row">{identity(p, who)}{saveButton(p, n)}</div>
         <h2>{title}</h2>
         <p className="storyText">“{author.story}”</p>
-        <p>Answered {date}, 2026</p>
+        <p>Answered {date}</p>
         {requestButton(p, author)}
       </>]
     }

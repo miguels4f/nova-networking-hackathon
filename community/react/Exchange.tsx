@@ -56,6 +56,16 @@ export function useEarlyRecommendation(p:Phone) {
 }
 
 export function WeeklyMatch({p}: {p: Phone}) {
+  if (p.isPersonalizedMentor && p.mentor.paused) {
+    return (
+      <article className="peerPick cvPick">
+        <div className="netTitle"><strong>{icon('lock-keyhole', 16)} Peer networking paused</strong></div>
+        <h2>Resume helping to meet peers</h2>
+        <p>Routes works on give-and-take. Turn helping others back on to unlock introductions with peers at your level.</p>
+        <button className="cvAction" {...on(p, 'pause')}>Resume helping {icon('arrow-right', 17)}</button>
+      </article>
+    )
+  }
   const list = matches(p)
   const available = availableMatches(p)
   const direct = available.filter(m=>m.direct)
@@ -79,7 +89,7 @@ export function WeeklyMatch({p}: {p: Phone}) {
   </button>
   const {id} = match
   if (cvPartner(p,id)) return <article className="peerPick cvPick">
-    <div className="netTitle"><strong>{icon('sparkles',16)} Routes recommends</strong></div>
+    <div className="netTitle"><strong>{icon('users',16)} Suggested connection</strong></div>
     <h2>Get a second opinion on your CV</h2>
     <button className="peerBody" {...on(p,'match:'+id)}>
       {avatar(p,id,46)}<span className="identity"><strong>{p.members[id].name}</strong><small>Physiotherapist · Moving into trials</small></span>
@@ -94,7 +104,7 @@ export function WeeklyMatch({p}: {p: Phone}) {
   </article>
   const member=p.members[id]
   return <article className="peerPick cvPick">
-    <div className="netTitle"><strong>{icon('sparkles',16)} Routes recommends</strong></div>
+    <div className="netTitle"><strong>{icon('users',16)} {p.isPersonalizedMentor ? 'Peer at your level' : 'Suggested connection'}</strong></div>
     <h2>{member.topic}</h2>
     <button className="peerBody" {...on(p,'match:'+id)}>
       {avatar(p,id,46)}
@@ -110,11 +120,14 @@ function PeerChat({p,id}:{p:Phone;id:number}) {
   const cv = cvPartner(p,id)
   const chat = p.state.contacts?.[id]
   if (!chat) return null
+  const showStarter = !p.circle.personalized || chat.length === 0
   return <>
     <div className="row">{identity(p,id)}</div>
     <div className="peerLog" role="log">
-      <small className="center">Mutual connection · Simulated private chat</small>
-      <div className="bubble">{cv ? 'Hi Paquita! Want to swap one CV line each? I’m applying for trial roles between shifts too.' : <>Hi {p.members[p.me].first}! I’d love to talk about {p.members[id].topic.toLowerCase()}. What are you working on?</>}</div>
+      <small className="center">{p.circle.personalized ? 'Private chat' : 'Mutual connection · Simulated private chat'}</small>
+      {showStarter && (
+        <div className="bubble">{cv ? 'Hi Paquita! Want to swap one CV line each? I’m applying for trial roles between shifts too.' : <>{p.members[p.me].first.toLowerCase() === 'you' ? 'Hi!' : `Hi ${p.members[p.me].first}!`} I’d love to chat about “{p.members[id].topic}”. What are you working on?</>}</div>
+      )}
       {chat.map((text,i) => <Fragment key={i}><div className="bubble mine">{text}</div>
         {cv && text === cvExample && <div className="bubble">“Flagged missing information” is the part I’d lead with. It shows you can spot gaps in records. What changed for the next shift?</div>}
       </Fragment>)}
@@ -135,6 +148,55 @@ function PeerChat({p,id}:{p:Phone;id:number}) {
   </>
 }
 
+function MatchConnect({ p, id }: { p: Phone; id: number }) {
+  const m = p.members[id]
+  const defaultIntro = p.isPersonalizedMentor
+    ? `Hi ${m.first}! Saw you’re also working on ${m.topic.toLowerCase()} — would love to swap notes sometime.`
+    : `Hi ${m.first}! I’m also exploring ${p.circle.title} — would love to compare notes on ${m.topic.toLowerCase()}.`
+  const [intro, setIntro] = useState(p.circle.personalized ? defaultIntro : '')
+
+  function connectNow() {
+    const contacts = p.state.contacts ??= {}
+    const text = intro.trim()
+    contacts[id] ??= text ? [text] : []
+    p.onPeerConnected(id)
+    p.persist()
+    p.openSheet('peerChat:' + id)
+  }
+
+  return (
+    <>
+      <div className="row">{identity(p, id, m.role, 58)}</div>
+      <h3>{m.topic}</h3>
+      <p className="copy">“{m.story}”</p>
+      {p.state.contacts?.[id] ? action(p, 'peerChat:' + id, 'Message ' + m.first, 'send') : <>
+        {p.circle.personalized ? (
+          <label>
+            Your intro message (editable)
+            <textarea
+              aria-label={`Intro message to ${m.first}`}
+              maxLength={500}
+              rows={3}
+              placeholder={`Write a quick note to ${m.first}…`}
+              value={intro}
+              onChange={(e) => setIntro(e.target.value)}
+            />
+          </label>
+        ) : (
+          <p className="fine">{m.first} has opted in to meet you in this demo. Accept to share your name and role privately.</p>
+        )}
+        <button className="primary" data-act="connect" onClick={connectNow}>
+          {p.circle.personalized && intro.trim() ? `Send & connect with ${m.first}` : `Connect with ${m.first}`} {icon('send', 17)}
+        </button>
+        <button className="link netCenter" onClick={() => {
+          p.state.skippedMatches = [...(p.state.skippedMatches ?? []), id]
+          save(p)
+        }}>Show another match</button>
+      </>}
+    </>
+  )
+}
+
 export function Connections({p}:{p:Phone}) {
   return <>{Object.entries(p.state.contacts ?? {}).map(([id,chat]) =>
     <button key={id} className="row person" {...on(p,'peerChat:'+id)}>
@@ -145,23 +207,12 @@ export function Connections({p}:{p:Phone}) {
 export function exchangeView(p: Phone, type: string, id: number): View | undefined {
   if (type === 'peerChat' && p.state.contacts?.[id]) return ['Messages', <PeerChat p={p} id={id}/>]
   if (type !== 'match') return
+  if (p.isPersonalizedMentor && p.mentor.paused) {
+    return ['Peer networking is paused', <>
+      <p>Routes works on give-and-take. Turn helping others back on to unlock introductions with peers at your level.</p>
+      {action(p, 'pause', 'Resume helping & unlock networking', 'arrow-right')}
+    </>]
+  }
   const m = p.members[id]
-  return ['Meet ' + m.first, <>
-    <div className="row">{identity(p,id, m.role,58)}</div>
-    <h3>{m.topic}</h3>
-    <p className="copy">“{m.story}”</p>
-    {p.state.contacts?.[id] ? action(p,'peerChat:'+id,'Message '+m.first,'send') : <>
-      <p className="fine">{m.first} has opted in to meet you in this demo. Accept to share your name and role privately.</p>
-      <button className="primary" data-act="connect" onClick={() => {
-        const contacts = p.state.contacts ??= {}
-        contacts[id] ??= []
-        p.persist()
-        p.openSheet('peerChat:'+id)
-      }}>Connect with {m.first} {icon('messages-square',17)}</button>
-      <button className="link netCenter" onClick={()=>{
-        p.state.skippedMatches = [...(p.state.skippedMatches ?? []),id]
-        save(p)
-      }}>Show another match</button>
-    </>}
-  </>]
+  return ['Meet ' + m.first, <MatchConnect p={p} id={id} />]
 }

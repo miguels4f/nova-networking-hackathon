@@ -23,7 +23,68 @@ export type Member = {
   initialsAvatar?: boolean
   picture?: string
 }
+export type RoadmapResource = {
+  title: string
+  url: string
+  source: string
+  why: string
+  kind: 'article' | 'course'
+}
+
+export type ProfileRewrite = {
+  headlineBefore: string
+  headlineAfter: string
+  bulletBefore: string
+  bulletAfter: string
+  why: string
+}
+
+export type RoadmapNode = {
+  id: 'build' | 'learn' | 'profile' | 'community'
+  kind: 'build' | 'learn' | 'profile' | 'community'
+  label: string
+  phase: string
+  title: string
+  summary: string
+  whyFromCall: string
+  microSteps: string[]
+  resource?: RoadmapResource
+  profileRewrite?: ProfileRewrite
+  communityPeerId?: number
+}
+
+export type ProactiveDrop = {
+  id: string
+  skill: 'briefing' | 'radar' | 'course' | 'profile' | 'community'
+  skillLabel: string
+  time: string
+  text: string
+  resource?: RoadmapResource
+  profileRewrite?: ProfileRewrite
+  action?: { label: string; link: string }
+}
+
+export type CareerRoadmap = {
+  callId?: string
+  originLabel: string
+  originSub: string
+  callLabel: string
+  destinationLabel: string
+  headline: string
+  mentorDraft?: string
+  mentorJoined?: boolean
+  mentorInviteUrl?: string
+  nodes: RoadmapNode[]
+  proactiveDrops: ProactiveDrop[]
+  source: 'claude_web' | 'claude' | 'profile'
+}
+
+export type JournalEntry = { id: string; title: string; note: string; at: number }
+export type DirectMessage = { id: string; from: 'seeker' | 'mentor'; text: string; at: number }
+
 export type Circle = {
+  journal?: { callId: string; entries: JournalEntry[] }
+  directChat?: { callId: string; messages: DirectMessage[] }
   title: string
   goal: string
   job: string

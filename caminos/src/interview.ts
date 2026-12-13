@@ -45,6 +45,8 @@ export type Contact = { email: string; firstName: string; picture?: string };
 
 /** Everything we keep about one seeker: their sessions and the profile they add up to, plus `contact` (see Contact) and the journey. */
 export type SeekerFile = {
+  journals?: Record<string, import("./journal").JournalEntry[]>;
+  callMessages?: Record<string, import("./journal").CallMessage[]>;
   id: string;
   profile: Intake;
   sessions: Session[];

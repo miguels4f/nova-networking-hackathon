@@ -5,9 +5,11 @@
 // personalized mentor community UI.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { PhoneApp } from './App'
+import { buildCampusCircle, buildStudentRoadmap } from './campusMode'
+import { RoadmapThinking } from './RoadmapView'
 import { RoutesLogo } from './RoutesLogo'
-import { postAuthed, postPublic, saveAuthSession, served } from './api'
-import type { Circle } from './data'
+import { postAuthed, postPublic, saveAuthSession, served, useLocalCall } from './api'
+import type { CareerRoadmap, Circle } from './data'
 import { Phone } from './phone'
 import { icon } from './ui'
 import './personalized.css'
@@ -35,19 +37,27 @@ type MentorInterviewState = {
 }
 
 type ScreenState =
-  | { kind: 'loading'; title: string; detail: string }
+  | { kind: 'loading'; title: string; detail: string; isSeekerRoadmap?: boolean }
   | { kind: 'ready'; phone: Phone; role: 'seeker' | 'mentor'; source: 'claude' | 'profile'; mentorToken?: string }
   | { kind: 'mentor_interview'; data: MentorInterviewState }
   | { kind: 'entry'; recentSessions: RecentSession[]; error?: string }
 
-function buildPhone(circle: Circle, role: 'seeker' | 'mentor', params: URLSearchParams) {
-  const phone = new Phone(false, 'worker', circle, role)
-  // A mentor who just finished the Routes mentor interview lands straight on their personalized invitation.
+function buildPhone(circle: Circle, role: 'seeker' | 'mentor', params: URLSearchParams, roadmap?: CareerRoadmap) {
+  const phone = new Phone(false, 'worker', circle, role, roadmap)
+  if (role === 'seeker' && roadmap) {
+    // Jump directly into the animated vertical Logo-Graph Roadmap after the call (skip old reflection sheet).
+    phone.state.reflection = { takeaway: '', rating: '', deferred: false }
+    phone.state.inCircle = true
+    phone.page = params.has('qa') ? 'Q/A' : params.has('preview') ? 'Home' : params.has('chat') ? 'Routes' : 'Roadmap'
+    return phone
+  }
+  // Mentor lands straight on the post-call invitation ("Want to join Routes?").
   if (role === 'mentor' && !params.has('preview')) {
     phone.state.reflection = { takeaway: '', rating: '', deferred: false }
+    return phone
   }
   if (params.has('preview')) phone.act('joinAfterCall')
-  if (phone.hasCircle()) phone.page = params.has('qa') ? 'Q/A' : 'Home'
+  if (phone.hasCircle()) phone.page = params.has('qa') ? 'Q/A' : role === 'mentor' ? 'MentorHome' : 'Home'
   return phone
 }
 
@@ -305,13 +315,40 @@ function MentorInterviewView({
 export function PersonalizedApp() {
   const params = new URLSearchParams(location.search)
   const mentorTokenParam = params.get('mentor') || ''
-  const roleParam = params.get('role') === 'mentor' ? 'mentor' : 'seeker'
+  const isStudentMode = params.has('student') || params.get('role') === 'student'
+  const isAlumniMode = params.has('alumni') || params.get('role') === 'alumni'
+  const isCampusMode = isStudentMode || isAlumniMode
+  const roleParam: 'seeker' | 'mentor' = isAlumniMode || params.get('role') === 'mentor' ? 'mentor' : 'seeker'
 
-  const [state, setState] = useState<ScreenState>({
-    kind: 'loading',
-    title: mentorTokenParam || roleParam === 'mentor' ? 'Loading your mentor room…' : 'Personalizing your community…',
-    detail: 'Routes is reading your interview and call context so every profile and step fits you.',
+  const [state, setState] = useState<ScreenState>(() => {
+    if (isCampusMode) {
+      const circle = buildCampusCircle(roleParam)
+      const roadmap = roleParam === 'seeker' ? buildStudentRoadmap() : undefined
+      return {
+        kind: 'ready',
+        phone: buildPhone(circle, roleParam, params, roadmap),
+        role: roleParam,
+        source: 'profile',
+      }
+    }
+    return {
+      kind: 'loading',
+      title: mentorTokenParam || roleParam === 'mentor' ? 'Wrapping up your call…' : 'Thinking your ideal route…',
+      detail: mentorTokenParam || roleParam === 'mentor' ? 'Preparing your Routes invitation.' : 'Checking your next steps and resources.',
+      isSeekerRoadmap: !mentorTokenParam && roleParam !== 'mentor',
+    }
   })
+  // Play the full post-call sequence even when the demo cache resolves immediately.
+  // The timer runs alongside bootstrap, never after it.
+  const [introPlaying, setIntroPlaying] = useState(() =>
+    !isCampusMode && roleParam === 'seeker' && !mentorTokenParam && !['qa', 'preview', 'chat'].some(key => params.has(key))
+    && !!window.matchMedia?.('(prefers-reduced-motion: no-preference)').matches)
+  useEffect(() => {
+    if (!introPlaying) return
+    const timer = window.setTimeout(() => setIntroPlaying(false), 3500)
+    return () => window.clearTimeout(timer)
+  }, [introPlaying])
+
   const [showManual, setShowManual] = useState(false)
   const [manualName, setManualName] = useState('')
   const [manualRole, setManualRole] = useState('')
@@ -320,8 +357,9 @@ export function PersonalizedApp() {
   const [manualNotes, setManualNotes] = useState('')
 
   const openReady = useCallback(
-    (circle: Circle, role: 'seeker' | 'mentor', source: 'claude' | 'profile', mentorToken?: string) => {
-      const p = buildPhone(circle, role, new URLSearchParams(location.search))
+    (circle: Circle, role: 'seeker' | 'mentor', source: 'claude' | 'profile', mentorToken?: string, roadmap?: CareerRoadmap) => {
+      const p = buildPhone(circle, role, new URLSearchParams(location.search), roadmap)
+      p.mentorToken = mentorToken
       setState({ kind: 'ready', phone: p, role, source, mentorToken })
     },
     [],
@@ -360,11 +398,11 @@ export function PersonalizedApp() {
         }
       }
 
-      const res = await postAuthed('/api/community/bootstrap', { role: roleParam })
+      const res = await postAuthed('/api/community/bootstrap', { role: roleParam }, 80000)
       const data = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(data.error || 'Could not load your community')
       if (data.status === 'ready') {
-        openReady(data.circle, data.role, data.source, data.mentorToken)
+        openReady(data.circle, data.role, data.source, data.mentorToken, data.roadmap)
         return
       }
       if (data.status === 'needs_mentor_interview') {
@@ -379,7 +417,13 @@ export function PersonalizedApp() {
         })
         return
       }
-      setState({ kind: 'entry', recentSessions: data.recentSessions ?? [] })
+      const recent: RecentSession[] = data.recentSessions ?? []
+      const call = recent.find(session => session.hasCall)
+      if (!mentorTokenParam && call) {
+        await openLocalSession(call, roleParam, true)
+        return
+      }
+      setState({ kind: 'entry', recentSessions: recent })
     } catch (e) {
       setState({
         kind: 'entry',
@@ -389,11 +433,14 @@ export function PersonalizedApp() {
     }
   }, [mentorTokenParam, roleParam, openReady])
 
+  const started = useRef(false)
   useEffect(() => {
+    if (started.current || isCampusMode) return
+    started.current = true
     void bootstrap()
-  }, [bootstrap])
+  }, [bootstrap, isCampusMode])
 
-  async function openLocalSession(session: RecentSession, asRole: 'seeker' | 'mentor') {
+  async function openLocalSession(session: RecentSession, asRole: 'seeker' | 'mentor', automatic = false) {
     if (asRole === 'mentor' && session.mentorToken) {
       setState({ kind: 'loading', title: 'Opening mentor interview…', detail: 'Loading the call context for the mentor.' })
       const res = await postPublic('/api/mentor/community-bootstrap', { t: session.mentorToken })
@@ -416,15 +463,16 @@ export function PersonalizedApp() {
         return
       }
     }
-    setState({ kind: 'loading', title: 'Building community from this call…', detail: `Loading ${session.name}’s interview and call.` })
+    setState({ kind: 'loading', title: 'Thinking your ideal route…', detail: `Checking the resources from your call with ${session.mentorName || "your mentor"}.`, isSeekerRoadmap: true })
     const useRes = await postAuthed('/api/community/use-session', { targetId: session.id })
     const used = await useRes.json().catch(() => ({}))
     if (useRes.ok && used.token) {
-      saveAuthSession(used.token, used.account)
-      const bootRes = await postAuthed('/api/community/bootstrap', { role: 'seeker' })
+      if (automatic) useLocalCall(used.token)
+      else saveAuthSession(used.token, used.account)
+      const bootRes = await postAuthed('/api/community/bootstrap', { role: 'seeker' }, 80000)
       const boot = await bootRes.json().catch(() => ({}))
       if (bootRes.ok && boot.status === 'ready') {
-        openReady(boot.circle, 'seeker', boot.source, boot.mentorToken)
+        openReady(boot.circle, 'seeker', boot.source, boot.mentorToken, boot.roadmap)
         return
       }
     }
@@ -436,8 +484,9 @@ export function PersonalizedApp() {
     if (!manualRole.trim() || !manualGoal.trim()) return
     setState({
       kind: 'loading',
-      title: 'Building your personalized community…',
-      detail: `Tailoring profiles, questions and next steps from ${manualRole.trim()} to ${manualGoal.trim()}.`,
+      title: 'Thinking your ideal route…',
+      detail: `Mapping your route from ${manualRole.trim()} to ${manualGoal.trim()} with live web research.`,
+      isSeekerRoadmap: true,
     })
     try {
       const res = await postAuthed('/api/community/bootstrap', {
@@ -450,10 +499,10 @@ export function PersonalizedApp() {
           callNotes: manualNotes.trim(),
         },
         refresh: true,
-      }, 35000)
+      }, 80000)
       const data = await res.json().catch(() => ({}))
       if (!res.ok || data.status !== 'ready') throw new Error(data.error || 'Could not generate community')
-      openReady(data.circle, 'seeker', data.source, data.mentorToken)
+      openReady(data.circle, 'seeker', data.source, data.mentorToken, data.roadmap)
     } catch (err) {
       setState({
         kind: 'entry',
@@ -462,6 +511,9 @@ export function PersonalizedApp() {
       })
     }
   }
+
+  if (introPlaying && ((state.kind === 'ready' && state.phone.roadmap) ||
+    (state.kind === 'loading' && state.isSeekerRoadmap))) return <RoadmapThinking />
 
   if (state.kind === 'ready') {
     return <PhoneApp phone={state.phone} />
@@ -478,6 +530,7 @@ export function PersonalizedApp() {
   }
 
   if (state.kind === 'loading') {
+    if (state.isSeekerRoadmap) return <RoadmapThinking />
     return (
       <div id="app" className="career">
         <main id="screen">
@@ -491,6 +544,36 @@ export function PersonalizedApp() {
               <h1>{state.title}</h1>
               <p>{state.detail}</p>
             </div>
+          </div>
+        </main>
+      </div>
+    )
+  }
+
+  if (roleParam === 'mentor' || mentorTokenParam) {
+    return (
+      <div id="app" className="career">
+        <main id="screen" className="pzScreen">
+          <strong className="wordmark"><RoutesLogo /> Routes</strong>
+          <div className="pzLoading" role="status">
+            <h1>{state.error ? 'Couldn’t load your post-call space' : 'No call yet'}</h1>
+            <p>{state.error || 'Your post-call invitation will appear here right after a call ends.'}</p>
+            <button className="primary" onClick={() => location.reload()}>Reload</button>
+          </div>
+        </main>
+      </div>
+    )
+  }
+
+  if (roleParam === 'seeker' && !mentorTokenParam) {
+    return (
+      <div id="app" className="career">
+        <main id="screen" className="pzScreen">
+          <strong className="wordmark"><RoutesLogo /> Routes</strong>
+          <div className="pzLoading" role="status">
+            <h1>{state.error ? 'Couldn’t load your roadmap' : 'No call yet'}</h1>
+            <p>{state.error || 'Your roadmap will appear here after your first demo call.'}</p>
+            <button className="primary" onClick={() => location.reload()}>Reload roadmap</button>
           </div>
         </main>
       </div>

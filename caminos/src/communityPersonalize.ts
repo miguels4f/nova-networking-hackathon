@@ -395,7 +395,7 @@ export function assembleCircle(params: {
   const { generated: g, role, seekerPicture, mentorCard } = params;
   const seekerName = clean(params.seekerName, 60) || "You";
   const mentorName = clean(params.mentorName, 60) || "Your mentor";
-  const seekerFirst = firstOf(seekerName, "You");
+  const seekerFirst = firstOf(seekerName, "Javier");
   const mentorFirst = firstOf(mentorName, "Mentor");
   const sub = (s: string) => replaceNames(clean(s, 600), mentorFirst, seekerFirst);
 
