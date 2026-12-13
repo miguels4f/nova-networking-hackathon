@@ -134,12 +134,12 @@ export function RoadmapView({ p, roadmap }: { p: Phone; roadmap: CareerRoadmap }
       let nextNode: RoadmapNode = {
         ...node,
         label: node.kind === 'build'
-          ? `Ship v${waveNum} demo`
+          ? `Build demo ${waveNum}`
           : node.kind === 'learn'
-            ? `Deepen ${roadmap.destinationLabel.split(' ')[0]}`
+            ? `Read one more article`
             : node.kind === 'profile'
-              ? `Share proof publicly`
-              : `Meet a 2nd peer`,
+              ? `Share your work`
+              : `Meet a second peer`,
         title: `Next step after “${node.label}”`,
         summary: `You completed “${node.label}”. Build momentum by turning what you learned into visible proof for ${roadmap.destinationLabel} teams.`,
         microSteps: [
@@ -162,7 +162,7 @@ export function RoadmapView({ p, roadmap }: { p: Phone; roadmap: CareerRoadmap }
           if (res.ok && data.reply && data.mode !== 'offline' && data.mode !== 'unverified') {
             nextNode = {
               ...nextNode,
-              label: data.resource?.title?.slice(0, 32) || nextNode.label,
+              // the label stays the short plain one: an article's title cut at 32 characters ended mid-word
               title: data.resource?.title || nextNode.title,
               summary: data.reply,
               resource: data.resource ?? nextNode.resource,

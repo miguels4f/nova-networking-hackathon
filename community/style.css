@@ -59,7 +59,7 @@ dialog {
   display: flex;
   flex-direction: column;
   isolation: isolate;
-  overflow: hidden;
+  overflow: clip; /* not hidden: a hidden box can still be scrolled by a script or a focus, and then the whole screen slides up under the status bar */
 }
 main {
   flex: 1;
