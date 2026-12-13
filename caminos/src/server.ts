@@ -1622,7 +1622,10 @@ http
         const type = MIME[path.extname(file)];
         if (!file.startsWith(communityDir + path.sep) || !type || !fs.statSync(file, { throwIfNoEntry: false })?.isFile()) return send(res, 404, { error: "not found" });
         // The service worker must always be fresh (a stale one keeps a stale push handler); its scope is its own folder.
-        const extra: Record<string, string> = rel === "sw.js" ? { "cache-control": "no-cache", "service-worker-allowed": "/comunidad/" } : rel === "manifest.webmanifest" ? { "cache-control": "no-cache" } : {};
+        // The page and its scripts and styles are always checked again (no-cache): the installed app keeps no stale code
+        // after a deploy. Images may be cached for an hour.
+        const fresh = /\.(html|js|css|webmanifest)$/.test(rel) ? { "cache-control": "no-cache" } : { "cache-control": "public, max-age=3600" };
+        const extra: Record<string, string> = rel === "sw.js" ? { "cache-control": "no-cache", "service-worker-allowed": "/comunidad/" } : fresh;
         res.writeHead(200, { "content-type": type, ...extra });
         return res.end(fs.readFileSync(file));
       }
