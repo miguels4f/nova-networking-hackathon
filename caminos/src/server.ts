@@ -36,7 +36,7 @@
 //   POST /api/meetings                                           -> the seeker's accepted requests: offered slots, or the booked call (never declines)
 //   POST /api/meetings/prep     { requestId }                    -> the brief for one call (Claude, or the template; stored once)
 //   POST /api/meetings/feedback { requestId, rating, learned, secondTalk } -> the seeker's feedback after the call
-//   POST /api/voice/start {}                                     -> signed URL for an ElevenLabs voice call
+//   POST /api/voice/start {}                                     -> signed URL for an ElevenLabs voice call (+ liveToken for the live words)
 //   POST /api/voice/turns { sessionId, history, end? }           -> transcript saved + profile extracted
 //   POST /api/tts      { text }                                  -> audio/mpeg: the interview voice reading one reply (tts.ts; 429 past its caps,
 //                      the page falls back to the browser voice on any error)
@@ -79,7 +79,7 @@ import {
   JourneyError, callHappened, checkJoinAnswer, joinAnswerOf, markNotificationsRead, notificationsView, saveNotificationsRead, recordJoinAnswer, demoAccept, demoSchedule, addPost, answerRequest, communityFeed, feedbackScriptTurn, joinCommunity, markMet, markSwapped, mentorSlots,
   pendingSwaps, recordAnalysis, recordFeedback, recordTranscript, seekerView, syncFromPool, templateAnalysis, autoMet, mentorRoomView, mentorScriptTurn, recordMentorCard, recordMentorTurns, shareWithMentor, templateMentorCard } from "./journey";
 import { explainTerm } from "./glossary";
-import { dynamicVariables, signedUrl, voiceReady } from "./voice";
+import { dynamicVariables, LIVE_MODEL, liveToken, signedUrl, voiceReady } from "./voice";
 import { MAX_TEXT, speak, TtsLimit, ttsReady } from "./tts";
 import {
   MAX_ANSWERS, wrapUp, askForMissing, asidesText, missingFields, mergeProfile, rawStatus, settleAskedTwice, recordAside, recordRequest, recordTurn, scriptTurn, toSeeker, validId,
@@ -542,7 +542,9 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
   // browser-voice interview above.
   "/api/voice/start": async ({ seekerId }: { seekerId: string }) => {
     if (!voiceReady()) return { ready: false };
-    return { ready: true, signedUrl: await signedUrl(), dynamicVariables: dynamicVariables(await getSeeker(seekerId)) };
+    // liveToken, liveModel: for the person's words while they talk (voice.ts); a null token when off, and the call starts the same.
+    const [url, live] = await Promise.all([signedUrl(), liveToken()]);
+    return { ready: true, signedUrl: url, liveToken: live, liveModel: LIVE_MODEL, dynamicVariables: dynamicVariables(await getSeeker(seekerId)) };
   },
 
   // One spoken reply after the interview, in the interview agent's voice. Needs a session (like every route) but no seekerId.
