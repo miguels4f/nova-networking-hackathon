@@ -61,6 +61,40 @@ type Req = http.IncomingMessage;
 type Res = http.ServerResponse;
 type Flash = { kind: "ok" | "error"; text: string };
 
+// What happens after a mentor answers on their page that the seeker may want to hear of (push notifications, caminos/src/pushEvents.ts).
+// The caminos server registers the callbacks. They are fired without being awaited (the mentor's page never waits for a push),
+// and an error is logged by its code only and never reaches the mentor.
+export type RequestAccepted = { requestId: string; mentorId: string; seekerId: string };
+export type MentorConfirmed = { requestId: string; mentorId: string; seekerId: string; scheduledFor: string };
+
+let onAccepted: ((a: RequestAccepted) => Promise<void>) | undefined;
+let onMentorConfirmed: ((c: MentorConfirmed) => Promise<void>) | undefined;
+
+/** Called after a mentor's accept is recorded (the request just became 'accepted'; the seeker still has to pick a time). */
+export function setOnRequestAccepted(fn: ((a: RequestAccepted) => Promise<void>) | undefined): void {
+  onAccepted = fn;
+}
+/** Called after the mentor's "I'll be there" is recorded for a booked call (the first press only). */
+export function setOnMentorConfirmed(fn: ((c: MentorConfirmed) => Promise<void>) | undefined): void {
+  onMentorConfirmed = fn;
+}
+const inFlight = new Set<Promise<void>>();
+/** Starts the callback and returns at once; the promise is kept until it settles, for callbacksSettled. */
+function callBack<T>(name: string, fn: ((x: T) => Promise<void>) | undefined, x: T): void {
+  if (!fn) return;
+  const p = Promise.resolve()
+    .then(() => fn(x))
+    .catch((err) => console.error(`[mentor] ${name} ${(err as { code?: string } | null)?.code ?? (err as Error | null)?.name}`))
+    .finally(() => inFlight.delete(p));
+  inFlight.add(p);
+}
+export const notifyRequestAccepted = (a: RequestAccepted): void => callBack("accept_callback", onAccepted, a);
+export const notifyMentorConfirmed = (c: MentorConfirmed): void => callBack("confirm_callback", onMentorConfirmed, c);
+/** Resolves when every callback fired so far has settled (tests; the server never waits for them). */
+export async function callbacksSettled(): Promise<void> {
+  while (inFlight.size) await Promise.allSettled([...inFlight]);
+}
+
 // Fixed messages, chosen by a short code in the redirect: the page never echoes the query string.
 const FLASH: Record<string, Flash> = {
   saved: { kind: "ok", text: "Done, we have saved your answers. Thank you." },
@@ -373,7 +407,7 @@ async function callApi(req: Req, res: Res, db: Db, personId: string, action: str
 
 async function requestRoute(req: Req, res: Res, db: Db, url: URL, secret: string, segs: string[]): Promise<void> {
   const t = readToken(secret, segs[1] ?? "");
-  const row = t?.kind === "r" ? await get<{ mentor_id: string; status: string; cancelled_at: string | null }>(db, "SELECT mentor_id, status, cancelled_at FROM pool_request WHERE id = ?", t.id) : undefined;
+  const row = t?.kind === "r" ? await get<{ mentor_id: string; seeker_id: string; status: string; cancelled_at: string | null }>(db, "SELECT mentor_id, seeker_id, status, cancelled_at FROM pool_request WHERE id = ?", t.id) : undefined;
   if (!t || !row) throw new HttpError(404, "not found");
   const base = `${PREFIX}r/${segs[1]}`;
   const nonce = newNonce();
@@ -481,6 +515,7 @@ async function requestRoute(req: Req, res: Res, db: Db, url: URL, secret: string
       // The request stays open: ask again, with fresh slots and the reason.
       return html(res, 200, pages.pageRequestAsk({ ...ctx, flash: SLOT_FLASH[err.code] }, "accept", proposeSlots(clock(), ASK_SLOTS)), nonce);
     }
+    notifyRequestAccepted({ requestId: t.id, mentorId: row.mentor_id, seekerId: row.seeker_id }); // fired, not awaited
     return html(res, 200, pages.pageRequest(ctx, "accepted", false, profile), nonce);
   }
   if (!(await declineRequest(db, t.id))) return answeredMeanwhile();
@@ -533,6 +568,7 @@ async function attendRoute(req: Req, res: Res, db: Db, segs: string[]): Promise<
   }
   const done = await confirmAttendance(db, t.requestId, t.side);
   if (!done.scheduledFor || (!done.confirmed && !done.already)) return gone();
+  if (done.confirmed && t.side === "mentor") notifyMentorConfirmed({ requestId: t.requestId, mentorId: done.mentorId, seekerId: done.seekerId, scheduledFor: done.scheduledFor });
   return thanks(done.scheduledFor);
 }
 

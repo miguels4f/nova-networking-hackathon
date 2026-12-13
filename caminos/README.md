@@ -261,6 +261,26 @@ go out only between 09:00 and 20:00 Madrid time; meeting reminders at any hour.
   code and not retried. Nobody with a Nova source, nobody opted out (checked again right before the send).
   The log line holds counts only: `[reminders] intro 1, meeting 2, refresh 0, skipped 0, failed 0` (a dry run counts as sent).
 
+**6. Push notifications (`src/push.ts`, `src/pushEvents.ts`, `community/sw.js`, `community/push.js`)**
+
+The same news as the in-app notifications, on the seeker's phone or desktop even when Routes is closed (Web Push, VAPID, the
+`web-push` package). Needs `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` (optional `VAPID_SUBJECT`) and `DATABASE_URL`; without them push
+is off with one dry-run log line and nothing else changes. Tables `push_subscriptions` (seeker_id, endpoint unique, p256dh, auth,
+created_at; at most 5 devices per seeker, a sixth replaces the oldest) and `push_sent` (one row per pushed `<requestId>:<kind>`)
+are created on first use.
+
+- Routes (seeker session): `GET /api/push/key` -> `{ key }` (null when off or a demo account); `POST /api/push/subscribe { subscription }`
+  (the browser's PushSubscription JSON; an https endpoint of a known push service) -> `{ ok: true }` or `{ ok: false, reason: "off" | "demo" }`;
+  `POST /api/push/unsubscribe { endpoint }` -> `{ ok: true }` (only the seeker's own).
+- Pushed: a mentor accepted ("<Name> accepted to talk with you. Pick a time.", from the pool's `setOnRequestAccepted`), the mentor
+  cancelled (`setOnMeetingCancelled`), the mentor confirmed ("<Name> confirmed for <time> (Madrid time).", `setOnMentorConfirmed`), and,
+  from the reminder timer (so `REMINDERS=on`), "Coming up" for a call within 24 h and "Did <Name> join your chat?" in the first day
+  after the slot, if the seeker has not answered. Each event once (`push_sent`). Never a waiting or declined request, a count, or a
+  mentor's contact; a Nova profile is "A mentor". Demo and test seekers (`demo-`) never get one.
+- A 404 or 410 from the push service deletes that subscription. Logs hold counts and status codes only (no endpoint, key or id).
+- The app is installable (`community/manifest.webmanifest`, icons from `assets/routes.png`); `push.js` shows a dismissible "Turn on
+  notifications" bar after sign-in (never in demo accounts or `?demo=1`). On iPhone push works only for the app added to the home screen.
+
 **To remove once the Routes tab uses the new shape:** the legacy request path (`legacyRequest` and the `intake` branch of
 `/api/draft` with its `top`/`question`/`bottom` fields, in `src/server.ts`; the open-request cap `MAX_REQUESTS`) and the old
 mentor page (`web/mentor.html`, `GET /mentor`, `/api/mentor/view`, `/api/mentor/answer`, `mentorToken`/`readMentorToken`
