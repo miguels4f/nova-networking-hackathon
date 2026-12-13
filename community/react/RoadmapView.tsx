@@ -16,39 +16,61 @@ const phases = ['Connecting your interview & call…', 'Finding articles & cours
 export function RoadmapThinking() {
   const [step, setStep] = useState(0)
   useEffect(() => {
-    const second = setTimeout(() => setStep(1), 1100)
-    const third = setTimeout(() => setStep(2), 2400)
+    const second = setTimeout(() => setStep(1), 1150)
+    const third = setTimeout(() => setStep(2), 2300)
     return () => { clearTimeout(second); clearTimeout(third) }
   }, [])
   return (
     <div id="app" className="career">
       <main id="screen">
-        <div className="rmWrap" role="status" style={{ justifyContent: 'center', paddingBottom: 40 }}>
-          <div className="rmTitle" style={{ textAlign: 'center' }}>
-            <h1>Mapping your route</h1>
-            <p>Building your personal path from your call</p>
+        <div className="rmWrap rmThinkingWrap" role="status">
+          <div className="rmHead">
+            <strong className="wordmark"><RoutesLogo /> Routes</strong>
+            <span className="rmChip"><span className="rmChipDot" aria-hidden="true" />Building route</span>
           </div>
 
-          <div className="rmGraphBox rmLoading">
-            <svg className="rmSvg" viewBox="0 0 360 300" style={{ height: 300 }} aria-hidden="true">
-              <path className="rmGreyLine" d="M 180 28 C 165 74, 108 90, 86 144" />
-              <path className="rmGreyLine" d="M 180 28 C 172 74, 146 94, 134 144" />
-              <path className="rmGreyLine" d="M 180 28 C 188 74, 214 94, 226 144" />
-              <path className="rmGreyLine" d="M 180 28 C 195 74, 252 90, 274 144" />
-              <path className="rmMainLine" d="M 180 28 C 180 66, 162 90, 174 118 C 179 128, 180 138, 180 144" />
-              <line className="rmBar" x1="56" y1="148" x2="304" y2="148" />
-              <path className="rmThinkingBranch" d="M 180 152 C 172 194, 114 206, 84 268" />
-              <path className="rmThinkingBranch d1" d="M 180 152 C 176 202, 146 226, 142 276" />
-              <path className="rmThinkingBranch d2" d="M 180 152 C 184 202, 214 226, 218 276" />
-              <path className="rmThinkingBranch d3" d="M 180 152 C 188 194, 246 206, 276 268" />
-              <circle className="rmOriginHalo" cx="180" cy="26" r="14" />
-              <circle className="rmOriginDot" cx="180" cy="26" r="10" />
+          <div className="rmTitle">
+            <h1>Mapping your route</h1>
+            <p>Growing your personal path from your call</p>
+          </div>
+
+          <div className="rmTreeBuild" aria-hidden="true">
+            <svg className="rmSvg" viewBox="0 0 360 330">
+              <path className="rmGreyLine rmGrowGrey g0" d="M 180 28 C 165 74, 108 90, 86 144" />
+              <path className="rmGreyLine rmGrowGrey g1" d="M 180 28 C 172 74, 146 94, 134 144" />
+              <path className="rmGreyLine rmGrowGrey g2" d="M 180 28 C 188 74, 214 94, 226 144" />
+              <path className="rmGreyLine rmGrowGrey g3" d="M 180 28 C 195 74, 252 90, 274 144" />
+              <path className="rmMainLine" d="M 180 28 C 180 66, 162 90, 174 118 C 179 128, 180 138, 180 146" />
+              <line className="rmBar rmGrowBar" x1="56" y1="148" x2="304" y2="148" />
+              <path className="rmSynapse rmThinkSyn" d="M 86 220 Q 180 244 274 220 M 114 294 Q 180 314 246 294" />
+              <path className="rmThinkingBranch b0" d="M 180 150 C 168 182, 114 182, 86 218" />
+              <path className="rmThinkingBranch b1" d="M 180 150 C 192 182, 246 182, 274 218" />
+              <path className="rmThinkingBranch b2" d="M 180 150 C 172 214, 132 246, 112 292" />
+              <path className="rmThinkingBranch b3" d="M 180 150 C 188 214, 228 246, 248 292" />
+              <path className="rmBranchFlow" d="M 180 150 C 168 182, 114 182, 86 218" />
+              <path className="rmBranchFlow d1" d="M 180 150 C 192 182, 246 182, 274 218" />
+              <path className="rmBranchFlow d2" d="M 180 150 C 172 214, 132 246, 112 292" />
+              <path className="rmBranchFlow d3" d="M 180 150 C 188 214, 228 246, 248 292" />
+              <circle className="rmOriginHalo" cx="180" cy="28" r="14" />
+              <circle className="rmOriginDot" cx="180" cy="28" r="9" />
             </svg>
-            <div className="rmCallPill">
+
+            <div className="rmThinkHub">
               <Sparkles size={13} /> Routes
             </div>
+
+            <div className="rmBud bud0"><Wrench size={14} /><span>Build</span></div>
+            <div className="rmBud bud1"><BookOpen size={14} /><span>Learn</span></div>
+            <div className="rmBud bud2"><Compass size={14} /><span>Profile</span></div>
+            <div className="rmBud bud3"><Users size={14} /><span>People</span></div>
           </div>
-          <div className="rmThinkLine"><Sparkles size={14} /> {phases[step]}</div>
+
+          <div className="rmThinkFooter">
+            <div className="rmThinkLine"><Sparkles size={14} /> {phases[step]}</div>
+            <div className="rmThinkTrack" aria-hidden="true">
+              <span className="rmThinkFill" style={{ width: `${((step + 1) / phases.length) * 100}%` }} />
+            </div>
+          </div>
         </div>
       </main>
     </div>

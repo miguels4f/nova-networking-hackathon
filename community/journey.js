@@ -420,6 +420,9 @@ function rjAction(act, id) {
         try {
           const r = rjReq(id)
           if (r && r.status !== 'met') rjApply(await rtPost('/api/meeting/met', { mentorId: id }), false)
+          if (rt.auth?.account?.demo && typeof DEMO_TRANSCRIPT === 'string' && !r?.meeting?.hasTranscript) {
+            rjApply(await rtPost('/api/meeting/transcript', { mentorId: id, transcript: DEMO_TRANSCRIPT }), false)
+          }
           location.href = '/community/'
         } catch (e) {
           rt.busy = false
