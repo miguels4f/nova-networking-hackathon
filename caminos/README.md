@@ -104,6 +104,11 @@ turn-taking and interruptions, instead of the browser's push-to-talk.
   English voice from their library), then run `npm run voice:setup`. It creates the agent and writes
   `ELEVENLABS_AGENT_ID` to `.env.local`; run it again after changing the prompt.
 - Without those keys nothing changes: the browser-voice interview above is the fallback.
+- **Spoken replies after the interview.** After the interview (and in the after-call feedback chat) the person dictates
+  with the browser and the agent's replies are read aloud in the same ElevenLabs voice and model as the interview agent
+  (`src/tts.ts`; the page asks `POST /api/tts { text }`, which needs a session and answers `audio/mpeg`). Caps, since demo
+  sign-in is public: 800 characters per reply, a cache (same sentence = free), 4 requests at once and `TTS_MAX_CHARS` per
+  process (default 50000, then 429). On any failure or with `ELEVENLABS_TTS=off` the page uses the browser voice.
 - Checked: unit tests and the page flow with a mocked ElevenLabs client (transcript, interruption
   correction, end of call → profile → caminos). **Not checked here**: a live ElevenLabs call (their
   API is not reachable from the build machine) and the agent-creation payload against their API.

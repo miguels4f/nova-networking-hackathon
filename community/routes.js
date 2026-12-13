@@ -66,6 +66,11 @@ const rt = {
   text: '',
   listening: null,
   spoke: false,
+  tts: false, // the server can read replies in the interview voice (/api/tts)
+  actx: null, // one shared AudioContext, created in the tap that starts dictation
+  src: null, // the audio source playing now
+  speakId: 0, // bumped on every rtSpeak and rtSilence: a late audio answer for an older id is dropped
+  speaking: false, // the agent's voice is playing
 }
 
 async function rtPost(url, data) {
@@ -99,12 +104,99 @@ function rtUpdate(item, text) {
   delete item.typing
   if (page === 'Routes') paintRoutes()
 }
-function rtSpeak(text) {
-  if (!rt.spoke || !window.speechSynthesis) return
-  speechSynthesis.cancel()
+// Spoken replies after the interview: the interview agent's ElevenLabs voice through /api/tts, played with Web Audio;
+// the browser's own voice when that is not available, so the agent never goes silent.
+const rtAudio = () => {
+  try {
+    rt.actx ||= new (window.AudioContext || window.webkitAudioContext)()
+    if (rt.actx.state === 'suspended') rt.actx.resume()
+  } catch {
+    rt.actx = null
+  }
+  return rt.actx
+}
+// What is read aloud: the reply without markdown marks, at most 800 characters (the server's limit), cut at a sentence end.
+function rtSpeech(text) {
+  const t = String(text)
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/^\s*(#+|>|[-*+]|\d+[.)])\s+/gm, '')
+    .replace(/[*_`~]+/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  if (t.length <= 800) return t
+  const cut = t.slice(0, 800)
+  const end = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('! '), cut.lastIndexOf('? '))
+  return end > 200 ? cut.slice(0, end + 1) : cut.slice(0, cut.lastIndexOf(' '))
+}
+// Stops whatever is being said (and any answer still on its way).
+function rtSilence() {
+  rt.speakId++
+  if (rt.src) {
+    const s = rt.src
+    rt.src = null
+    s.onended = null
+    try {
+      s.stop()
+    } catch {}
+  }
+  if (window.speechSynthesis) speechSynthesis.cancel()
+  if (rt.speaking) {
+    rt.speaking = false
+    if (page === 'Routes') paintRoutes()
+  }
+}
+function rtBrowserSpeak(text) {
+  if (!window.speechSynthesis) return
   const u = new SpeechSynthesisUtterance(text)
   u.lang = 'en-US'
   speechSynthesis.speak(u)
+}
+async function rtFetchSpeech(text) {
+  const r = await fetch('/api/tts', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: 'Bearer ' + rt.auth.token },
+    body: JSON.stringify({ text }),
+    signal: AbortSignal.timeout ? AbortSignal.timeout(8000) : undefined,
+  })
+  if (!r.ok) throw new Error('tts ' + r.status)
+  return r.arrayBuffer()
+}
+function rtSpeak(text) {
+  if (!rt.spoke) return
+  rtSilence()
+  const id = rt.speakId
+  const say = rtSpeech(text)
+  if (!say) return
+  if (!rt.tts || !rt.auth?.token || !rtAudio()) return rtBrowserSpeak(say)
+  rtFetchSpeech(say)
+    .then((bytes) => rt.actx.decodeAudioData(bytes))
+    .then(async (audio) => {
+      if (id !== rt.speakId) return // a newer reply or a stop came first
+      // A context that is not running plays nothing and throws nothing: give it a moment to resume, else fall back.
+      if (rt.actx.state !== 'running') {
+        await Promise.race([Promise.resolve(rt.actx.resume()).catch(() => {}), new Promise((r) => setTimeout(r, 300))])
+        if (id !== rt.speakId) return
+        if (rt.actx.state !== 'running') throw new Error('audio context not running')
+      }
+      const src = rt.actx.createBufferSource()
+      src.buffer = audio
+      src.connect(rt.actx.destination)
+      const done = () => {
+        if (rt.src !== src) return
+        rt.src = null
+        rt.speaking = false
+        if (page === 'Routes') paintRoutes()
+      }
+      src.onended = done
+      rt.src = src
+      rt.speaking = true
+      src.start()
+      setTimeout(done, audio.duration * 1000 + 1000) // backstop in case onended never fires
+      if (page === 'Routes') paintRoutes()
+    })
+    .catch(() => {
+      if (id === rt.speakId) rtBrowserSpeak(say)
+    })
 }
 
 // The Routes mark: where you are (small ring) and where you want to be (the larger ring), joined by
@@ -210,6 +302,7 @@ function rtVoiceState() {
     if (rt.voiceMode === 'connecting' || rt.voiceMuted) return 'wait'
     return rt.voiceMode === 'speaking' ? 'agent' : 'you'
   }
+  if (rt.speaking) return 'agent'
   if (rt.listening) return 'you'
   if (rt.busy) return 'agent'
   return 'idle'
@@ -357,6 +450,7 @@ async function rtSignIn(url, data) {
 }
 function rtSignOut(note = '') {
   rtStopListening()
+  rtSilence() // the previous person's reply must not go on over the sign-in screen
   rt.conv?.endSession() // its onDisconnect finds voiceLive off and does nothing
   Object.assign(rt, { voiceLive: false, voiceMode: '', conv: null })
   if (window.google?.accounts?.id) google.accounts.id.disableAutoSelect()
@@ -374,6 +468,7 @@ async function rtEnter() {
     rt.sessions = f.sessions.filter((s) => s.turns > 1).length
     rt.complete = !!f.complete
     rt.voice = !!f.voice
+    rt.tts = !!f.tts
     if (rt.sessions) rt.intake = f.profile
     rjApply(f, false)
     const fresh = !rt.log.length
@@ -513,6 +608,8 @@ function rtStopListening() {
   }
 }
 function rtListen() {
+  rtSilence() // the person talks: the agent stops
+  rtAudio() // created and resumed here, inside the tap, so the browser lets the replies play
   if (!SR) return notify('Voice input is not available in this browser. Type instead.')
   const rec = new SR()
   rec.lang = 'en-US'
@@ -572,6 +669,7 @@ function rtVoiceLib() {
 async function rtVoiceStart() {
   if (rt.busy || rt.voiceLive) return
   rtStopListening()
+  rtSilence()
   Object.assign(rt, { voiceLive: true, voiceMode: 'connecting', voiceEnd: false, voiceMuted: false, voiceQuiet: false })
   paintRoutes()
   try {

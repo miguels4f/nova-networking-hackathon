@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import { voicePrompt } from "./claude";
 import { asidesText, missingFields, type SeekerFile } from "./interview";
+import { TTS_MODEL } from "./tts";
 
 // Natural voice conversation via ElevenLabs Agents. ElevenLabs runs listening, turn-taking,
 // interruptions and the voice; the brain is Claude with our interviewer prompt
@@ -27,7 +28,7 @@ async function call(pathAndQuery: string, init: RequestInit = {}): Promise<any> 
 }
 
 export function agentConfig() {
-  const tts: Record<string, string> = { model_id: "eleven_flash_v2" /* English agents must use turbo or flash v2 */ };
+  const tts: Record<string, string> = { model_id: TTS_MODEL /* English agents must use turbo or flash v2 */ };
   if (process.env.ELEVENLABS_VOICE_ID) tts.voice_id = process.env.ELEVENLABS_VOICE_ID;
   return {
     name: "Routes: interview",

@@ -32,6 +32,8 @@
 //   POST /api/meetings/feedback { requestId, rating, learned, secondTalk } -> the seeker's feedback after the call
 //   POST /api/voice/start {}                                     -> signed URL for an ElevenLabs voice call
 //   POST /api/voice/turns { sessionId, history, end? }           -> transcript saved + profile extracted
+//   POST /api/tts      { text }                                  -> audio/mpeg: the interview voice reading one reply (tts.ts; 429 past its caps,
+//                      the page falls back to the browser voice on any error)
 // The journey after the request (journey.ts, the SEEKER side), all with the seeker's session:
 //   POST /api/request/swapped { mentorId }                 -> DEPRECATED no-op (the agent never swaps after a decline): the journey
 //   POST /api/meeting/met { mentorId }                     -> the chat took place: feedback can start
@@ -72,6 +74,7 @@ import {
   pendingSwaps, recordAnalysis, recordFeedback, recordTranscript, seekerView, syncFromPool, templateAnalysis, autoMet, mentorRoomView, mentorScriptTurn, recordMentorCard, recordMentorTurns, shareWithMentor, templateMentorCard } from "./journey";
 import { explainTerm } from "./glossary";
 import { dynamicVariables, signedUrl, voiceReady } from "./voice";
+import { MAX_TEXT, speak, TtsLimit, ttsReady } from "./tts";
 import {
   MAX_ANSWERS, wrapUp, askForMissing, asidesText, missingFields, mergeProfile, rawStatus, settleAskedTwice, recordAside, recordRequest, recordTurn, scriptTurn, toSeeker, validId,
   type Intake, type IntroRequest, type SeekerFile, type Turn,
@@ -200,6 +203,10 @@ function check(b: any, path: string) {
   if (path.startsWith("/api/auth/") || path.startsWith("/api/mentor/")) return; // those modules check their own input
   if (SEEKER_ROUTES.includes(path) && !validId(b?.seekerId)) throw new BadRequest("seekerId is required");
   if (path === "/api/seeker" || path === "/api/voice/start" || path === "/api/updates") return;
+  if (path === "/api/tts") {
+    if (typeof b.text !== "string" || !b.text.trim() || b.text.length > MAX_TEXT) throw new BadRequest(`text (1-${MAX_TEXT} chars) is required`);
+    return;
+  }
   if (path === "/api/draft") {
     // The draft is built from the seeker's stored file: an `intake` sent by the legacy page is never read.
     checkDestination(b);
@@ -284,7 +291,16 @@ async function body(req: http.IncomingMessage): Promise<any> {
   return parsed;
 }
 
+/** A binary answer (the spoken reply of /api/tts): send() writes the bytes with their content type, never cached. */
+class Binary {
+  constructor(readonly bytes: Buffer, readonly type: string) {}
+}
+
 function send(res: http.ServerResponse, status: number, data: unknown, type = "application/json") {
+  if (data instanceof Binary) {
+    res.writeHead(status, { "content-type": data.type, "cache-control": "private, no-store" });
+    return void res.end(data.bytes);
+  }
   res.writeHead(status, { "content-type": type });
   res.end(type === "application/json" ? JSON.stringify(data) : (data as string));
 }
@@ -462,7 +478,7 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
   // Earlier sessions and the profile they built, so the page can greet a returning seeker; the journey with the pool's state.
   "/api/seeker": async ({ seekerId }: { seekerId: string }) => {
     const f = await seekerWithPool(seekerId);
-    return { voice: voiceReady(), profile: f.profile, complete: missingFields(f.profile).length === 0, ...journeyView(f), sessions: f.sessions.map((s) => ({ id: s.id, startedAt: s.startedAt, turns: s.turns.length, done: s.done })) };
+    return { voice: voiceReady(), tts: ttsReady(), profile: f.profile, complete: missingFields(f.profile).length === 0, ...journeyView(f), sessions: f.sessions.map((s) => ({ id: s.id, startedAt: s.startedAt, turns: s.turns.length, done: s.done })) };
   },
 
   // One interview turn. The session is saved after every turn, so nothing is lost if the tab closes.
@@ -511,6 +527,12 @@ const routes: Record<string, (b: any) => Promise<unknown>> = {
   "/api/voice/start": async ({ seekerId }: { seekerId: string }) => {
     if (!voiceReady()) return { ready: false };
     return { ready: true, signedUrl: await signedUrl(), dynamicVariables: dynamicVariables(await getSeeker(seekerId)) };
+  },
+
+  // One spoken reply after the interview, in the interview agent's voice. Needs a session (like every route) but no seekerId.
+  "/api/tts": async ({ text }: { text: string }) => {
+    if (!ttsReady()) throw new NotFound();
+    return new Binary(await speak(text), "audio/mpeg");
   },
 
   // The voice conversation runs in ElevenLabs; the page sends us the transcript after each agent
@@ -1063,6 +1085,7 @@ http
       if (err instanceof Unauthorized) return send(res, 401, { error: (err as Error).message });
       if (err instanceof Forbidden) return send(res, 403, { error: (err as Error).message });
       if (err instanceof NotFound) return send(res, 404, { error: "not found" });
+      if (err instanceof TtsLimit) return send(res, 429, { error: "spoken replies are over their limit" });
       if (err instanceof BadRequest || err instanceof SyntaxError || err instanceof JourneyError) return send(res, 400, { error: (err as Error).message });
       console.error(loggable(err)); // a database error is reduced to its code: its SQL and message can hold names and addresses
       return send(res, 500, { error: "server error" });
@@ -1075,7 +1098,7 @@ http
       void warmMentors(); // the first seeker should not wait for the pool to load
       startReminders();
     }
-    console.log(`caminos on http://${HOST}:${PORT} (store: ${storeKind()}; ${hasKey ? "Claude on" : "no API key: fixed script, rules order"}; natural voice ${voiceReady() ? "on" : "off"}; ${googleClientId ? "Google sign-in on" : "no GOOGLE_CLIENT_ID: demo sign-in"})`);
+    console.log(`caminos on http://${HOST}:${PORT} (store: ${storeKind()}; ${hasKey ? "Claude on" : "no API key: fixed script, rules order"}; natural voice ${voiceReady() ? "on" : "off"}; tts ${ttsReady() ? "on" : "off"}; ${googleClientId ? "Google sign-in on" : "no GOOGLE_CLIENT_ID: demo sign-in"})`);
     // Once a minute, when it changed: how many demo answers were replayed (free), recorded (paid once) or fell back.
     let lastStats = "";
     setInterval(() => {
