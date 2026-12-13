@@ -112,12 +112,7 @@ function rtSpeak(text) {
 
 // The Routes mark: where you are (small ring) and where you want to be (the larger ring), joined by
 // a dotted route. Two rings like the app's Circles mark, in the current scenario's colours.
-const rtLogo = (size = 30) =>
-  `<svg class="rtLogo" width="${size}" height="${size}" viewBox="0 0 32 32" fill="none" stroke-linecap="round" aria-hidden="true">
-    <circle cx="7.5" cy="24.5" r="4.4" stroke="var(--gold)" stroke-width="3.2"/>
-    <path d="M11.6 22.2C16 20.6 12.4 15 18.2 13.4" stroke="currentColor" stroke-width="2.3" stroke-dasharray="0.01 3.1"/>
-    <circle cx="23.5" cy="9.5" r="6.6" stroke="currentColor" stroke-width="3.2"/>
-  </svg>`
+const rtLogo = () => `<img class="rtLogo" src="assets/routes-green.png" alt="">`
 const rtInitials = (name) =>
   `<span aria-hidden="true" class="avatar initials" style="--size:40px">${esc((name || '?')[0])}</span>`
 const rtYears = (y) => (y < 1 ? 'less than a year' : y + (y === 1 ? ' year' : ' years'))

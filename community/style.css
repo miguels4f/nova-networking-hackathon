@@ -4,18 +4,24 @@
 :root {
   --gold: #ffb81c;
   --wine: #a4123f;
-  --ink: #192a6b;
-  --blue: #003594;
-  --grey: #53565a;
-  --line: #e6eaf1;
-  --tint: #edf3ff;
+  --ink: #123737;
+  --blue: #005e52;
+  --grey: #475e5b;
+  --line: #d3e2da;
+  --tint: #e0f0e9;
   --pad: 22px;
+  --paper: #f7f8f2;
+  --aurora-bg:
+    radial-gradient(115% 65% at 14% 5%, rgba(167, 243, 208, 0.52) 0%, rgba(167, 243, 208, 0) 58%),
+    radial-gradient(95% 60% at 92% 22%, rgba(153, 246, 228, 0.46) 0%, rgba(153, 246, 228, 0) 55%),
+    radial-gradient(110% 70% at 50% 96%, rgba(254, 243, 199, 0.50) 0%, rgba(209, 250, 229, 0.30) 46%, rgba(255, 255, 255, 0) 76%),
+    linear-gradient(180deg, #f8fffc 0%, #eaf9f3 55%, #f4fbf8 100%);
   --safe: env(safe-area-inset-bottom, 0px);
   --serif: 'New York', Georgia, 'Times New Roman', serif;
 }
 body {
   margin: 0;
-  background: #e6ebf2;
+  background: #e3ece7;
 }
 #app,
 dialog {
@@ -144,7 +150,7 @@ header p {
 }
 .campus {
   position: relative;
-  background: linear-gradient(white 22%, #e8f1ff 65%);
+  background: linear-gradient(white 22%, #e0f0e9 65%);
   padding-bottom: 26px;
   isolation: isolate;
 }
@@ -191,7 +197,7 @@ header p {
   font-size: 14px;
   font-weight: 600;
   letter-spacing: -0.02em;
-  border: 1px solid #dfe5ef;
+  border: 1px solid #d3e2da;
   padding: 4px 9px 4px 5px;
   border-radius: 30px;
   background: white;
@@ -204,7 +210,7 @@ header p {
 }
 .inbox {
   margin-bottom: 16px;
-  border-color: #7ba4db;
+  border-color: #7fb5a4;
 }
 .inbox .note {
   display: -webkit-box;
@@ -306,7 +312,7 @@ section > .heading:first-child {
   border-radius: 22px;
   overflow: hidden;
   border: 1px solid #d5e1fc;
-  background: linear-gradient(115deg, #f3f7ff, #e6efff);
+  background: linear-gradient(115deg, #eff8f3, #e0f0e9);
   box-shadow: 0 3px 8px #183a7906;
 }
 .story {
@@ -409,7 +415,7 @@ section > .heading:first-child {
   padding: 17px;
   width: 100%;
   border-color: var(--line);
-  background: #fafbfe;
+  background: #fafcf9;
 }
 .note {
   display: block;
@@ -467,12 +473,12 @@ nav [aria-current] {
   font-weight: 650;
 }
 nav [aria-current] svg {
-  fill: #e2ebff;
+  fill: #d6ebe2;
   stroke-width: 2.1;
 }
 .filters {
   padding: 4px;
-  background: #f1f3f7;
+  background: #eef3f0;
   border-radius: 15px;
   margin: 8px 0 10px;
 }
@@ -570,7 +576,7 @@ dialog::backdrop {
   font: 20px/1.35 var(--serif);
 }
 .timeline {
-  background: #f3f7ff;
+  background: #eff8f3;
   padding: 18px;
   border-radius: 18px;
   margin: 20px 0;
@@ -595,7 +601,7 @@ dialog::backdrop {
 .timeline div:not(:last-child):after {
   content: '';
   position: absolute;
-  border-left: 1px dashed #7ba4db;
+  border-left: 1px dashed #7fb5a4;
   top: 18px;
   bottom: -24px;
   left: 4px;
@@ -624,7 +630,7 @@ textarea {
   resize: vertical;
   font-size: 16px;
   font-weight: 400;
-  background: #fafbfe;
+  background: #fafcf9;
 }
 textarea {
   min-height: 110px;
@@ -761,7 +767,7 @@ textarea {
   display: flex;
   align-items: center;
   gap: 12px;
-  border: 1px solid #dfe5ef;
+  border: 1px solid #d3e2da;
   padding: 13px;
   border-radius: 14px;
   margin: 9px 0;
@@ -776,7 +782,7 @@ textarea {
 }
 .options label:has(:checked) {
   background: var(--tint);
-  border-color: #7ba4db;
+  border-color: #7fb5a4;
   color: var(--blue);
 }
 .letter {
@@ -827,7 +833,7 @@ textarea {
   margin-left: auto;
 }
 .grouped {
-  background: #f5f8ff;
+  background: #f1f8f4;
   border-color: #dde6f8;
 }
 #progress .link {
@@ -1037,7 +1043,7 @@ nav button {
   padding: 0 12px;
   border-radius: 14px;
   color: var(--grey);
-  background: #f3f5f8;
+  background: #eef3f0;
 }
 .searchBox input {
   background: transparent;
@@ -1087,7 +1093,7 @@ nav button {
   overscroll-behavior: contain;
   padding: 8px 17px 20px;
   scrollbar-width: none;
-  background: linear-gradient(180deg, var(--tint), #fff 195px);
+  background: transparent;
 }
 .prompt {
   background: white;
@@ -1120,7 +1126,7 @@ nav button {
 }
 .bubble {
   padding: 10px 14px;
-  background: #eff2f6;
+  background: #eaf2ee;
   border-radius: 19px 19px 19px 4px;
   margin: 10px 0;
   white-space: pre-wrap;
@@ -1159,7 +1165,7 @@ nav button {
 }
 .composer textarea {
   margin: 0;
-  background: #f4f6f9;
+  background: #eef3f0;
   min-height: 44px;
   padding: 11px 14px;
   border: none;
@@ -1788,3 +1794,12 @@ img.avatar {
 .rtProfile { margin: 10px 0 4px; }
 .rtProfile dt { font-size: 13px; color: var(--grey); margin-top: 10px; }
 .rtProfile dd { margin: 2px 0 0; }
+
+/* Routes agent in the community's greens (same tokens as the post-call phone, react/window.css). */
+#app { background: var(--paper); }
+#app main { background: var(--aurora-bg); }
+.rtEntry { background: var(--aurora-bg); }
+#app nav { background: #fffefa; border-top-color: #ccdcd5; }
+.rtMark { background: transparent; box-shadow: none; width: 64px; height: 34px; border-radius: 0; }
+.rtMark.small { width: 48px; height: 26px; }
+.rtLogo { width: 100%; height: 100%; object-fit: contain; }
