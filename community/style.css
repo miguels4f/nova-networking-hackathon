@@ -2062,8 +2062,11 @@ img.avatar {
   z-index: 1;
   padding: calc(68px + env(safe-area-inset-top, 0px)) 26px 24px;
   background: none;
-  -webkit-mask-image: linear-gradient(180deg, transparent 40px, #000 140px);
-  mask-image: linear-gradient(180deg, transparent 40px, #000 140px);
+  /* What scrolls up fades out below the brand, and is gone before it reaches the brand and the status bar: the page
+     now runs behind the status bar, so the fade starts from the safe area, not from the top of the screen. */
+  --fade: calc(54px + env(safe-area-inset-top, 0px));
+  -webkit-mask-image: linear-gradient(180deg, transparent var(--fade), #000 calc(var(--fade) + 70px));
+  mask-image: linear-gradient(180deg, transparent var(--fade), #000 calc(var(--fade) + 70px));
 }
 .rtLine {
   margin: 0 0 16px;
