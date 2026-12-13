@@ -1164,35 +1164,37 @@ You have access to the web_search tool. USE web_search (2 searches max) to find:
 2. One REAL, practical, reputable short course or hands-on guide that fits the person's background (with its exact verified URL from the search results — e.g. DeepLearning.AI, Coursera, Anthropic, Fast.ai, official docs, etc.).
 
 Rules:
-- NEVER include time goals, deadlines, or schedules like "Week 1", "Week 2", "in 7 days", or "this week" — keep the tone calm, encouraging, and self-paced, never demanding.
+- NEVER include time goals, deadlines, or schedules like "Week 1", "Week 2", "in 7 days", or "this week" — keep it encouraging and self-paced, never demanding.
+- Plain, literal English that anyone understands at a glance, above all in the headline and the labels: say what it is, with everyday words. No metaphors, no poetic or vague wording, and never the words "calm", "quiet", "quietly", "gentle", "journey", "story", "rigor" or "precision" in them.
+- Sentence case everywhere (only the first word and real acronyms such as AI in capitals): "AI engineer", not "AI Engineer".
 - NEVER invent or guess URLs. Only include URLs returned directly by web_search.
 - Use placeholders {{MENTOR}}, {{SEEKER}}, and {{PEER}} whenever referring to the mentor, seeker, or matched community peer in prose. Never invent personal names.
 - Write short, natural, human WhatsApp-style messages (1-2 crisp sentences each, plain text, no Markdown) grounded strictly in the seeker's interview, worries, and call transcript/feedback.
 - Return ONLY a single valid JSON object (no markdown fences, no commentary) with this exact structure:
 {
-  "originLabel": string (short current role, 2-3 words),
+  "originLabel": string (their job today, 2-3 words, e.g. "Aerospace engineer"),
   "originSub": string (e.g. "Madrid"),
-  "destinationLabel": string (short target role, 2-3 words),
-  "headline": string (short calm route line, max 8 words, no deadlines),
+  "destinationLabel": string (the job they want, 2-3 words, e.g. "AI engineer"),
+  "headline": string (exactly this form and nothing else: "From <their job today> to <the job they want>", for example "From aerospace engineer to AI engineer"; no adjectives, no commas, 9 words at most),
   "mentorDraft": string (warm, natural 2-sentence thank-you & follow-up message from {{SEEKER}} to {{MENTOR}} referencing what they talked about, ready to send),
   "nodes": [
     {
-      "id": "build", "kind": "build", "label": string (2-3 words), "phase": "Build",
+      "id": "build", "kind": "build", "label": string (2-4 plain words, a verb and a thing: "Build a small tool", "Learn agent basics", "Rewrite your headline", "Talk to peers"), "phase": "Build",
       "title": string, "summary": string, "whyFromCall": string, "microSteps": [string, string]
     },
     {
-      "id": "learn", "kind": "learn", "label": string (2-3 words), "phase": "Learn",
+      "id": "learn", "kind": "learn", "label": string (2-4 plain words, a verb and a thing: "Build a small tool", "Learn agent basics", "Rewrite your headline", "Talk to peers"), "phase": "Learn",
       "title": string, "summary": string, "whyFromCall": string, "microSteps": [string, string],
       "resource": { "title": string, "url": string, "source": string, "why": string, "kind": "course" }
     },
     {
-      "id": "profile", "kind": "profile", "label": string (2-3 words), "phase": "Position",
+      "id": "profile", "kind": "profile", "label": string (2-4 plain words, a verb and a thing: "Build a small tool", "Learn agent basics", "Rewrite your headline", "Talk to peers"), "phase": "Position",
       "title": string, "summary": string, "whyFromCall": string, "microSteps": [string, string],
       "resource": { "title": string, "url": string, "source": string, "why": string, "kind": "article" },
       "profileRewrite": { "headlineBefore": string, "headlineAfter": string, "bulletBefore": string, "bulletAfter": string, "why": string }
     },
     {
-      "id": "community", "kind": "community", "label": string (2-3 words), "phase": "Connect",
+      "id": "community", "kind": "community", "label": string (2-4 plain words, a verb and a thing: "Build a small tool", "Learn agent basics", "Rewrite your headline", "Talk to peers"), "phase": "Connect",
       "title": string, "summary": string, "whyFromCall": string, "microSteps": [string, string]
     }
   ],

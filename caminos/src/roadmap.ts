@@ -228,6 +228,14 @@ function writeDiskCache(key: string, data: { roadmap: GeneratedRoadmap; usedWebS
   }
 }
 
+/** "From aerospace engineer to AI engineer": the model's own line when it has exactly that form, ours otherwise. */
+export function plainHeadline(written: string, origin: string, destination: string): string {
+  const w = written.trim().replace(/\.$/, "");
+  if (/^From \S.{1,40} to \S.{1,40}$/.test(w) && !/[,;:!?]/.test(w) && w.split(/\s+/).length <= 10) return w;
+  const lower = (t: string) => t.trim().replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase()); // "Aerospace engineer" -> "aerospace engineer"; "AI engineer" stays
+  return origin.trim() && destination.trim() ? `From ${lower(origin)} to ${lower(destination)}` : `Your route toward ${destination.trim() || "what comes next"}`;
+}
+
 export async function generateRoadmapForPerson(params: {
   input: PersonalizeInput;
   seekerFirst: string;
@@ -322,7 +330,9 @@ export async function generateRoadmapForPerson(params: {
     originSub: sub(g.originSub || fallback.originSub).slice(0, 50),
     callLabel: `Call with ${mentorFirst}`,
     destinationLabel: sub(g.destinationLabel || fallback.destinationLabel).slice(0, 40),
-    headline: sub(g.headline || fallback.headline),
+    // The line on top of the route says one plain thing, "From <job today> to <job they want>". Anything else the
+    // model writes there (it used to turn poetic: "Your aerospace rigor, a calm path into AI") is replaced by ours.
+    headline: plainHeadline(sub(g.headline || ""), sub(g.originLabel || fallback.originLabel), sub(g.destinationLabel || fallback.destinationLabel)),
     mentorDraft: sub(g.mentorDraft || fallback.mentorDraft),
     mentorJoined,
     mentorInviteUrl,

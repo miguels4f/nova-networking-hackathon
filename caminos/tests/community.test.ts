@@ -64,3 +64,13 @@ test("assembleCircle replaces generic peer/mentor roles with domain roles",()=>{
     expect(m.role.toLowerCase()).not.toBe("mentor");
   }
 });
+
+describe("the line on top of a person's route (plainHeadline)", () => {
+  it("keeps a plain \"From ... to ...\" and replaces anything else with ours", async () => {
+    const { plainHeadline } = await import("../src/roadmap");
+    expect(plainHeadline("From aerospace engineer to AI engineer", "Aerospace engineer", "AI engineer")).toBe("From aerospace engineer to AI engineer");
+    expect(plainHeadline("Your aerospace rigor, a calm path into AI", "Aerospace engineer", "AI engineer")).toBe("From aerospace engineer to AI engineer");
+    expect(plainHeadline("From aerospace precision to client-facing AI building, calmly", "Aerospace engineer", "AI engineer")).toBe("From aerospace engineer to AI engineer");
+    expect(plainHeadline("", "", "AI engineer")).toBe("Your route toward AI engineer");
+  });
+});
