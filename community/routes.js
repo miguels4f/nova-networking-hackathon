@@ -347,7 +347,7 @@ function rtKeyboard(on) {
   paintRoutes()
   if (on) screenEl.querySelector('#routesSend textarea')?.focus()
 }
-// The keyboard fallback: one text field and the send button, in place of the light.
+// The keyboard fallback: the same bottom row as talking, with a text field and a send button where the hint was.
 function rtComposer() {
   const done = rt.phase === 'feedback' && rt.fb?.done
   const off = rt.busy || done

@@ -2025,14 +2025,6 @@ img.avatar {
   color: white;
   background: var(--cta);
 }
-.composer .rtDockBtn {
-  width: 44px;
-  height: 44px;
-  border: 0;
-  color: var(--blue);
-  background: var(--tint);
-  box-shadow: none;
-}
 .rtMenu {
   position: absolute;
   z-index: 4;
@@ -2122,17 +2114,47 @@ img.avatar {
   z-index: 2;
   border-top: none;
 }
+/* Typing looks like talking: no bar, the same row resting on the page's light, with the field where the hint was.
+   [talk] [field] [send] [you] sit exactly where [type] (hint) [you] do. */
 .rtVoz #routesSend {
   position: relative;
   z-index: 2;
-  padding-bottom: calc(13px + var(--safe));
-  border-top: 1px solid rgb(255 255 255 / 0.94);
+  padding: 6px 14px calc(14px + var(--safe));
+  border-top: 0;
+  background: none;
+}
+.rtVoz .composer {
+  gap: 8px;
+}
+.rtVoz .composer textarea {
+  min-height: 46px;
+  padding: 12px 18px;
+  border: 1px solid rgb(255 255 255 / 0.94);
+  border-radius: 23px;
   background: var(--glass);
   -webkit-backdrop-filter: blur(10px);
   backdrop-filter: blur(10px);
+  box-shadow: 0 8px 22px rgb(6 103 86 / 0.1);
 }
-.rtVoz .composer textarea {
-  background: var(--tint);
+.rtVoz .composer .rtDockBtn {
+  color: var(--blue);
+  background: var(--glass);
+}
+.rtVoz .composer .rtDockBtn[aria-expanded='true'] {
+  color: white;
+  background: var(--cta);
+}
+.rtVoz .composer .rtSend {
+  width: 46px;
+  height: 46px;
+  background: var(--cta);
+  box-shadow: 0 8px 22px rgb(6 103 86 / 0.18);
+}
+.rtVoz .composer .rtSend:disabled {
+  border: 1px solid rgb(255 255 255 / 0.94);
+  color: #9fb5ae;
+  background: rgb(255 255 255 / 0.6);
+  box-shadow: none;
 }
 /* The light: three soft clouds that drift along the bottom edge. */
 .rtAurora {
@@ -2201,7 +2223,8 @@ img.avatar {
   --o: 0.35;
 }
 .rtVoz.typing .rtAurora {
-  display: none;
+  --h: 14%;
+  --o: 0.5;
 }
 @media (prefers-reduced-motion: reduce) {
   .rtAurora i {
