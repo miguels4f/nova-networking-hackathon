@@ -14,8 +14,8 @@ self.addEventListener('push', (e) => {
   const title = typeof d.title === 'string' && d.title ? d.title : 'Routes'
   const options = {
     body: typeof d.body === 'string' ? d.body : '',
-    icon: 'assets/icon-192.png',
-    badge: 'assets/icon-192.png',
+    icon: 'assets/icon-green-192.png',
+    badge: 'assets/icon-green-192.png',
     data: { url: typeof d.url === 'string' ? d.url : './' },
   }
   if (typeof d.tag === 'string' && d.tag) options.tag = d.tag
