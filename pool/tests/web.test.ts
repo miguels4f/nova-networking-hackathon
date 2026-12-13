@@ -10,7 +10,7 @@ import { getSecret, get, all, run, type Db } from "../src/db";
 import { importRows } from "../src/import";
 import { makeToken, meetingLink, mentorLink, readMeetingToken, requestLink, stopLink } from "../src/links";
 import { poolMentors } from "../src/mentors";
-import { callScriptSource } from "../src/pages";
+import { askScriptSource, callScriptSource } from "../src/pages";
 import { acceptRequest, recordRequest, scheduleRequest } from "../src/requests";
 import { optOut, personOptedOut } from "../src/suppression";
 import type { DraftCard } from "../src/types";
@@ -155,7 +155,7 @@ dbDescribe("level B page", () => {
     expect(r.body).toContain('name="audience" value="same_city" checked');
     expect(r.body).toContain('value="Datos"');
     expect(r.body).toContain("want to receive more messages</button>");
-    expect(r.body).toContain("AI agent, not a person");
+    expect(r.body).toContain("AI assistant, not a person");
     expect(r.body).toContain("Your data comes from:");
     expect(r.body).not.toContain("<script"); // B needs no script
   });
@@ -497,8 +497,9 @@ dbDescribe("request answer: slots, stop page and meeting page", () => {
     expect(page.status).toBe(200);
     expect(page.body.match(/<form /g)).toHaveLength(3); // accept, decline, and the footer's stop button
     expect(page.body).toContain("If you accept, we will share your name and your email with this person and send you both an email with the time and the link to the chat.");
-    expect(page.body).toContain("When suits you? Tick one or more times (Madrid time). The chat lasts 30 minutes.");
-    expect(page.body.match(/name="slot"/g)).toHaveLength(24);
+    expect(page.body).toContain("When suits you? Pick one or more times (Madrid time). Each chat lasts 30 minutes.");
+    // POOL_NOW is Saturday 12 Dec, weekends off: Mon 14 to Fri 18 and Mon 21 to Fri 25, 22 half hours each.
+    expect(page.body.match(/name="slot"/g)).toHaveLength(220);
     expect(page.body).toContain(`name="slot" value="${MON_9}"`);
     expect(page.body).toMatch(/<button type="submit" name="a" value="accept">Yes, I accept<\/button>/);
     expect(page.body).toMatch(/<button type="submit" name="a" value="decline" class="secondary">No, thanks<\/button>/);
@@ -521,16 +522,76 @@ dbDescribe("request answer: slots, stop page and meeting page", () => {
     const { r, accept } = await pending(db);
     const none = await hit(db, "POST", answerPath(accept), form({ a: "accept" }));
     expect(none.status).toBe(200);
-    expect(none.body).toContain("Tick at least one time.");
+    expect(none.body).toContain("Pick at least one time.");
     expect(none.body).toContain('name="slot"'); // the ask page again
     expect(none.body).not.toContain("Thank you for accepting");
     expect(await statusOf(db, r)).toBe("sent");
     const many = await hit(db, "POST", answerPath(accept), form({ a: "accept", slot: [MON_9, MON_9_30, MON_10, "2026-12-14T10:30:00+01:00", "2026-12-14T11:00:00+01:00", "2026-12-14T11:30:00+01:00", "2026-12-14T12:00:00+01:00"] }));
-    expect(many.body).toContain("Choose at most 6 times.");
+    expect(many.body).toContain("Choose at most 5 times.");
     const bad = await hit(db, "POST", answerPath(accept), form({ a: "accept", slot: [MON_9, "2026-12-14T09:10:00+01:00"] }));
     expect(bad.body).toContain("One of the times is no longer valid; choose another one.");
+    expect(bad.body.match(/<input [^>]*>/g)!.find((t) => t.includes(`value="${MON_9}"`))).toMatch(/ checked>$/); // the valid one stays picked
+    expect(bad.body.match(/ checked>/g)).toHaveLength(1);
     expect(await get(db, "SELECT status, slots, answered_at FROM pool_request WHERE id = ?", r)).toMatchObject({ status: "sent", slots: null, answered_at: null });
     expect(await all(db, "SELECT type FROM pool_event WHERE type = 'accepted'")).toHaveLength(0);
+  });
+
+  it("the calendar: two weeks of day columns, booked Routes chats as grey blocks without names, past cells not pickable", async () => {
+    vi.stubEnv("POOL_NOW", "2026-12-14T12:40:00+01:00"); // Monday 14 Dec, 12:40 in Madrid
+    const db = await memdb();
+    const { id, accept } = await pending(db);
+    const other = await levelB(db, "Beto Gil");
+    const booked = (rid: string, mentor: string, when: string, cancelled: string | null = null) =>
+      run(db, "INSERT INTO pool_request (id, seeker_id, mentor_id, status, created_at, slots, scheduled_for, scheduled_at, cancelled_at) VALUES (?, 'seeker-xyz', ?, 'accepted', '2026-12-01', ?, ?, '2026-12-02T10:00:00.000Z', ?)", rid, mentor, JSON.stringify([when]), when, cancelled);
+    await booked("r_busy", id, "2026-12-15T10:00:00+01:00");
+    await booked("r_gone", id, "2026-12-15T11:00:00+01:00", "2026-12-03T10:00:00.000Z");
+    await booked("r_else", other, "2026-12-15T12:00:00+01:00");
+    const page = await hit(db, "GET", pathOf(accept));
+    expect(page.status).toBe(200);
+    expect(page.body.match(/<h2 id="wk-\d-t">/g)).toHaveLength(2);
+    expect(page.body).toContain('<h2 id="wk-0-t">14 - 18 December</h2>');
+    expect(page.body).toContain('<h2 id="wk-1-t">21 - 25 December</h2>');
+    expect(page.body).toContain('<div class="dh t"><span class="wd">Mon</span> <span class="dn">14</span></div>');
+    expect(page.body.match(/class="cal d5"/g)).toHaveLength(2);
+    // Busy: one grey block, the cancelled chat and another mentor's chat are free, nothing about the other seeker.
+    expect(page.body.match(/>Routes chat</g)).toHaveLength(1);
+    expect(page.body).toContain("Tuesday 15 December, 10:00, already booked");
+    expect(page.body).not.toContain('value="2026-12-15T10:00:00+01:00"');
+    expect(page.body).toContain('value="2026-12-15T11:00:00+01:00"');
+    expect(page.body).toContain('value="2026-12-15T12:00:00+01:00"');
+    expect(page.body).not.toContain("seeker-xyz");
+    // Past: 09:00 to 12:30 today are hatched, 13:00 is the first pickable cell.
+    expect(page.body).not.toContain(`value="${MON_9}"`);
+    expect(page.body.match(/ off" aria-hidden="true">/g)).toHaveLength(8);
+    expect(page.body).toContain('<input type="checkbox" name="slot" value="2026-12-14T13:00:00+01:00" aria-label="Monday 14 December, 13:00" data-short="Mon 14, 13:00">');
+    expect(page.body.match(/name="slot"/g)).toHaveLength(220 - 8 - 1);
+    // The CSP holds: no inline style or handler attributes, every script and style carries the page nonce.
+    const nonce = /'nonce-([^']+)'/.exec(page.headers["content-security-policy"])![1];
+    expect(page.body).not.toMatch(/\sstyle=/);
+    expect(page.body).not.toMatch(/\son[a-z]+=/);
+    const tags = page.body.match(/<(script|style)\b[^>]*>/g)!;
+    expect(tags.length).toBeGreaterThanOrEqual(2);
+    for (const t of tags) expect(t).toContain(`nonce="${nonce}"`);
+    expect(page.body).toContain('data-max="5"');
+    expect(() => new Function(askScriptSource)).not.toThrow();
+    // A value straight from the page is what acceptRequest takes.
+    const cell = /name="slot" value="([^"]+)"/.exec(page.body)![1];
+    const ok = await hit(db, "POST", answerPath(accept), form({ a: "accept", slot: cell }));
+    expect(ok.body).toContain("Thank you for accepting");
+  });
+
+  it("with weekends on (Railway) every day of the two weeks is a column, starting today", async () => {
+    vi.stubEnv("POOL_CALL_WEEKENDS", "1");
+    vi.stubEnv("POOL_NOW", "2026-12-13T12:40:00+01:00"); // Sunday 13 Dec, the demo
+    const db = await memdb();
+    const { accept } = await pending(db);
+    const page = await hit(db, "GET", pathOf(accept));
+    expect(page.body).toContain('<h2 id="wk-0-t">13 - 19 December</h2>');
+    expect(page.body).toContain('<h2 id="wk-1-t">20 - 26 December</h2>');
+    expect(page.body.match(/class="cal d7"/g)).toHaveLength(2);
+    expect(page.body).toContain('<div class="dh t"><span class="wd">Sun</span> <span class="dn">13</span></div>');
+    expect(page.body.match(/name="slot"/g)).toHaveLength(14 * 22 - 8);
+    expect(page.body).toContain('aria-label="Sunday 13 December, 14:00"');
   });
 
   it("an answered request stays answered, and a decline needs no slot", async () => {
@@ -574,9 +635,9 @@ dbDescribe("request answer: slots, stop page and meeting page", () => {
     const PAST = "2026-12-11T09:00:00+01:00"; // POOL_NOW is Saturday 12 Dec, 00:00 UTC
     const onlyPast = await hit(db, "POST", answerPath(accept), form({ a: "accept", slot: [PAST, "2026-12-10T10:00:00+01:00"] }));
     expect(onlyPast.status).toBe(200);
-    expect(onlyPast.body).toContain("The times you ticked have already passed; choose others.");
+    expect(onlyPast.body).toContain("The times you picked have already passed; choose others.");
     expect(onlyPast.body).toContain('name="slot"'); // the ask page again
-    expect(onlyPast.body.match(/name="slot"/g)).toHaveLength(24);
+    expect(onlyPast.body.match(/name="slot"/g)).toHaveLength(220);
     expect(onlyPast.body).not.toContain("Thank you for accepting");
     expect(await get(db, "SELECT status, slots, answered_at FROM pool_request WHERE id = ?", r)).toMatchObject({ status: "sent", slots: null, answered_at: null });
     // A mix: the past one is dropped, the rest is stored.

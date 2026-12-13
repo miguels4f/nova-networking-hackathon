@@ -207,6 +207,12 @@ export const NO_SHOW_ASK_DAYS = 7;
 
 export type NoShowResult = { ok: true; recorded: boolean; withdrawn?: boolean; reason?: "call_happened" } | { ok: false; reason: "not_found" | "too_early" | "too_late" };
 
+/** True when either side left feedback on the booked call: proof that the call happened (no no-show is recorded then, and the seeker is not asked "Did <Name> join?"). */
+export async function meetingHasFeedback(db: Db, requestId: string): Promise<boolean> {
+  const m = await get<{ mentor_feedback: string | null; seeker_feedback: string | null }>(db, "SELECT mentor_feedback, seeker_feedback FROM pool_meeting WHERE request_id = ?", requestId);
+  return !!(m?.mentor_feedback || m?.seeker_feedback);
+}
+
 /**
  * The seeker says whether the mentor joined their call. Only the seeker's own scheduled, not cancelled call whose slot is
  * over (start + 30 minutes) counts: 'not_found' otherwise (missing, another seeker's, not accepted, never scheduled,
@@ -235,8 +241,7 @@ export function recordNoShow(db: Db, a: { requestId: string; seekerId: string; j
     if (ms(r.scheduled_for) + NO_SHOW_ASK_DAYS * DAY_MS <= at.getTime()) return { ok: false, reason: "too_late" };
     if (a.joined) return { ok: true, recorded: false };
     if (r.no_show_by) return { ok: true, recorded: false };
-    const m = await get<{ mentor_feedback: string | null; seeker_feedback: string | null }>(db, "SELECT mentor_feedback, seeker_feedback FROM pool_meeting WHERE request_id = ?", a.requestId);
-    if (m?.mentor_feedback || m?.seeker_feedback) return { ok: true, recorded: false, reason: "call_happened" };
+    if (await meetingHasFeedback(db, a.requestId)) return { ok: true, recorded: false, reason: "call_happened" };
     await run(db, "UPDATE pool_request SET no_show_by = 'mentor', no_show_at = ? WHERE id = ?", iso(at), a.requestId);
     await logEvent(db, "no_show", { personId: r.mentor_id, data: { requestId: a.requestId, by: "mentor" } });
     return { ok: true, recorded: true };

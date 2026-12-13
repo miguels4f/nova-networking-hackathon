@@ -180,7 +180,7 @@ dbDescribe("level C enrichment with Claude (mocked)", () => {
     chatTurn.mockRejectedValue(new Error("boom"));
     const { db, id } = await levelC();
     const e = await startEnrichment(db, id, "web_text");
-    expect((await enrichTurn(db, e)).message).toMatch(/AI agent/);
+    expect((await enrichTurn(db, e)).message).toMatch(/AI assistant/);
   });
 });
 
@@ -191,7 +191,7 @@ dbDescribe("level C enrichment without a key", () => {
     const e = await startEnrichment(db, id, "web_text");
     const missing = JSON.parse((await get<{ missing: string }>(db, "SELECT missing FROM pool_enrichment"))!.missing) as string[];
     const first = await enrichTurn(db, e);
-    expect(first.message).toMatch(/AI agent.*stop|stop.*AI agent/s);
+    expect(first.message).toMatch(/AI assistant.*stop|stop.*AI assistant/s);
     let turn = first;
     let n = 1;
     while (!turn.done) {

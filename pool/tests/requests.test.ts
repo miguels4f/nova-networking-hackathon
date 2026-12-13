@@ -11,8 +11,10 @@ import {
   SEEKER_WINDOW_DAYS,
   ScheduleError,
   SlotError,
+  MAX_SLOTS,
   acceptRequest,
   declineRequest,
+  mentorBookedTimes,
   recordRequest,
   scheduleRequest,
   seekerMeetingsInWindow,
@@ -188,6 +190,23 @@ dbDescribe("recordRequest: the pair rule and the seeker cap", () => {
   });
 });
 
+dbDescribe("mentorBookedTimes", () => {
+  it("returns only this mentor's accepted, scheduled and not cancelled chats, soonest first, as times only", async () => {
+    const db = await memdb();
+    const { a, b } = await mentors(db);
+    const row = (id: string, mentor: string, status: string, when: string | null, cancelled: string | null = null) =>
+      run(db, "INSERT INTO pool_request (id, seeker_id, mentor_id, status, created_at, slots, scheduled_for, cancelled_at) VALUES (?, ?, ?, ?, '2026-12-01', ?, ?, ?)", id, `s-${id}`, mentor, status, when ? JSON.stringify([when]) : null, when, cancelled);
+    await row("later", a, "accepted", MON_10);
+    await row("sooner", a, "accepted", MON_9);
+    await row("cancelled", a, "accepted", MON_9_30, "2026-12-11T10:00:00.000Z");
+    await row("offered", a, "accepted", null); // accepted, the seeker has not picked yet
+    await row("pending", a, "sent", null);
+    await row("other", b, "accepted", "2026-12-15T12:00:00+01:00");
+    expect(await mentorBookedTimes(db, a)).toEqual([MON_9, MON_10]);
+    expect(await mentorBookedTimes(db, "nobody")).toEqual([]);
+  });
+});
+
 dbDescribe("acceptRequest", () => {
   const sent = async (db: Db) => {
     const { a } = await mentors(db);
@@ -215,11 +234,12 @@ dbDescribe("acceptRequest", () => {
     expect(await code(["2026-12-14T09:15:00+01:00"])).toBe("bad_slot");
     expect(await code(["2026-12-11T09:00:00+01:00"])).toBe("bad_slot"); // past
     expect(await code(["2026-12-14T08:00:00+01:00"])).toBe("bad_slot"); // outside the window
-    expect(await code(["2026-12-14T09:00:00+01:00", "2026-12-14T09:30:00+01:00", "2026-12-14T10:00:00+01:00", "2026-12-14T10:30:00+01:00", "2026-12-14T11:00:00+01:00", "2026-12-14T11:30:00+01:00", "2026-12-14T12:00:00+01:00"])).toBe("too_many_slots");
+    expect(MAX_SLOTS).toBe(5); // product owner, 13 Dec
+    expect(await code(["2026-12-14T09:00:00+01:00", "2026-12-14T09:30:00+01:00", "2026-12-14T10:00:00+01:00", "2026-12-14T10:30:00+01:00", "2026-12-14T11:00:00+01:00", "2026-12-14T11:30:00+01:00"])).toBe("too_many_slots");
     expect(await get(db, "SELECT status, slots FROM pool_request WHERE id = ?", r)).toMatchObject({ status: "sent", slots: null });
-    // Six distinct is fine, and the same slot written twice counts once.
-    const six = ["09:00", "09:30", "10:00", "10:30", "11:00", "11:30"].map((t) => `2026-12-14T${t}:00+01:00`);
-    expect(await acceptRequest(db, r, [...six, six[0]], { now: NOW })).toBe(true);
+    // Five distinct is fine, and the same slot written twice counts once.
+    const five = ["09:00", "09:30", "10:00", "10:30", "11:00"].map((t) => `2026-12-14T${t}:00+01:00`);
+    expect(await acceptRequest(db, r, [...five, five[0]], { now: NOW })).toBe(true);
   });
 
   it("weekends only when allowed", async () => {

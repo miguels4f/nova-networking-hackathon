@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import type http from "node:http";
 import { forgetMentors, sharedDb } from "./appApi";
-import { bookCompletionCall, cancelCall, proposeSlots, startCall } from "./booking";
+import { askCalendar, bookCompletionCall, cancelCall, proposeSlots, startCall } from "./booking";
 import { chooseStages, completeness } from "./completeness";
 import { clock, get, getSecret, type Db } from "./db";
 import { CALL_EARLY_MS, CALL_LATE_MS, checkCallTime, confirmEnrichment, enrichTurn, finishEnrichment } from "./enrich";
@@ -12,7 +12,7 @@ import { educationEntries } from "./mentors";
 import * as pages from "./pages";
 import { feedbackOpen, getMeeting, meetingLinks, readFeedback, recordFeedback } from "./meetings";
 import { attendableMeeting, cancelMeeting, cancellableMeeting, confirmAttendance, markRefreshed, notifyMeetingCancelled } from "./reminders";
-import { SlotError, acceptRequest, declineRequest } from "./requests";
+import { MAX_SLOTS, SlotError, acceptRequest, declineRequest, mentorBookedTimes } from "./requests";
 import { optOut, personOptedOut } from "./suppression";
 import { CALLS_PER_MONTH, type DraftCard } from "./types";
 
@@ -61,6 +61,40 @@ type Req = http.IncomingMessage;
 type Res = http.ServerResponse;
 type Flash = { kind: "ok" | "error"; text: string };
 
+// What happens after a mentor answers on their page that the seeker may want to hear of (push notifications, caminos/src/pushEvents.ts).
+// The caminos server registers the callbacks. They are fired without being awaited (the mentor's page never waits for a push),
+// and an error is logged by its code only and never reaches the mentor.
+export type RequestAccepted = { requestId: string; mentorId: string; seekerId: string };
+export type MentorConfirmed = { requestId: string; mentorId: string; seekerId: string; scheduledFor: string };
+
+let onAccepted: ((a: RequestAccepted) => Promise<void>) | undefined;
+let onMentorConfirmed: ((c: MentorConfirmed) => Promise<void>) | undefined;
+
+/** Called after a mentor's accept is recorded (the request just became 'accepted'; the seeker still has to pick a time). */
+export function setOnRequestAccepted(fn: ((a: RequestAccepted) => Promise<void>) | undefined): void {
+  onAccepted = fn;
+}
+/** Called after the mentor's "I'll be there" is recorded for a booked call (the first press only). */
+export function setOnMentorConfirmed(fn: ((c: MentorConfirmed) => Promise<void>) | undefined): void {
+  onMentorConfirmed = fn;
+}
+const inFlight = new Set<Promise<void>>();
+/** Starts the callback and returns at once; the promise is kept until it settles, for callbacksSettled. */
+function callBack<T>(name: string, fn: ((x: T) => Promise<void>) | undefined, x: T): void {
+  if (!fn) return;
+  const p = Promise.resolve()
+    .then(() => fn(x))
+    .catch((err) => console.error(`[mentor] ${name} ${(err as { code?: string } | null)?.code ?? (err as Error | null)?.name}`))
+    .finally(() => inFlight.delete(p));
+  inFlight.add(p);
+}
+export const notifyRequestAccepted = (a: RequestAccepted): void => callBack("accept_callback", onAccepted, a);
+export const notifyMentorConfirmed = (c: MentorConfirmed): void => callBack("confirm_callback", onMentorConfirmed, c);
+/** Resolves when every callback fired so far has settled (tests; the server never waits for them). */
+export async function callbacksSettled(): Promise<void> {
+  while (inFlight.size) await Promise.allSettled([...inFlight]);
+}
+
 // Fixed messages, chosen by a short code in the redirect: the page never echoes the query string.
 const FLASH: Record<string, Flash> = {
   saved: { kind: "ok", text: "Done, we have saved your answers. Thank you." },
@@ -77,13 +111,11 @@ const FLASH: Record<string, Flash> = {
 
 // Why a mentor's slots were refused when accepting (acceptRequest).
 const SLOT_FLASH: Record<SlotError["code"], Flash> = {
-  no_slots: { kind: "error", text: "Tick at least one time." },
-  too_many_slots: { kind: "error", text: "Choose at most 6 times." },
+  no_slots: { kind: "error", text: "Pick at least one time." },
+  too_many_slots: { kind: "error", text: `Choose at most ${MAX_SLOTS} times.` },
   bad_slot: { kind: "error", text: "One of the times is no longer valid; choose another one." },
 };
-const PAST_FLASH: Flash = { kind: "error", text: "The times you ticked have already passed; choose others." };
-// How many slots the accept page offers (the mentor marks up to 6 of them).
-const ASK_SLOTS = 24;
+const PAST_FLASH: Flash = { kind: "error", text: "The times you picked have already passed; choose others." };
 
 // ---------------------------------------------------------------------------------------------
 // Responses
@@ -373,7 +405,7 @@ async function callApi(req: Req, res: Res, db: Db, personId: string, action: str
 
 async function requestRoute(req: Req, res: Res, db: Db, url: URL, secret: string, segs: string[]): Promise<void> {
   const t = readToken(secret, segs[1] ?? "");
-  const row = t?.kind === "r" ? await get<{ mentor_id: string; status: string; cancelled_at: string | null }>(db, "SELECT mentor_id, status, cancelled_at FROM pool_request WHERE id = ?", t.id) : undefined;
+  const row = t?.kind === "r" ? await get<{ mentor_id: string; seeker_id: string; status: string; cancelled_at: string | null }>(db, "SELECT mentor_id, seeker_id, status, cancelled_at FROM pool_request WHERE id = ?", t.id) : undefined;
   if (!t || !row) throw new HttpError(404, "not found");
   const base = `${PREFIX}r/${segs[1]}`;
   const nonce = newNonce();
@@ -392,6 +424,9 @@ async function requestRoute(req: Req, res: Res, db: Db, url: URL, secret: string
   const outcome = (): "accepted" | "declined" | "expired" => (answered ? (row.status as "accepted" | "declined") : "expired");
   const toPage = (code: string) => redirect(res, `${base}?a=accept${code ? `&m=${code}` : ""}`);
   const cancelledPage = () => html(res, 200, pages.pageMessage(ctx, "Your chat", CANCELLED), nonce);
+  // The accept page: a two-week calendar from today, the mentor's booked Routes chats shown as busy (times only).
+  const askPage = async (c: pages.Ctx, suggested: "accept" | "decline", picked: string[] = []) =>
+    pages.pageRequestAsk(c, suggested, askCalendar(clock()), { busy: await mentorBookedTimes(db, row.mentor_id), picked, max: MAX_SLOTS });
   const toFeedback = (code: string) => redirect(res, `${base}/feedback${code ? `?m=${code}` : ""}`);
 
   // M3, the mentor's feedback after the call, is its own page: GET shows the form (or the thanks), POST saves it.
@@ -450,7 +485,7 @@ async function requestRoute(req: Req, res: Res, db: Db, url: URL, secret: string
     if (row.status === "accepted") return showAccepted(true);
     if (row.status !== "sent") return html(res, 200, pages.pageRequest(ctx, outcome(), answered, profile), nonce);
     if (await personOptedOut(db, row.mentor_id)) return html(res, 200, pages.pageOptedOut(ctx), nonce);
-    return html(res, 200, pages.pageRequestAsk(ctx, a, proposeSlots(clock(), ASK_SLOTS)), nonce);
+    return html(res, 200, await askPage(ctx, a), nonce);
   }
   if (segs.length !== 3 || segs[2] !== "answer") throw new HttpError(404, "not found");
   if (req.method !== "POST") throw new HttpError(405, "method not allowed");
@@ -473,14 +508,15 @@ async function requestRoute(req: Req, res: Res, db: Db, url: URL, secret: string
     const marked = list(body.slot);
     const at = clock().getTime();
     const slots = marked.filter((s) => !(Date.parse(s) <= at));
-    if (marked.length && !slots.length) return html(res, 200, pages.pageRequestAsk({ ...ctx, flash: PAST_FLASH }, "accept", proposeSlots(clock(), ASK_SLOTS)), nonce);
+    if (marked.length && !slots.length) return html(res, 200, await askPage({ ...ctx, flash: PAST_FLASH }, "accept"), nonce);
     try {
       if (!(await acceptRequest(db, t.id, slots))) return answeredMeanwhile();
     } catch (err) {
       if (!(err instanceof SlotError)) throw err;
-      // The request stays open: ask again, with fresh slots and the reason.
-      return html(res, 200, pages.pageRequestAsk({ ...ctx, flash: SLOT_FLASH[err.code] }, "accept", proposeSlots(clock(), ASK_SLOTS)), nonce);
+      // The request stays open: ask again, with a fresh calendar, the reason and the times still valid already picked.
+      return html(res, 200, await askPage({ ...ctx, flash: SLOT_FLASH[err.code] }, "accept", slots), nonce);
     }
+    notifyRequestAccepted({ requestId: t.id, mentorId: row.mentor_id, seekerId: row.seeker_id }); // fired, not awaited
     return html(res, 200, pages.pageRequest(ctx, "accepted", false, profile), nonce);
   }
   if (!(await declineRequest(db, t.id))) return answeredMeanwhile();
@@ -533,6 +569,7 @@ async function attendRoute(req: Req, res: Res, db: Db, segs: string[]): Promise<
   }
   const done = await confirmAttendance(db, t.requestId, t.side);
   if (!done.scheduledFor || (!done.confirmed && !done.already)) return gone();
+  if (done.confirmed && t.side === "mentor") notifyMentorConfirmed({ requestId: t.requestId, mentorId: done.mentorId, seekerId: done.seekerId, scheduledFor: done.scheduledFor });
   return thanks(done.scheduledFor);
 }
 

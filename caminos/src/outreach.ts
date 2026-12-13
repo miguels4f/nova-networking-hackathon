@@ -30,7 +30,7 @@ const real: OutreachDeps = { recordRequest, mentorContact, requestLink, mentorLi
 const withDeps = (d: Partial<OutreachDeps>): OutreachDeps => ({ ...real, ...d });
 
 export type Cited = { text: string; field: string; value: string };
-export type IntroRequest = { seekerId: string; mentorId: string; subject: string; intro: string; why: string; ask: string; seeker: IntroCard; cited: Cited[] };
+export type IntroRequest = { seekerId: string; mentorId: string; subject: string; intro: string; why: string; ask: string; seeker: IntroCard; cited: Cited[]; own?: string };
 /** requestId is for the server (the seeker's journey record keeps it); the route never shows it to the seeker. */
 export type IntroResult = { ok: true; requestId: string } | { ok: false; reason: "already_asked" | "seeker_cap" | "unavailable" };
 
@@ -79,6 +79,7 @@ async function sendIntro(d: OutreachDeps, db: Db, a: IntroRequest, requestId: st
     subject: a.subject,
     intro: a.intro,
     why: a.why,
+    own: a.own ?? null,
     ask: a.ask,
     seeker: a.seeker,
     cited: a.cited,

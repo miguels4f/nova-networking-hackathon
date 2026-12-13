@@ -136,6 +136,7 @@ export type IntroInput = {
   subject: string;
   intro: string; // "I'm Routes, ... <Name> would like to talk to you."
   why: string; // why you: the mentor's path against the seeker's
+  own?: string | null; // the seeker's own introduction (cleanIntroMessage): shown in their words, as a quote, in place of why
   ask: string; // the 30 minutes and the way out
   seeker: IntroCard;
   cited: { text: string }[]; // at most 3 are shown
@@ -152,12 +153,17 @@ export function introEmail(x: IntroInput): Rendered {
   const cited = x.cited.slice(0, 3).map((c) => c.text);
   const commonTitle = "What you have in common";
   const onboardingText = x.onboardingUrl ? `This is the first time we write to you. If you like, review your mentor profile (two minutes): ${x.onboardingUrl}` : "";
+  const own = x.own?.trim() || "";
+  const ownLabel = x.seeker.firstName ? `In ${x.seeker.firstName}'s own words` : "In their own words";
+  const ownHtml =
+    `<p style="margin:0 0 6px;font:600 12px/1.4 ${SANS};letter-spacing:0.5px;text-transform:uppercase;color:${C.grey}">${esc(ownLabel)}</p>` +
+    `<div style="border-left:3px solid ${C.gold};background:${C.cardBg};border-radius:0 12px 12px 0;padding:12px 16px 2px">${paragraphs(own)}</div>`;
 
   const text = [
     "Routes",
     `${greeting}\n${x.intro.trim()}`,
     cardText(x.seeker),
-    x.why.trim(),
+    own ? `${ownLabel}:\n${own}` : x.why.trim(),
     cited.length ? `${commonTitle}\n${cited.map((c) => `- ${c}`).join("\n")}` : "",
     x.ask.trim(),
     `Yes, I accept: ${x.acceptUrl}\nNo, thanks: ${x.declineUrl}`,
@@ -167,7 +173,7 @@ export function introEmail(x: IntroInput): Rendered {
   const html = frame(x.subject, [
     row(`${greetingHtml(greeting)}<p style="margin:0">${esc(x.intro.trim())}</p>`),
     row(cardHtml(x.seeker)),
-    row(paragraphs(x.why), "0 26px 2px"),
+    own ? row(ownHtml, "0 26px 14px") : row(paragraphs(x.why), "0 26px 2px"),
     cited.length
       ? row(`<p style="margin:0 0 4px;font:normal 20px/1.3 ${SERIF};letter-spacing:-0.3px;color:${C.ink}">${commonTitle}</p><ul style="margin:0;padding-left:20px">${cited.map((c) => `<li style="margin:0 0 3px">${esc(c)}</li>`).join("")}</ul>`)
       : "",

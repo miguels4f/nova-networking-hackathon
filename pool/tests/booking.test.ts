@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../src/claude", () => ({ hasKey: vi.fn(), askJson: vi.fn(), chatTurn: vi.fn() }));
 
-import { bookCompletionCall, callCounts, cancelCall, dueCalls, proposeSlots, startCall } from "../src/booking";
+import { askCalendar, bookCompletionCall, callCounts, cancelCall, checkSlot, dueCalls, proposeSlots, startCall } from "../src/booking";
 import * as claude from "../src/claude";
 import { completeness } from "../src/completeness";
 import { all, get, run, type Db } from "../src/db";
@@ -186,7 +186,7 @@ dbDescribe("a booked call has a late bound", () => {
     vi.stubEnv("POOL_NOW", "2026-12-14T08:30:01Z");
     await expect(enrichTurn(db, enrichmentId)).rejects.toThrow("too_late");
     expect(JSON.parse((await get<{ transcript: string }>(db, "SELECT transcript FROM pool_enrichment"))!.transcript)).toEqual([]);
-    expect((await startCall(db, enrichmentId, at("2026-12-14T08:30:00Z"))).message).toMatch(/AI agent/); // the edge itself is on time
+    expect((await startCall(db, enrichmentId, at("2026-12-14T08:30:00Z"))).message).toMatch(/AI assistant/); // the edge itself is on time
   });
 
   it("an expired booking is not due, is not counted as booked, and the mentor can rebook it", async () => {
@@ -263,7 +263,55 @@ dbDescribe("booking time rules", () => {
     vi.stubEnv("POOL_CALL_WEEKENDS", "1");
     expect(proposeSlots(from, 1)).toEqual([sunday]);
     const { enrichmentId } = await book(db, id, { when: sunday, now: from });
-    expect((await startCall(db, enrichmentId, at("2026-12-13T09:25:00Z"))).message).toMatch(/AI agent/); // 10:25 in Madrid
+    expect((await startCall(db, enrichmentId, at("2026-12-13T09:25:00Z"))).message).toMatch(/AI assistant/); // 10:25 in Madrid
+  });
+});
+
+describe("askCalendar (the accept page's two weeks)", () => {
+  const dates = (weeks: ReturnType<typeof askCalendar>) => weeks.map((w) => w.map((d) => d.date));
+
+  it("weekdays only by default: two pages of 7 calendar days from today, 22 half hours from 09:00 to 19:30, all open", () => {
+    const weeks = askCalendar(at("2026-12-12T00:00:00Z")); // Saturday 12 Dec, 01:00 in Madrid
+    expect(dates(weeks)).toEqual([
+      ["2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18"],
+      ["2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24", "2026-12-25"],
+    ]);
+    for (const d of weeks.flat()) {
+      expect(d.slots).toHaveLength(22);
+      expect(d.slots[0].iso).toBe(`${d.date}T09:00:00+01:00`);
+      expect(d.slots[21].iso).toBe(`${d.date}T19:30:00+01:00`);
+      expect(d.slots.every((s) => s.state === "open")).toBe(true);
+      expect(d.today).toBe(false);
+    }
+    expect(weeks[0][0].slots[0].iso).toBe(MON_9);
+  });
+
+  it("the Sunday demo with weekends: 7 + 7 columns from today, today marked, the morning past, every open slot accepted by checkSlot", () => {
+    const now = at("2026-12-13T11:40:00Z"); // Sunday 13 Dec, 12:40 in Madrid
+    const weeks = askCalendar(now, { weekends: true });
+    expect(weeks.map((w) => w.length)).toEqual([7, 7]);
+    expect(weeks[0][0]).toMatchObject({ date: "2026-12-13", weekday: "Sun", today: true });
+    expect(weeks[0][6].date).toBe("2026-12-19");
+    expect(weeks[1][0].date).toBe("2026-12-20");
+    expect(weeks[1][6].date).toBe("2026-12-26");
+    expect(weeks.flat().filter((d) => d.today)).toHaveLength(1);
+    const sunday = weeks[0][0].slots;
+    expect(sunday.filter((s) => s.state === "past").map((s) => s.iso.slice(11, 16))).toEqual(["09:00", "09:30", "10:00", "10:30", "11:00", "11:30", "12:00", "12:30"]);
+    expect(sunday[8]).toEqual({ iso: "2026-12-13T13:00:00+01:00", state: "open" });
+    const open = weeks.flat().flatMap((d) => d.slots).filter((s) => s.state === "open");
+    expect(open).toHaveLength(14 * 22 - 8);
+    for (const s of open) expect(checkSlot(s.iso, { now, weekends: true })).toBe(s.iso);
+  });
+
+  it("weekends off drop Saturday and Sunday on both pages, and the summer offset applies after the clocks change", () => {
+    const weeks = askCalendar(at("2027-03-26T10:00:00Z"), { weekends: false }); // Friday 26 March 2027; summer time from Sunday 28
+    expect(dates(weeks)).toEqual([
+      ["2027-03-26", "2027-03-29", "2027-03-30", "2027-03-31", "2027-04-01"],
+      ["2027-04-02", "2027-04-05", "2027-04-06", "2027-04-07", "2027-04-08"],
+    ]);
+    expect(weeks[0][0].slots[0].iso).toBe("2027-03-26T09:00:00+01:00");
+    expect(weeks[0][1].slots[0].iso).toBe("2027-03-29T09:00:00+02:00");
+    expect(askCalendar(at("2027-03-26T10:00:00Z"), { weekends: true })[0][2].slots[0].iso).toBe("2027-03-28T09:00:00+02:00");
   });
 });
 
@@ -326,7 +374,7 @@ dbDescribe("no call without a booked time", () => {
     const { enrichmentId } = await book(db, id);
     await expect(startCall(db, enrichmentId, at("2026-12-14T07:49:59Z"))).rejects.toThrow("too_early");
     const hello = await startCall(db, enrichmentId, at("2026-12-14T07:50:00Z"));
-    expect(hello.message).toMatch(/AI agent/);
+    expect(hello.message).toMatch(/AI assistant/);
     expect(hello.done).toBe(false);
     expect(JSON.parse((await get<{ transcript: string }>(db, "SELECT transcript FROM pool_enrichment WHERE id = ?", enrichmentId))!.transcript)).toHaveLength(1);
   });
@@ -338,7 +386,7 @@ dbDescribe("no call without a booked time", () => {
     await expect(enrichTurn(db, enrichmentId, "hola")).rejects.toThrow("too_early");
     expect(JSON.parse((await get<{ transcript: string }>(db, "SELECT transcript FROM pool_enrichment"))!.transcript)).toEqual([]);
     vi.stubEnv("POOL_NOW", "2026-12-14T08:00:00Z");
-    expect((await enrichTurn(db, enrichmentId)).message).toMatch(/AI agent/);
+    expect((await enrichTurn(db, enrichmentId)).message).toMatch(/AI assistant/);
     expect((await enrichTurn(db, enrichmentId, "Vivo en Madrid")).done).toBe(false);
   });
 

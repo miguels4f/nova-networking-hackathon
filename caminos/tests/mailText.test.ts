@@ -375,3 +375,22 @@ describe("refreshEmail", () => {
     expect(r.html).toContain("stop receiving messages");
   });
 });
+
+describe("introEmail with the seeker's own words", () => {
+  const own = "I want to make the same move you made.\n\nWhat do you wish you had known in your first year?";
+  it("shows them as a labelled quote in place of our paragraph, escaped, in both parts", () => {
+    const m = introEmail({ ...intro, own: own + " <b>x</b>" });
+    const name = intro.seeker.firstName;
+    expect(m.html).toMatch(new RegExp(`In ${name}(&#39;|')s own words`));
+    expect(m.html).toContain("What do you wish you had known in your first year?");
+    expect(m.html).toContain("&lt;b&gt;x&lt;/b&gt;");
+    expect(m.html).not.toContain("<b>x</b>");
+    expect(m.text).toContain(`In ${name}'s own words:\nI want to make the same move you made.`);
+    expect(m.text).not.toContain(intro.why.trim());
+  });
+  it("without them keeps our paragraph", () => {
+    const m = introEmail({ ...intro, own: null });
+    expect(m.text).toContain(intro.why.trim());
+    expect(m.html).not.toContain("own words");
+  });
+});
