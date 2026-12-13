@@ -109,14 +109,6 @@ turn-taking and interruptions, instead of the browser's push-to-talk.
   (`src/tts.ts`; the page asks `POST /api/tts { text }`, which needs a session and answers `audio/mpeg`). Caps, since demo
   sign-in is public: 800 characters per reply, a cache (same sentence = free), 4 requests at once and `TTS_MAX_CHARS` per
   process (default 50000, then 429). On any failure or with `ELEVENLABS_TTS=off` the page uses the browser voice.
-- **Live words during the call.** The call returns a line only once the person has finished it, so the page also
-  streams the call's microphone audio (no second capture) to ElevenLabs' realtime transcription (`scribe_v3_live`) and
-  shows the words while they talk; when the call hands over the finished line, that line replaces them. Display only:
-  what the agent hears and what we save still come from the call. `/api/voice/start` adds `liveToken` (a one-use token
-  from `liveToken()` in `src/voice.ts`, same `ELEVENLABS_API_KEY`; sessions end after 30 minutes) and `liveModel`. On
-  any failure, or with `ELEVENLABS_LIVE_TEXT=off`, the call works as before, without the live words. Checked 13 Dec
-  with real transcription in Chrome (a recording as the microphone, the call itself a stand-in): words every 0.2 to
-  0.4 s, English and Spanish. Not checked yet: a real call end to end, and the iPhone app.
 - Checked: unit tests and the page flow with a mocked ElevenLabs client (transcript, interruption
   correction, end of call → profile → caminos). **Not checked here**: a live ElevenLabs call (their
   API is not reachable from the build machine) and the agent-creation payload against their API.

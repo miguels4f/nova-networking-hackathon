@@ -12,11 +12,6 @@ import { TTS_MODEL } from "./tts";
 // Keys in .env.local: ELEVENLABS_API_KEY, ELEVENLABS_AGENT_ID (written by `npm run voice:setup`),
 // optional ELEVENLABS_VOICE_ID (an English voice from the ElevenLabs voice library) and
 // ELEVENLABS_LLM (defaults to claude-opus-5-5; claude-sonnet-5-5 answers faster).
-//
-// Live words: the call only returns a line once the person has finished it, so the page also streams the
-// call's microphone audio to ElevenLabs' realtime transcription and shows the words while they talk
-// (liveToken below; display only, what the agent hears and what we save still come from the call).
-// ELEVENLABS_LIVE_TEXT=off turns it off (kill switch: the call works the same, without the live words).
 
 const API = "https://api.elevenlabs.io/v1/convai";
 
@@ -96,38 +91,6 @@ export function dynamicVariables(f: SeekerFile) {
     primer_mensaje: `Hi again. Last time you told me that ${known || "you were thinking about changing"}. What has changed, or what have you been thinking, since then?`,
     contexto_previo: `The person is coming back (earlier sessions: ${past.length}, the last one on ${past.at(-1)!.startedAt.slice(0, 10)}). What we know: ${JSON.stringify(spoken(p))}. Do not ask again what you already know; go deeper or update.${panel}`,
   };
-}
-
-/**
- * The realtime transcription model the page opens. On the same recording (13 Dec 2026, English and Spanish)
- * scribe_v3_live sent the words every 0.2 to 0.4 s; scribe_v2_realtime about one update a second.
- */
-export const LIVE_MODEL = "scribe_v3_live";
-
-/** A realtime transcription session opened with a token ends after this long; the page then goes on without live words. */
-export const LIVE_MAX_SECONDS = 30 * 60;
-
-export const liveTextReady = () => !!process.env.ELEVENLABS_API_KEY && process.env.ELEVENLABS_LIVE_TEXT !== "off";
-
-/**
- * One-use token for the page to open ElevenLabs' realtime transcription (the API key stays here; the token
- * expires in 15 minutes). null when it is off or ElevenLabs fails: the voice call must start anyway.
- */
-export async function liveToken(): Promise<string | null> {
-  if (!liveTextReady()) return null;
-  try {
-    const res = await fetch(`https://api.elevenlabs.io/v1/single-use-token/realtime_scribe?max_session_duration_seconds=${LIVE_MAX_SECONDS}`, {
-      method: "POST",
-      headers: { "xi-api-key": process.env.ELEVENLABS_API_KEY ?? "" },
-      signal: AbortSignal.timeout(2000), // never hold the start of the call for this
-    });
-    if (!res.ok) throw new Error(`ElevenLabs ${res.status}`);
-    const token = (await res.json())?.token;
-    return typeof token === "string" && token ? token : null;
-  } catch (e) {
-    console.error("live text token:", e instanceof Error ? e.message : "error");
-    return null;
-  }
 }
 
 export async function signedUrl(): Promise<string> {
