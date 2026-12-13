@@ -34,7 +34,7 @@ function rtShuffle(routes, opts = {}) {
   }
   const root = el('div', 'ssh')
   root.setAttribute('aria-busy', 'true')
-  root.style.setProperty('--ssh-hill', `url(${assets}hill.jpg)`)
+  root.style.setProperty('--ssh-hill', `url(${assets}hill-green.jpg)`)
   const aurora = el('div', 'ssh-aurora')
   aurora.append(el('i'), el('i'), el('i'))
   const field = el('div')
