@@ -547,12 +547,16 @@ async function rtShowMentors(it) {
   rt.busy = true
   const wait = rtSay('agent', 'Looking for who can tell you best…', { typing: true })
   let ms
+  // Full-screen search animation (shuffle.js) until the answer, success or error.
+  const stopShuffle = typeof rtShuffle === 'function' ? rtShuffle([it, ...rt.routes.filter((r) => r !== it)], { lang: 'en' }) : () => {}
   try {
     ms = await rtMentorsFor(it)
   } catch (e) {
+    stopShuffle()
     rt.busy = false
     return rtUpdate(wait, 'I couldn’t look for mentors right now (' + e.message + '). Tap the route again.')
   }
+  stopShuffle()
   rt.busy = false
   for (const m of ms) rt.mentors[m.id] = { m, dest: it }
   rtUpdate(wait, ms.length ? `To get to ${it.destination}, these people took a route like the one you’re after:` : `Nobody is available to talk about ${it.destination} right now.`)
