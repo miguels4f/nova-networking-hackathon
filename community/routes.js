@@ -860,6 +860,7 @@ async function rtConfirm(id) {
     // Same words either way: nothing says whether this person already answered.
     if (r.ok) rjApply(r, false)
     rt.sentTo[id] = true
+    rt.askedAt = Date.now() // journey.js polls every 5 s for a while: the mentor's yes shows within seconds
     sheet.close()
     rtSay('agent', (r.ok && r.message) || RT_SENT)
     if (r.ok && rt.auth?.account?.demo) rtSay('agent', '', { kind: 'demoYes', mentorId: id }) // demo mode: stand in for the mentor

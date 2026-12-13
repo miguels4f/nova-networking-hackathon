@@ -60,23 +60,38 @@ function rjShowMeeting(mentorId) {
 }
 
 // Ask the server again for the whole session: a waiting request is invisible to the seeker, so there is no
-// "waiting" state to stop on. Only while the tab is visible.
+// "waiting" state to stop on. Only while the tab is visible. Every 15 s, but every 5 s for 10 minutes after a
+// request (rt.askedAt, routes.js rtConfirm), so a mentor's yes shows on screen within seconds; and at once when
+// the tab becomes visible again (the mentor's page opened in another tab, then back).
+async function rjPollOnce() {
+  if (!rt.auth) return rjStopPolling()
+  if (document.hidden || rt.polling) return
+  const who = rt.auth.token
+  rt.polling = true
+  try {
+    const v = await rtPost('/api/seeker', {})
+    const seen = JSON.stringify([v.requests, v.community, v.posts])
+    if (seen === rt.lastPoll) return // nothing changed: do not repaint the screen
+    rt.lastPoll = seen
+    if (rt.auth?.token === who) rjApply(v) // the same person is still signed in
+  } catch {
+  } finally {
+    rt.polling = false
+  }
+}
 function rjPolling() {
   if (!rt.auth) return rjStopPolling()
   if (rt.poll) return
-  rt.poll = setInterval(async () => {
-    if (!rt.auth) return rjStopPolling()
-    if (document.hidden) return
-    const who = rt.auth.token
-    try {
-      const v = await rtPost('/api/seeker', {})
-      const seen = JSON.stringify([v.requests, v.community, v.posts])
-      if (seen === rt.lastPoll) return // nothing changed: do not repaint the screen
-      rt.lastPoll = seen
-      if (rt.auth?.token === who) rjApply(v) // the same person is still signed in
-    } catch {}
-  }, 15000)
+  let tick = 0
+  rt.poll = setInterval(() => {
+    tick++
+    if (tick % 3 && !(Date.now() - (rt.askedAt || 0) < 600000)) return // 15 s, or 5 s just after a request
+    rjPollOnce()
+  }, 5000)
 }
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && rt.poll) rjPollOnce()
+})
 function rjStopPolling() {
   clearInterval(rt.poll)
   rt.poll = null
