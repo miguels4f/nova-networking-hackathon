@@ -2,74 +2,89 @@
 
 **Find someone who already made your move. Then make yours.**
 
-Routes is an AI assistant for people who want to change jobs. It listens to where you are and where you want to go,
-shows you the routes real people took from the same starting point, and asks one of them for a 30-minute chat on your
-behalf. You never see a rejection: you only hear about it when someone says yes.
+Routes is a personal assistant for people who want to change careers. It gets to know you in a short
+conversation, shows you the real routes of people who started where you are, and asks one of them for a
+30-minute chat on your behalf. You only hear back when someone says yes. After the call, you continue in a
+community of people on the same way.
 
-Built at the Claude Community × Nova hackathon "Reinventing Networking" (Madrid, 11–13 December 2026).
+Built at the Claude Community x Nova hackathon, Madrid, 11-13 December 2026.
 
-Live: https://caminos-production.up.railway.app (Google sign-in, or "Skip sign-in (demo)" to try it with a simulated mentor)
+- Live app: https://caminos-production.up.railway.app/comunidad/
+- Add it to your phone (iPhone and Android): https://caminos-production.up.railway.app/install
+- Product spec: [docs/IDEA.md](docs/IDEA.md) (Spanish); decisions: [docs/DECISIONS.md](docs/DECISIONS.md)
 
 ![The person and the mentor in the same call, inside Routes](docs/img/routes-call.jpg)
 
-## How it works
+## What it does
 
-**The person (in the app)**
+1. **Interview.** Routes asks a few questions, by voice or typing: where you are, what you studied,
+   where you want to go, what pulls you.
+2. **Routes.** A tree of the sectors people like you moved into, and inside each one the anonymous route
+   of each person: where they started, the steps, where they are now, and why they match you.
+3. **Introduction.** "I'm interested" drafts an introduction in your own words, which you edit and send.
+   The mentor gets an email with your card, your words and what you have in common.
+4. **Mentor side.** The mentor accepts or declines from the email. Accepting opens a two-week calendar
+   where they pick up to 5 times. A decline never reaches you.
+5. **Booking.** You get a notification (in the app and on the phone, web push), pick one of the times,
+   and both of you get the details by email, with reminders and a way to cancel.
+6. **The call.** A video call inside the app (WebRTC). Routes takes notes, and after the call it reads them
+   with you: what you learned, advice and next steps.
+7. **Community.** Each person continues into their side of the community of the job they want.
 
-1. Talks to Routes, by voice or by typing: who they are, what they do, what they want to change.
-2. Sees a tree of routes taken by people who started where they are, and opens one to see anonymous profiles.
-3. Picks a profile. Routes drafts the introduction from what it knows; the person edits it and sends it.
-4. Their community opens right away, with their own route to work on while they wait.
-5. When the mentor says yes, their chat appears with every time the mentor offered. The person picks one.
-6. Both join the same video call, inside Routes. Routes takes notes of what is said.
-7. After the call, the route and the community take the call into account.
+The person's side, in the app:
 
-![The person's side: open Routes, the routes, the people, the introduction, the route and picking a time](docs/img/routes-person.jpg)
+![Open Routes, the routes, the people, the introduction, the route and picking a time](docs/img/routes-person.jpg)
 
-**The mentor (by email, no account needed)**
+The mentor's side, by email and with no account:
 
-1. Gets one email, in the person's own words, with yes or no.
-2. On one page, says yes and marks up to five times that suit them.
-3. Gets the confirmation with the chosen time, and joins the call from their page.
-4. After the call, is invited into their side of the community: their mentee's progress and peers at their level.
+![The email, the page to offer times, the confirmation and the meeting page](docs/img/routes-mentor.jpg)
 
-![The mentor's side: the email, the page to offer times, the confirmation and the meeting page](docs/img/routes-mentor.jpg)
-
-The screens are the product's own, with sample data (the profiles come from the synthetic kit; in the call picture the
-cameras are drawn, not filmed).
-
-## What is in this repository
-
-| Folder | What it is |
-|---|---|
-| `caminos/` | The server (TypeScript, Node): the interview, the routes and the match (Claude API), the voice (ElevenLabs), the emails, the scheduling and the call. Details in `caminos/README.md`. |
-| `community/` | The pages: the Routes conversation and tree (`routes.js`), and the community app in React (`community/react/`). |
-| `pool/` | The mentor pool on MySQL: the mentor's pages, the offered times, the booking and the reminders. |
-| `docs/` | `IDEA.md` (the product), `BRIEF.md` (the challenge), `DECISIONS.md` (what we chose and cut), `DEMO.md` and `PITCH.md`. |
-| `resources/` | The organisers' kit: a synthetic survey of 200 people. Simulated data, no real profiles. |
+The screens are the product's own, with sample data: the profiles come from the synthetic kit, and in the call
+picture the cameras are drawn, not filmed.
 
 ## Run it locally
 
-Node 22 or newer.
+Requirements: Node 20+, and for the mentor pool a MySQL 8/9 (`cd pool && npm run db:local` starts one in Docker).
 
 ```bash
-cd community && npm install && npm run build   # the community app
-cd ../caminos && npm install && npm run dev    # the server, on http://127.0.0.1:5173
+# 1. the organisers' synthetic data kit
+unzip resources/kit_hackathon_networking.zip -d data/
+
+# 2. keys: create .env.local at the repo root (never committed), at least
+#    ANTHROPIC_API_KEY=...        (without it the app runs on fixed scripts and rules)
+#    GOOGLE_CLIENT_ID=...         (optional: without it the entry screen offers a demo sign-in)
+#    DATABASE_URL=mysql://...     (optional: the mentor pool; without it the kit's profiles are used)
+
+# 3. the community app (React)
+cd community && npm ci && npm run build && npm test && cd ..
+
+# 4. the server and the seeker web
+cd caminos && npm install && npm run build && npm run dev
+# open http://localhost:5173/comunidad/   (demo presenter panel: /comunidad/?demo=1)
+
+# 5. optional: the mentor pool
+cd pool && npm install && npm run build && npm run mock && npm run status
 ```
 
-Keys go in `.env.local` at the repository root (never committed): `ANTHROPIC_API_KEY` for Claude, and
-`ELEVENLABS_API_KEY` for the voice. Without a Claude key the interview follows a fixed script. Without a database
-(`DATABASE_URL`) the mentors come from the kit, no email is sent, and demo sign-in plays the mentor's answer.
+Every other variable (email, reminders, push, voice, calls) is listed with what it does in
+[AGENTS.md](AGENTS.md) under Commands. Mail is a dry run unless the recipient is on `EMAIL_ALLOWLIST`.
 
-## Tests
+## How it is built
 
-```bash
-cd caminos && npm run build    # type-check, tests and the web build
-cd community && npm test
-cd pool && npm test            # the tests that need MySQL are skipped without one
-```
+| Part | Where | What |
+|---|---|---|
+| Server | `caminos/` | TypeScript on `node:http`, the interview, matching, drafts, booking, notifications, calls |
+| App | `community/` | The seeker app (`/comunidad/`) and the React community (`community/react/`) |
+| Mentor pool | `pool/` | Every mentor source in MySQL, mentor pages (calendar, answers, attendance), reminders |
+| Claude | `caminos/src/claude.ts` | One module: Haiku 5.5 for the conversation, Opus 5.5 for ranking, introductions and the call analysis |
+| Hosting | Railway | `caminos/Dockerfile`, MySQL on the same project |
 
-## Data
+Data: the organisers' synthetic kit and the team's own mentor list. Real profiles never leave the database,
+and during the hackathon every email goes to one team inbox.
 
-The kit is simulated. Real Nova profiles are used only in the team's database: they are never in this repository,
-and during the hackathon none of them is emailed.
+## Built with Claude Code
+
+We built Routes over the hackathon weekend with Claude Code as the whole team's pair. [AGENTS.md](AGENTS.md) holds the
+shared instructions every session reads (product rules, red lines, commands). We used subagents for
+reviews before pushing, and parallel agents for the wider pieces (web push, the calendar, the design
+pass), each followed by an independent check.
