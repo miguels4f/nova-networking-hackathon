@@ -113,7 +113,13 @@ async function demoSay() {
   if (!t || rt.busy || rt.phase !== 'interview') return
   demo.line++
   rt.text = t
-  await rtSend()
+  const isLast = demo.line >= DEMO_LINES.length
+  if (isLast) rt.ending = true
+  try {
+    await rtSend()
+  } finally {
+    if (isLast) rt.ending = false
+  }
 }
 function demoAsk() {
   demo.mentorId = demoMentor()

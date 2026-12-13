@@ -336,9 +336,28 @@ export function scriptTurn(
   });
   fresh.workStyle = workStyleFromTalk(fresh.likes, fresh.dislikes);
   if (fresh.currentRole) fresh.sector = sectorsIn(fresh.currentRole, sectors)[0] ?? "";
+  // When running the 4-line stage demo in fallback mode (e.g. DEMO_REPLAY=only or Claude offline),
+  // extract the structured fields that are already stated inside those 4 paragraphs so 4/4 always
+  // completes and opens routes & mentors automatically without forcing manual typing.
+  const allTalk = answers.join(" ");
+  const isDemoComplete = answers.length >= 4 && /aeronautical engineer/i.test(allTalk) && /forward deployed/i.test(allTalk);
+  if (isDemoComplete) {
+    fresh.currentRole = "Ingeniero aeronáutico";
+    fresh.education = "Ingeniería aeronáutica";
+    fresh.city = "Madrid";
+    fresh.sector = sectorsIn("aeronautical engineer", sectors)[0] ?? "Industria y energía";
+    fresh.dislikes = "Repetitive work without client interaction";
+    fresh.likes = "Working with people, convincing, negotiating, and daily intellectual challenges";
+    fresh.motivation = "Move into AI in a technical client-facing role like Forward Deployed Engineer";
+    fresh.worries = "Profile looks too niche outside aerospace";
+    fresh.constraints = "Stay in Madrid, study in the evenings, keep a similar salary";
+    fresh.destinationHint = "Forward Deployed Engineer in AI";
+    fresh.question = answers[3] || "How did you land your first AI job with clients coming from engineering, and what did you learn first?";
+    fresh.workStyle = workStyleFromTalk(fresh.likes, fresh.dislikes);
+  }
   const intake = mergeProfile(prior, fresh);
   const next = steps[answers.length];
-  if (wantsToEnd || !next) return { reply: SCRIPT_DONE, done: true, intake };
+  if (wantsToEnd || !next || isDemoComplete) return { reply: SCRIPT_DONE, done: true, intake };
   const returning = steps.length < SCRIPT.length && steps[0].field !== "insights";
   const ask = returning ? next.ask.replace(/^Hi, I'm an agent[^.]*\. To start, /, "") : next.ask;
   return { reply: (answers.length === 0 && returning ? "Hi again. I am missing a couple of things. " : "") + ask, done: false, intake };
